@@ -17,6 +17,8 @@ internal static unsafe partial class Menu
     private static bool _chatShown, _chatBroken;
     /// <summary>For the control port: the typing line is on screen.</summary>
     public static bool ChatInputShown => _chatShown && Chat.IsOpen && !_chatBroken;
+    /// <summary>The chat and the emote wheel can't be drawn any more.</summary>
+    public static bool ChatBroken => _chatBroken;
     public static string ChatInputText => _chatInputText;
 
     /// <summary>Every frame.</summary>
