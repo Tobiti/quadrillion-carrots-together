@@ -125,8 +125,9 @@ internal static unsafe partial class Sync
         bool anyMoving = false;
         foreach (var (key, id, el) in lifts)
         {
-            if (!Lifts.TryGetValue(key, out var s)) Lifts[key] = s = new Lift { Known = Floor(el) };
+            if (!Lifts.TryGetValue(key, out var s)) Lifts[key] = s = new Lift();
             int cur = Floor(el);
+            if (s.Known < 0) s.Known = cur; // seen for the first time (the host's stream may have been here before): not a call
             anyMoving |= LiftMoving(el);
             if (net.IsHost) { s.Known = cur; continue; } // the host's own calls go out in its stream
             if (cur != s.Known)

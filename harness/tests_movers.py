@@ -901,6 +901,44 @@ def test_elevator(keep: bool = False) -> bool:
     return bool(ok)
 
 
+def test_elevatorjoin(keep: bool = False) -> bool:
+    """An elevator called while someone is still loading the world goes where it was called: the one who joins doesn't send
+    it back to the floor in their copy of the world."""
+    from tests import _begin_client, _check, _in_gameplay, _start_host  # defined after tests.py imports this module
+    ok = True
+    try:
+        hp, h = _start_host(fresh=True)
+        # One that is switched on: the levers of the others do nothing yet.
+        lift = next((e for e in _lifts(h).values() if e["floors"] >= 2 and e["enabled"]), None)
+        if lift is None:
+            _log("FAIL: no elevator with two floors that is switched on in this world")
+            return False
+        lid, floor = lift["id"], (lift["floor"] + 1) % lift["floors"]
+        sent = h.call("state")["net"]["join"]["worlds_sent"]
+        cp, c = _begin_client()
+        # The world is on its way, with the elevator at its old floor in it.
+        ok &= _check(_wait_for(lambda: h.call("state")["net"]["join"]["worlds_sent"] > sent, 240), "the host sent its world")
+        _log(f"host calls elevator {lid} from floor {lift['floor']} to {floor}: {h.call('elevator_call', id=lid, floor=floor)}")
+        ok &= _check(_wait_for(lambda: _lifts(h)[lid]["floor"] == floor, 2), "the host's elevator is on its way there")
+        early = c.call("state")
+        ok &= _check(not _in_gameplay(early) or early["net"]["join"]["status"] != "joined", "the client is still loading then")
+        calls = c.call("elevators", timeout_ms=60000)["calls_sent"]
+        c.wait_for(lambda s: _in_gameplay(s) and s["net"]["join"]["status"] == "joined", "client joined", timeout=240)
+        same = _wait_for(lambda: _lifts(c)[lid]["floor"] == floor, 15)
+        time.sleep(3)
+        hf, cf, more = _lifts(h)[lid]["floor"], _lifts(c)[lid]["floor"], c.call("elevators")["calls_sent"] - calls
+        ok &= _check(same and hf == floor and cf == floor and more == 0,
+                     f"it stays called to floor {floor}: host {hf}, client {cf}, calls the client made up: {more}")
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e}")
+        ok = False
+    finally:
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
+
+
 def test_explosion(keep: bool = False) -> bool:
     """A grenade going off is seen and heard by everyone: each side's explosion plays once on the other, never echoed back."""
     ok = True
