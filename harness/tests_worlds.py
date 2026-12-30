@@ -219,10 +219,13 @@ def test_alone(keep: bool = False) -> bool:
         ok &= _check(bool(_wait(lambda: _robots(c)[1]["robots_puppeted"] > 0, 15)), "the client follows the host's robot")
         bid = h.call("spawn_box", pos=[me[0] + 2, me[1] + 1.5, me[2] + 2], amount=9)["id"]
         ok &= _check(bool(_wait(lambda: bid in _boxes(c), 5)), "the host's box is there for the client")
+        took = h.call("box", id=bid, action="robot")
+        ok &= _check(bool(_wait(lambda: _boxes(c).get(bid, {}).get("hidden"), 5, 0.1)), f"the host's robot takes it, out of sight for the client: {took}")
         c.call("mp_leave")
         time.sleep(1)
         e = _robots(c)[1]
         ok &= _check(e["robots_puppeted"] == 0 and not e["net_boxes"], "after leaving nothing waits for the host any more")
+        ok &= _check(e["boxes_hidden"] == 0, f"and the box is back in sight in the friend's copy ({e['boxes_hidden']} hidden)")
         before = _robots(c)[0][rid]["pos"]
         ok &= _check(bool(_wait(lambda: _dist(_robots(c)[0][rid]["pos"], before) > 0.5, 40)), "the robot works on in the friend's copy")
     except Exception as e:  # noqa: BLE001
