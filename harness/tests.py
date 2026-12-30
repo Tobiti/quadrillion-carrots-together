@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import shutil
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import qc
 import winshot
@@ -87,8 +88,7 @@ def _shared_reset():
     for ctl in (h, c):
         _tune(ctl, **DEFAULT_TUNE)
     _tune(c, auto_join=False)
-    _to_menu(c, "client")
-    _to_menu(h, "host")
+    _both(lambda: _to_menu(h, "host"), lambda: _to_menu(c, "client"))
     return hp, cp, h, c
 
 
@@ -112,15 +112,24 @@ def _peer(state: dict, pid: int) -> dict | None:
     return None
 
 
+def _both(host, client) -> None:
+    """Runs the same step for the host and the client side by side; what goes wrong in either is raised here."""
+    with ThreadPoolExecutor(2) as pool:
+        for step in [pool.submit(host), pool.submit(client)]:
+            step.result()
+
+
+def _new_games(hp, cp, h, c) -> None:
+    """A new game in both copies. It starts seated on a chair; E stands up (input is ignored until the intro finishes)."""
+    _both(lambda: (_new_game(h, "host"), _stand_up("host", hp, h)), lambda: (_new_game(c, "client"), _stand_up("client", cp, c)))
+
+
 def start_pair(fresh: bool = True):
     """Launch host + client, get both into gameplay. Returns (host_proc, client_proc, host_ctl, client_ctl).
     In a shared run: both copies back to the menu and into a new game each (the same fresh world)."""
     if SHARED:
         hp, cp, h, c = _shared_reset()
-        for name, ctl in (("host", h), ("client", c)):
-            _new_game(ctl, name)
-        for name, proc, ctl in (("host", hp, h), ("client", cp, c)):
-            _stand_up(name, proc, ctl)
+        _new_games(hp, cp, h, c)
         return hp, cp, h, c
     qc.kill_all()
     time.sleep(1)
@@ -139,11 +148,7 @@ def start_pair(fresh: bool = True):
     for name, ctl in (("host", h), ("client", c)):
         ctl.wait_for(lambda s: s.get("scene") == "Menu", f"{name} main menu", timeout=120)
         _log(f"{name}: at main menu")
-    for name, ctl in (("host", h), ("client", c)):
-        _new_game(ctl, name)
-    # A new game starts seated on a chair; E stands up (input is ignored until the intro finishes).
-    for name, proc, ctl in (("host", hp, h), ("client", cp, c)):
-        _stand_up(name, proc, ctl)
+    _new_games(hp, cp, h, c)
     return hp, cp, h, c
 
 

@@ -17,7 +17,7 @@ def test_ownbody(keep: bool = False) -> bool:
     qc.kill_all()
     time.sleep(1)
     try:
-        p = qc.launch("host", HOST_CTRL, "ownbody", width=1280, height=720)
+        p = qc.launch("host", HOST_CTRL, "ownbody", width=1280, height=720, extra_env={"QCMP_SKIP_INTRO": "0"})
         h = qc.Ctl(HOST_CTRL).connect(120)
         h.wait_for(lambda s: s.get("scene") == "Menu", "main menu", timeout=120)
         win = winshot.main_window(p.pid)
