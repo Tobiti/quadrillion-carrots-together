@@ -126,10 +126,11 @@ internal static unsafe partial class Sync
     [UnmanagedCallersOnly]
     private static void PillarCollectHook(nint self, nint inventory, nint method)
     {
-        bool before = true;
+        bool? before = null; // couldn't be read
         try { before = Flag(_pillarIsCollected, self); } catch (Exception e) { Log.Error("FieldKeyPillar pre", e); }
+        if (before == true && _net != null) return; // the key flew to this player's hand, and meanwhile another one had it
         ((delegate* unmanaged<nint, nint, nint, void>)_pillarCollectOrig)(self, inventory, method);
-        try { if (!before) { var id = SaveId(self); SendWorld(Ev.FieldKeyClaimed, w => w.Write(id)); } }
+        try { if (before == false) { var id = SaveId(self); SendWorld(Ev.FieldKeyClaimed, w => w.Write(id)); } }
         catch (Exception e) { Log.Error("FieldKeyPillar hook", e); }
     }
 
@@ -170,7 +171,13 @@ internal static unsafe partial class Sync
     private static void UpgradeUnlockHook(nint self, nint method)
     {
         int before = -1;
-        try { before = UpgradeLevel(self); } catch (Exception e) { Log.Error("Upgrade pre", e); }
+        _ultimatePaid = 0;
+        try
+        {
+            before = UpgradeLevel(self);
+            if (_net is { IsHost: false } && !_applyingRemote) _ultimatePaid = UltimatePrice(self);
+        }
+        catch (Exception e) { Log.Error("Upgrade pre", e); }
         ((delegate* unmanaged<nint, nint, void>)_upgradeUnlockOrig)(self, method);
         try
         {

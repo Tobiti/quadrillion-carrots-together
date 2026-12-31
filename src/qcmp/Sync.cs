@@ -30,6 +30,7 @@ internal static unsafe partial class Sync
     private static nint _findObjectsByType;
 
     public static long EventsSent, EventsApplied;
+    public static double CoinsPaid; // by this player
 
     public static void Init()
     {
@@ -99,6 +100,7 @@ internal static unsafe partial class Sync
         ForgetPropellers();
         ForgetLifts();
         ForgetBoss();
+        ForgetDeeds();
         try { HostWorldChanged(); } catch (Exception e) { Log.Error("RegenerateWorld hook", e); }
         _ownGiftsKnown = false;
         try { ((delegate* unmanaged<nint, nint, nint, nint, void>)_regenerateOrig)(managers, fields, save, method); }
@@ -126,8 +128,11 @@ internal static unsafe partial class Sync
             w.Write((byte)kind);
             body(w);
         }
-        _net.SendEvent(ms.ToArray());
+        var payload = ms.ToArray();
+        _net.SendEvent(payload);
         EventsSent++;
+        if (kind == Ev.CoinsDelta && BitConverter.ToSingle(payload, 1) is < 0 and var paid) CoinsPaid -= paid;
+        NoteDeed(kind, payload);
     }
 
     [UnmanagedCallersOnly]
@@ -176,6 +181,7 @@ internal static unsafe partial class Sync
             var kind = (Ev)jr.ReadByte();
             if (JoinFilter(origin, kind, jr, payload) || OnCarrotCheck(origin, kind, jr)) return;
         }
+        CheckTwice(origin, payload);
         ApplyEvent(origin, payload);
     }
 
@@ -195,7 +201,7 @@ internal static unsafe partial class Sync
                     var inv = Inventory();
                     if (inv == 0) { Log.Warn($"coins {delta:+0.##;-0.##} from {origin} dropped: no inventory"); return; }
                     var stat = *(nint*)(inv + _invCoinsOff);
-                    double v = Math.Max(0, StatFloat(stat) + delta);
+                    double v = WalletAfter(origin, StatFloat(stat), delta);
                     Il2Cpp.Invoke(_statFloatSetExact, stat, (nint)(&v));
                     break;
                 }
@@ -276,6 +282,8 @@ internal static unsafe partial class Sync
         WriteFieldRepair(w);
         WritePause(w);
         w.WriteNumber("wallet_last_fix", WalletLastFix);
+        w.WriteNumber("coins_paid", Math.Round(CoinsPaid, 3));
+        w.WriteNumber("payments_returned", PaymentsReturned);
         var inv = Inventory();
         if (inv != 0)
         {

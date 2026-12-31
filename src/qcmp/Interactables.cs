@@ -34,7 +34,7 @@ internal static unsafe partial class Sync
     private static int _doorIsOpenOff, _doorDidClickOff, _doorTargetOff, _doorOpenSfxOff, _doorCloseSfxOff,
         _hingeIsOpenOff, _hingeJointOff, _sellUnlockedOff, _tstoneActiveOff, _cstoneActiveOff, _rabbitCountOff,
         _rabbitPurchasedOff, _rabbitActivationsOff, _ggateOpenOff, _ggateActivatedOff, _ggateSocketsOff,
-        _ggateActiveSocketsOff, _safeIsOpenOff, _safePlayerOff, _invMandragorasOff, _sellZoneOff, _zoneUnlockedOff;
+        _ggateActiveSocketsOff, _safeIsOpenOff, _safePlayerOff, _invMandragorasOff, _invUltimateOff, _sellZoneOff, _zoneUnlockedOff;
     private static nint _doorInteractOrig, _hingeInteractOrig, _pileInteractOrig, _sellInteractOrig, _tstoneInteractOrig,
         _cstoneInteractOrig, _rabbitInteractOrig, _ggateTryOpenOrig, _safeOpenOrig, _rewardUltimateOrig;
 
@@ -87,6 +87,7 @@ internal static unsafe partial class Sync
         _rabbitPurchasedOff = Il2Cpp.FieldOffset(_rabbitClass, "_isPurchased");
         _rabbitActivationsOff = Il2Cpp.FieldOffset(_rabbitClass, "_activations");
         _invMandragorasOff = Il2Cpp.FieldOffset(_inventoryClass, "Mandragoras");
+        _invUltimateOff = Il2Cpp.FieldOffset(_inventoryClass, "UltimatePoints");
         _statIntSetValue = Il2Cpp.Method(Il2Cpp.Class(asm, ns, "StatInt"), "set_Value", 1);
 
         _ggateTryOpen = Il2Cpp.Method(_ggateClass, "TryOpen", 0);
