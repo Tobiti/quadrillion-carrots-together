@@ -54,6 +54,7 @@ internal sealed class Config
     public string Role = "steam";        // off | steam (in-game menu) | host | client (plain UDP)
     public string HostAddress = "127.0.0.1";
     public int Port = 1234;              // UDP game port (host listens here)
+    public string Password = "";          // of the games hosted over UDP; role = client answers with it
     public int ControlPort = 0;           // TCP JSON control port on 127.0.0.1, 0 = disabled
     public string Name = Environment.UserName;
     public bool NameSet;                  // name given in the ini/env (else Steam mode uses the Steam name)
@@ -80,7 +81,7 @@ internal sealed class Config
             foreach (var line in File.ReadAllLines(ini))
                 if (ParseLine(line) is var (key, from, to)) values[key] = line[from..to];
         }
-        foreach (var key in new[] { "role", "host", "port", "control_port", "name", "send_rate", "tag", "window", "save_dir", "join", "timeout", "save_all", "emote_key", "look", "skip_intro" }
+        foreach (var key in new[] { "role", "host", "port", "control_port", "name", "send_rate", "tag", "window", "save_dir", "join", "timeout", "save_all", "emote_key", "look", "skip_intro", "password" }
                      .Concat(Option.All.Select(o => o.Key)))
         {
             var env = Environment.GetEnvironmentVariable("QCMP_" + key.ToUpperInvariant());
@@ -94,6 +95,7 @@ internal sealed class Config
         }
         if (values.TryGetValue("host", out v)) c.HostAddress = v;
         if (values.TryGetValue("port", out v) && int.TryParse(v, out var i) && i is > 0 and < 65536) c.Port = i;
+        if (values.TryGetValue("password", out v)) c.Password = v;
         if (values.TryGetValue("control_port", out v) && int.TryParse(v, out i)) c.ControlPort = i;
         if (values.TryGetValue("name", out v) && v.Length > 0) { c.Name = v; c.NameSet = true; }
         if (values.TryGetValue("send_rate", out v) && int.TryParse(v, out i) && i > 0) c.SendRateHz = i;

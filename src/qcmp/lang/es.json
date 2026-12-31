@@ -400,5 +400,19 @@
  "The game wasn't found. Choose the folder with Quadrillion_Carrots.exe.": "No se encontró el juego. Elige la carpeta que contiene Quadrillion_Carrots.exe.",
  "The download failed. Check your internet connection and try again.": "La descarga falló. Comprueba tu conexión a internet e inténtalo de nuevo.",
  "Support the creators: get the game on Steam": "Apoya a los creadores: el juego en Steam",
- "Unofficial fan mod, not affiliated with the makers of Quadrillion Carrots.": "Mod no oficial hecho por fans, sin relación con los creadores de Quadrillion Carrots."
+ "Unofficial fan mod, not affiliated with the makers of Quadrillion Carrots.": "Mod no oficial hecho por fans, sin relación con los creadores de Quadrillion Carrots.",
+ "Choose who has to leave. They can't come back until you let them, or host anew.": "Elige quién tiene que irse. No podrá volver hasta que se lo permitas o vuelvas a alojar la partida.",
+ "The host removed you from the game.": "El anfitrión te ha expulsado de la partida.",
+ "Remove a player": "Expulsar a un jugador",
+ "Let removed players back in": "Dejar volver a los expulsados",
+ "Password: {0}_": "Contraseña: {0}_",
+ "Change the password": "Cambiar la contraseña",
+ "Set a password": "Poner una contraseña",
+ "New password: {0}_ (Enter sets it, empty = none, Esc cancels)": "Nueva contraseña: {0}_ (Enter la guarda, vacía = ninguna, Esc cancela)",
+ "Password for your friends: {0}": "Contraseña para tus amigos: {0}",
+ "No password: whoever has your address and the mod can come in.": "Sin contraseña: puede entrar cualquiera que tenga tu dirección y el mod.",
+ "Type the password": "Escribir la contraseña",
+ "That's not the password.": "Esa no es la contraseña.",
+ "The host set a password. Click the line below, type it and press Enter.": "El anfitrión ha puesto una contraseña. Haz clic en la línea de abajo, escríbela y pulsa Enter.",
+ "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} te ha expulsado de la partida. Puedes seguir jugando en su mundo por tu cuenta; tu propia partida vuelve en el menú principal."
 }

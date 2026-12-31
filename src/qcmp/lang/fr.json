@@ -400,5 +400,19 @@
  "The game wasn't found. Choose the folder with Quadrillion_Carrots.exe.": "Le jeu est introuvable. Choisissez le dossier qui contient Quadrillion_Carrots.exe.",
  "The download failed. Check your internet connection and try again.": "Le téléchargement a échoué. Vérifiez votre connexion internet et réessayez.",
  "Support the creators: get the game on Steam": "Soutenez les créateurs : le jeu sur Steam",
- "Unofficial fan mod, not affiliated with the makers of Quadrillion Carrots.": "Mod de fans non officiel, sans lien avec les créateurs de Quadrillion Carrots."
+ "Unofficial fan mod, not affiliated with the makers of Quadrillion Carrots.": "Mod de fans non officiel, sans lien avec les créateurs de Quadrillion Carrots.",
+ "Choose who has to leave. They can't come back until you let them, or host anew.": "Choisis qui doit partir. Impossible de revenir tant que tu ne l'autorises pas ou que tu n'héberges pas une nouvelle partie.",
+ "The host removed you from the game.": "L'hôte t'a retiré de la partie.",
+ "Remove a player": "Retirer un joueur",
+ "Let removed players back in": "Laisser revenir les joueurs retirés",
+ "Password: {0}_": "Mot de passe : {0}_",
+ "Change the password": "Changer le mot de passe",
+ "Set a password": "Définir un mot de passe",
+ "New password: {0}_ (Enter sets it, empty = none, Esc cancels)": "Nouveau mot de passe : {0}_ (Entrée le valide, vide = aucun, Échap annule)",
+ "Password for your friends: {0}": "Mot de passe pour tes amis : {0}",
+ "No password: whoever has your address and the mod can come in.": "Pas de mot de passe : quiconque a ton adresse et le mod peut entrer.",
+ "Type the password": "Saisir le mot de passe",
+ "That's not the password.": "Ce n'est pas le bon mot de passe.",
+ "The host set a password. Click the line below, type it and press Enter.": "L'hôte a défini un mot de passe. Clique sur la ligne ci-dessous, saisis-le et appuie sur Entrée.",
+ "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} t'a retiré de la partie. Tu peux continuer à jouer dans son monde en solo ; ta propre sauvegarde revient au menu principal."
 }

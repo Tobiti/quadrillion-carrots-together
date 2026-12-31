@@ -411,6 +411,8 @@ internal sealed class SteamTransport : ITransport
         if (!Steam.Send(to, data)) throw new IOException($"SendMessageToUser failed (result {Steam.LastSendResult})");
     }
 
+    public ulong Person(ulong addr) => addr;
+
     private readonly Dictionary<ulong, long> _waiting = new();
 
     public void Pump()

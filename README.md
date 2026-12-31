@@ -130,11 +130,19 @@ works like the game's Settings: Q and E change the tab, Esc goes back.
   `host:port`) and press **Enter**. The last address is remembered.
 - Over the internet friends type the host's public IP, and the host's router must forward that UDP port to the
   host's PC. Windows may ask to let the game through the firewall the first time.
+- **Password:** without one, whoever has your address and the mod can come in. **Set a password** is under **Host a game**
+  and on the screen while you host; friends are asked for it when they join. It is kept in `qcmp.ini` (`password`) and
+  never sent over the network itself, but what you play isn't encrypted. Friends need 1.0.2.1 or newer for it.
+
+**Removing a player** works on Steam too: while you host, press **Remove a player** on the Multiplayer screen, then the
+player. They can't come back until you press **Let removed players back in** or host anew. By IP address that goes for
+everyone at theirs who isn't in the game already.
 
 The same works from settings alone, without the screen:
 
 - **Host:** set `role = host` in `QCMP\qcmp.ini`, start the game, Continue or start a New Game.
-- **Friends:** set `role = client` and `host = <host's IP>`, start the game and wait on the main menu: the
+  `password = <...>` asks friends for one.
+- **Friends:** set `role = client` and `host = <host's IP>` (and the host's `password`), start the game and wait on the main menu: the
   host's world downloads and loads by itself (`join = 1`). It works while the host is already playing.
   Going back to the main menu loads it again; close the game to stop.
   The client copy of the world lives in `QCMP\client-save`, so a friend's own save is never touched.

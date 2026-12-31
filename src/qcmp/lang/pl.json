@@ -400,5 +400,19 @@
  "The game wasn't found. Choose the folder with Quadrillion_Carrots.exe.": "Nie znaleziono gry. Wybierz folder z plikiem Quadrillion_Carrots.exe.",
  "The download failed. Check your internet connection and try again.": "Pobieranie nie powiodło się. Sprawdź połączenie z internetem i spróbuj ponownie.",
  "Support the creators: get the game on Steam": "Wesprzyj twórców: gra na Steam",
- "Unofficial fan mod, not affiliated with the makers of Quadrillion Carrots.": "Nieoficjalny mod fanowski, niepowiązany z twórcami Quadrillion Carrots."
+ "Unofficial fan mod, not affiliated with the makers of Quadrillion Carrots.": "Nieoficjalny mod fanowski, niepowiązany z twórcami Quadrillion Carrots.",
+ "Choose who has to leave. They can't come back until you let them, or host anew.": "Wybierz, kto ma opuścić grę. Nie wróci, dopóki na to nie pozwolisz lub nie zaczniesz hostować od nowa.",
+ "The host removed you from the game.": "Host usunął cię z gry.",
+ "Remove a player": "Usuń gracza",
+ "Let removed players back in": "Wpuść usuniętych graczy z powrotem",
+ "Password: {0}_": "Hasło: {0}_",
+ "Change the password": "Zmień hasło",
+ "Set a password": "Ustaw hasło",
+ "New password: {0}_ (Enter sets it, empty = none, Esc cancels)": "Nowe hasło: {0}_ (Enter zatwierdza, puste = brak, Esc anuluje)",
+ "Password for your friends: {0}": "Hasło dla znajomych: {0}",
+ "No password: whoever has your address and the mod can come in.": "Brak hasła: wejdzie każdy, kto ma twój adres i moda.",
+ "Type the password": "Wpisz hasło",
+ "That's not the password.": "To nie jest to hasło.",
+ "The host set a password. Click the line below, type it and press Enter.": "Host ustawił hasło. Kliknij wiersz poniżej, wpisz je i naciśnij Enter.",
+ "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} usuwa cię z gry. Możesz dalej grać w tym świecie samodzielnie; twój zapis wróci w menu głównym."
 }

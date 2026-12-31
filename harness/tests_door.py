@@ -1,0 +1,165 @@
+"""Who may come into a game hosted by IP address: its password, and players the host removed."""
+import hashlib
+import hmac
+import socket
+import time
+
+import qc
+import winshot
+from tests import _check, _log, _wait
+
+PORT, PASSWORD = 23456, "Karotte-7!"
+REJECT, PASSWORD_ASKED = 9, 11
+SETS, TYPES, REMOVES, BACK = "Set a password", "Type the password", "Remove a player", "Let removed players back in"
+
+
+class Stranger:
+    """Someone else's PC, as far as the first message goes."""
+
+    def __init__(self):
+        self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.s.settimeout(1.5)
+
+    def hello(self, answer: bytes | None = b"") -> bytes:
+        """The host's answer ("" = none). answer None: a mod that doesn't know passwords."""
+        text = lambda t: bytes([len(t)]) + t.encode()
+        data = bytes([1, 17]) + text("Stranger") + text("1.0.2") + bytes([7] * 32) + (1234).to_bytes(4, "little")
+        self.s.sendto(data + (b"" if answer is None else bytes([len(answer)]) + answer), ("127.0.0.1", PORT))
+        try:
+            return self.s.recvfrom(2048)[0]
+        except OSError:
+            return b""
+
+
+def _signed(password: str, asked: bytes) -> bytes:
+    return hmac.new(password.encode(), asked[2:], hashlib.sha256).digest()
+
+
+def _strangers(h) -> bool:
+    old = Stranger().hello(None)
+    ok = _check(old[:2] == bytes([REJECT, 17]) and len(old) == 3 + old[2], f"1.0.2 is told that it needs the host's version ({old.hex()})")
+    who = Stranger()
+    asked = who.hello()
+    ok &= _check(asked[:2] == bytes([PASSWORD_ASKED, 0]) and len(asked) == 18, f"asked for the password ({asked.hex()})")
+    ok &= _check(PASSWORD.encode() not in asked, "which isn't in the question")
+    wrong = who.hello(_signed(PASSWORD.lower(), asked))
+    ok &= _check(wrong[:2] == bytes([PASSWORD_ASKED, 1]), "a wrong one is refused")
+    ok &= _check(who.hello(_signed(PASSWORD, asked)) == b"", "and no other is looked at right after it")
+    ok &= _check(Stranger().hello(_signed(PASSWORD, asked))[:2] != bytes([REJECT, 17]), "an answer meant for someone else doesn't open it")
+    time.sleep(2.2)
+    # With the right one the next thing is the mods, and these are made up.
+    reply = _wait(lambda: who.hello(_signed(PASSWORD, asked)), 6) or b""
+    ok &= _check(reply[:2] == bytes([REJECT, 17]) and len(reply) > 3 + reply[2], f"the right one gets past the door ({reply[:3].hex()}, {len(reply)} bytes)")
+    ok &= _check(not h.call("state")["net"]["peers"], "none of them is in the game")
+    return ok
+
+
+def _type(proc, ctl, line: str, text: str) -> None:
+    """Clicks the line for a password and types, with the real mouse and keyboard where that works."""
+    from tests import _real_click, _wait_for_field
+    try:
+        _real_click(proc, ctl, line)
+        if _wait_for_field(ctl):
+            hwnd = winshot.main_window(proc.pid)
+            winshot.type_text(hwnd, text)
+            time.sleep(0.5)
+            if ctl.call("chat_state")["chat"]["draft"] == text:
+                winshot.key(hwnd, 0x0D)
+                _log(f"typed with the real keyboard in '{line}'")
+                return
+    except Exception as e:  # noqa: BLE001
+        _log(f"real input on '{line}' failed: {e}")
+    ctl.call("mp_type_password", text=text, enter=True)
+
+
+def test_door(keep: bool = False) -> bool:
+    from tests import CLIENT_CTRL, HOST_CTRL, _in_gameplay, _new_game, _stand_up, _to_menu
+    _mp = lambda ctl: ctl.call("state")["mp"]
+    ini = qc.GAME_DIR / "QCMP" / "qcmp.ini"
+    before = ini.read_bytes()
+    ok = True
+    status = lambda ctl: _mp(ctl).get("panel_status") or ""
+    buttons = lambda ctl: _mp(ctl).get("panel_buttons") or []
+    joined = lambda s: (s.get("net") or {}).get("connected") and s["net"].get("join", {}).get("status") == "joined" and _in_gameplay(s)
+    try:
+        env = {"QCMP_PORT": str(PORT), "QCMP_TIMEOUT": "4"}
+        hp, cp = qc.launch("steam", HOST_CTRL, "host", extra_env=env), qc.launch("steam", CLIENT_CTRL, "client", extra_env=env)
+        h, c = qc.Ctl(HOST_CTRL).connect(120), qc.Ctl(CLIENT_CTRL).connect(120)
+        for ctl, proc, x in ((h, hp, 0), (c, cp, 960)):
+            ctl.wait_for(lambda s: s.get("scene") == "Menu" and (s.get("mp") or {}).get("panel_visible"), "menu", timeout=120)
+            win = winshot.main_window(proc.pid)
+            winshot.move_window(win, x, 40)
+            winshot.focus(win)
+            winshot.click(win, 480, 470)  # Unity swallows the first click after launch
+        time.sleep(1)
+
+        h.call("mp_button", label="Host a game")
+        ok &= _check(bool(_wait(lambda: _mp(h).get("panel_open"))), "the host's screen opens")
+        h.call("mp_press", label="Host a game")
+        ok &= _check(bool(_wait(lambda: SETS in buttons(h))) and "No password" in status(h), f"a password can be set before hosting ({buttons(h)})")
+        _type(hp, h, SETS, PASSWORD)
+        ok &= _check(bool(_wait(lambda: f"Password for your friends: {PASSWORD}" in status(h))), f"the host sees it ({status(h)!r})")
+        ok &= _check(f"password = {PASSWORD}".encode() in ini.read_bytes(), "it is in qcmp.ini for next time")
+        h.call("mp_press", label="Host by IP address")
+        h.wait_for(lambda s: (s.get("mp") or {}).get("phase") == "Hosting", "hosting by IP", timeout=10)
+        ok &= _check(bool(_wait(lambda: PASSWORD in status(h))), "and while hosting")
+        winshot.capture_png(winshot.main_window(hp.pid), str(qc.RUNS / "host" / "password.png"))
+        ok &= _strangers(h)
+        _new_game(h, "host")
+        _stand_up("host", hp, h)
+
+        c.call("mp_join_ip", address="127.0.0.1")
+        ok &= _check(bool(_wait(lambda: "The host set a password" in status(c) and TYPES in buttons(c), 10)), f"the client is asked for it ({status(c)!r})")
+        _wait(lambda: _mp(c).get("panel_open"))
+        _type(cp, c, TYPES, "karotte")
+        ok &= _check(bool(_wait(lambda: "That's not the password." in status(c), 6)), f"a wrong one is refused ({status(c)!r})")
+        winshot.capture_png(winshot.main_window(cp.pid), str(qc.RUNS / "client" / "password.png"))
+        _type(cp, c, TYPES, PASSWORD)
+        c.wait_for(joined, "the client joined with the password", timeout=120)
+        ok &= _check(bool(_wait(lambda: h.call("state")["net"]["peers"], 10)), "with the right one it is in the host's world")
+
+        # A break in the connection: nobody has to type it again.
+        reconnects = c.call("state")["net"].get("reconnects")
+        c.call("tune", sim_kbps=1000, sim_loss=1.0)  # until the host has given it up too
+        lost = _wait(lambda: not c.call("state")["net"]["connected"] and not h.call("state")["net"]["peers"], 25)
+        c.call("tune", sim_kbps=0, sim_loss=0)
+        c.wait_for(joined, "the client is back after a break", timeout=120)
+        ok &= _check(bool(lost) and not _mp(c).get("error"), f"after a lost connection it is back without being asked (reconnects {reconnects} -> {c.call('state')['net'].get('reconnects')})")
+
+        name = _wait(lambda: next((p["name"] for p in h.call("state")["net"]["peers"] if p.get("name")), None), 10)
+        winshot.key(winshot.main_window(hp.pid), 0x1B)  # Escape: the pause menu
+        ok &= _check(bool(_wait(lambda: REMOVES in buttons(h))), f"the host can remove a player ({buttons(h)})")
+        h.call("mp_button", label=REMOVES)
+        _wait(lambda: _mp(h).get("panel_open"))
+        h.call("mp_press", label=REMOVES)
+        ok &= _check(bool(_wait(lambda: name in buttons(h))), f"and chooses who ({buttons(h)})")
+        winshot.capture_png(winshot.main_window(hp.pid), str(qc.RUNS / "host" / "remove.png"))
+        h.call("mp_press", label=name)
+        ok &= _check(bool(_wait(lambda: not h.call("state")["net"]["peers"], 5)), "the client is out")
+        ok &= _check(bool(_wait(lambda: _mp(c)["phase"] == "Idle" and "removed you from the game" in _mp(c)["error"], 8)), f"it is told why ({_mp(c)['error']!r})")
+        ok &= _check(_in_gameplay(c.call("state")), "and can play on alone")
+        ok &= _check(bool(_wait(lambda: BACK in buttons(h) and REMOVES not in buttons(h))), f"the host could let it back in ({buttons(h)})")
+
+        _to_menu(c, "client")
+        c.call("mp_join_ip", address="127.0.0.1")
+        ok &= _check(bool(_wait(lambda: _mp(c)["phase"] == "Idle" and "removed you from the game" in _mp(c)["error"], 10)), f"it doesn't get in again ({_mp(c)['error']!r})")
+        ok &= _check(not h.call("state")["net"]["peers"], "the host is still alone")
+        h.call("mp_press", label=BACK)
+        c.call("mp_join_ip", address="127.0.0.1")
+        ok &= _check(bool(_wait(lambda: TYPES in buttons(c), 10)), "let back in: it is asked for the password like anyone")
+        h.call("mp_type_password", text="", enter=True)
+        ok &= _check(bool(_wait(lambda: "No password" in status(h))), "the host takes the password away")
+        c.wait_for(joined, "the client is back in the host's world", timeout=120)
+        ok &= _check(True, "and the client, still waiting, comes in without one")
+        for tag in ("host", "client"):
+            text = "".join(p.read_text(encoding="utf-8", errors="replace") for p in (qc.RUNS / tag).glob("qcmp*.log"))
+            ok &= _check(bool(text) and PASSWORD not in text, f"no password in the log of the {tag}")
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e!r}")
+        ok = False
+    finally:
+        if not keep:
+            qc.kill_all()
+        ini.write_bytes(before)
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)

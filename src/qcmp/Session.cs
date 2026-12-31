@@ -76,7 +76,7 @@ internal static class Session
             {
                 ulong hostAddr = cfg.Role == "host" ? 0 : UdpTransport.Address(cfg.HostAddress, cfg.Port);
                 t = new UdpTransport(cfg.Role == "host" ? cfg.Port : 0);
-                Start(new Net(t, cfg.Role == "host", hostAddr, cfg.Name));
+                Start(new Net(t, cfg.Role == "host", hostAddr, cfg.Name) { Password = cfg.Password });
                 State = cfg.Role == "host" ? Phase.Hosting : Phase.Client;
             }
             catch (Exception e)
@@ -105,6 +105,8 @@ internal static class Session
     /// <summary>The session runs over UDP to an IP address the player typed (or hosts for one), not Steam.</summary>
     public static bool IpSession { get; private set; }
     public static int Port => _cfg.Port;
+    /// <summary>The password of the games this player hosts by IP address ("" = none).</summary>
+    public static string Password => _cfg.Password;
     private static long _ipJoinStartMs;
     private static string _lastAddress = "";
 
@@ -149,7 +151,7 @@ internal static class Session
         try
         {
             t = new UdpTransport(_cfg.Port);
-            Start(new Net(t, true, 0, MyName));
+            Start(new Net(t, true, 0, MyName) { Password = Password });
             State = Phase.Hosting;
             IpSession = true;
             HostName = MyName;
@@ -212,16 +214,35 @@ internal static class Session
             // Call the host by its name once we know it, rather than by the address typed.
             if (Net.Peers.TryGetValue(0, out var host) && host.Name.Length > 0) HostName = host.Name;
         }
+        else if (Net.PasswordWanted) LastError = "";
         else if (Net.RejectedBy.Length == 0 && _ipJoinStartMs != 0 && Environment.TickCount64 - _ipJoinStartMs > 10000)
             LastError = Trf($"No answer from {HostName} yet. Check the address, that they're hosting by IP, and (over the internet) that UDP port {(HostName.Contains(':') ? HostName[(HostName.LastIndexOf(':') + 1)..] : _cfg.Port.ToString())} is forwarded to their PC. Still trying...");
         else if (Net.Lost) LastError = Trf($"Lost the connection to {HostName}. Reconnecting...");
-        if (Net.HostLeft)
+        if (Net.HostLeft) HostGone();
+    }
+
+    /// <summary>The player typed a password: the host's, if it asked for one, else one for the games they host themselves.</summary>
+    private static void PasswordTyped(string text)
+    {
+        if (Net is { IsHost: false } net)
         {
-            var host = HostName;
-            Log.Info($"session: {host} stopped hosting");
-            Leave();
-            LastError = Trf($"{host} stopped hosting. You can keep playing their world on your own; your own save comes back at the main menu.");
+            if (net.PasswordWanted && text.Length > 0) { net.Password = text; _ipJoinStartMs = Environment.TickCount64; }
+            return;
         }
+        _cfg.Password = text;
+        if (Net is { Transport: UdpTransport }) Net.Password = text;
+        Tweaks.Save([("password", text)]);
+        Log.Info($"session: games hosted by IP have {(text.Length > 0 ? "a new" : "no")} password");
+    }
+
+    private static void HostGone()
+    {
+        var host = HostName;
+        bool removed = Net!.RemovedByHost;
+        Log.Info($"session: {host} {(removed ? "removed us" : "stopped hosting")}");
+        Leave();
+        LastError = removed ? Trf($"{host} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.")
+            : Trf($"{host} stopped hosting. You can keep playing their world on your own; your own save comes back at the main menu.");
     }
 
     // ---------------------------------------------------------------- actions (from the panel / control port)
@@ -299,7 +320,8 @@ internal static class Session
         if (Chat.FieldDone is string typed)
         {
             Chat.FieldDone = null;
-            if (scene == "Menu") JoinByIp(typed);
+            if (Chat.Field == Chat.Box.Password) PasswordTyped(typed);
+            else if (scene == "Menu") JoinByIp(typed);
         }
 
         // The player went to the main menu from the host's world: they leave, or it would load again and they could never quit.
@@ -364,13 +386,7 @@ internal static class Session
                 try { var m = Lobby != 0 ? Steam.LobbyMembers(Lobby) : []; gone = m.Count > 0 && !m.Contains(HostSteamId); }
                 catch (Exception e) { Log.Error("host check", e); }
             }
-            if (gone)
-            {
-                var host = HostName;
-                Log.Info($"session: {host} stopped hosting");
-                Leave();
-                LastError = Trf($"{host} stopped hosting. You can keep playing their world on your own; your own save comes back at the main menu.");
-            }
+            if (gone) HostGone();
         }
         if (now - _lastFriendScanMs > 3000 && State == Phase.Idle)
         {
@@ -475,8 +491,10 @@ internal static class Session
             case "mp_host_ip": HostByIp(); break;
             case "mp_join_ip": JoinByIp(req.GetProperty("address").GetString() ?? ""); break;
             case "mp_type_address":
-                // Test hook: opens the address box (as clicking it does) and types, Enter included if "enter" is true.
-                Menu.OpenAddressBox();
+            case "mp_type_password":
+                // Test hook: opens the box (as clicking it does) and types, Enter included if "enter" is true.
+                if (cmd == "mp_type_address") Menu.OpenAddressBox();
+                else Menu.OpenPasswordBox();
                 foreach (var ch in req.GetProperty("text").GetString() ?? "") Chat.TypeForTest(ch);
                 if (req.TryGetProperty("enter", out var en) && en.GetBoolean()) Chat.EnterForTest();
                 break;

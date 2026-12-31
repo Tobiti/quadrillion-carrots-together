@@ -400,5 +400,19 @@
  "The game wasn't found. Choose the folder with Quadrillion_Carrots.exe.": "Игра не найдена. Выберите папку с файлом Quadrillion_Carrots.exe.",
  "The download failed. Check your internet connection and try again.": "Не удалось скачать. Проверьте подключение к интернету и попробуйте ещё раз.",
  "Support the creators: get the game on Steam": "Поддержите создателей: игра в Steam",
- "Unofficial fan mod, not affiliated with the makers of Quadrillion Carrots.": "Неофициальный фанатский мод, не связан с создателями Quadrillion Carrots."
+ "Unofficial fan mod, not affiliated with the makers of Quadrillion Carrots.": "Неофициальный фанатский мод, не связан с создателями Quadrillion Carrots.",
+ "Choose who has to leave. They can't come back until you let them, or host anew.": "Выберите, кто должен уйти. Вернуться можно будет, только когда вы разрешите или создадите игру заново.",
+ "The host removed you from the game.": "Хост удалил вас из игры.",
+ "Remove a player": "Удалить игрока",
+ "Let removed players back in": "Пустить удалённых игроков обратно",
+ "Password: {0}_": "Пароль: {0}_",
+ "Change the password": "Изменить пароль",
+ "Set a password": "Задать пароль",
+ "New password: {0}_ (Enter sets it, empty = none, Esc cancels)": "Новый пароль: {0}_ (Enter — задать, пусто = без пароля, Esc — отмена)",
+ "Password for your friends: {0}": "Пароль для друзей: {0}",
+ "No password: whoever has your address and the mod can come in.": "Без пароля: войти может любой, у кого есть ваш адрес и мод.",
+ "Type the password": "Ввести пароль",
+ "That's not the password.": "Это неверный пароль.",
+ "The host set a password. Click the line below, type it and press Enter.": "Хост задал пароль. Нажмите на строку ниже, введите его и нажмите Enter.",
+ "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} удаляет вас из игры. Вы можете продолжать играть в этом мире в одиночку; ваше сохранение вернётся в главном меню."
 }

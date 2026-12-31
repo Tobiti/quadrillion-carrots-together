@@ -142,24 +142,31 @@ internal static unsafe class Chat
     public static bool IsOpen => _open && !_field;
     public static string Draft => _draft;
 
-    // The Multiplayer panel's address box uses the same typing: the game's input is off while it's open, Enter
-    // hands the text to FieldDone, Esc cancels.
+    // The Multiplayer panel's boxes for an address and for a password use the same typing: the game's input is off while
+    // one is open, Enter hands the text to FieldDone, Esc cancels.
+    public enum Box { Address, Password }
     public static bool FieldOpen => _open && _field;
+    /// <summary>Which box is open, or was the last one.</summary>
+    public static Box Field { get; private set; }
+    public static bool Typing(Box box) => FieldOpen && Field == box;
     public static volatile string? FieldDone;
     private static volatile bool _field, _fieldFresh;
     private const int FieldMax = 64;
 
-    public static void OpenField(string initial)
+    public static void OpenField(Box box, string initial)
     {
         if (_open) Close();
+        Field = box;
         _draft = initial.Length <= FieldMax ? initial : "";
         _field = true;
-        _fieldFresh = _draft.Length > 0; // the remembered address: typing replaces it, as if it were selected
+        _fieldFresh = _draft.Length > 0; // what was there before: typing replaces it, as if it were selected
         _open = true;
         Revision++;
     }
 
-    private static bool FieldChar(char c) => char.IsAsciiLetterOrDigit(c) || c is '.' or ':' or '-' or '[' or ']';
+    /// <summary>A password has to survive qcmp.ini, where # and ; start a comment.</summary>
+    private static bool FieldChar(char c) => Field == Box.Password ? c is > ' ' and <= '~' and not ('#' or ';')
+        : char.IsAsciiLetterOrDigit(c) || c is '.' or ':' or '-' or '[' or ']';
 
     private static volatile bool _open, _canOpen, _walking; // _walking: also without a session
     private static string _draft = "";

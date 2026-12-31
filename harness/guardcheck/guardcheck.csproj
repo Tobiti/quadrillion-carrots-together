@@ -9,5 +9,6 @@
   <ItemGroup>
     <Compile Include="../../src/qcmp/Guard.cs" />
     <Compile Include="../../src/qcmp/WorldCheck.cs" />
+    <Compile Include="../../src/qcmp/Door.cs" />
   </ItemGroup>
 </Project>

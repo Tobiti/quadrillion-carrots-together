@@ -1,4 +1,4 @@
-// Checks what the mod lets through from other PCs (Guard.cs) and which worlds it loads (WorldCheck.cs). No game needed:
+// Checks what the mod lets through from other PCs (Guard.cs), who may come into a game (Door.cs) and which worlds it loads (WorldCheck.cs). No game needed:
 //   dotnet run -c Release --project harness/guardcheck [World.bin ...]
 // Every message the mod sends has to pass, and must not pass from the wrong player, cut short or with broken numbers.
 // Give it saved worlds of your own to see that they pass too.
@@ -147,6 +147,35 @@ Check(!Event(2, 23, w => w.F(1e30f).F(0).F(0)) && !Guard.State(1e30f, 0, 0, 0, 0
 Check(!Event(0, 34, w => w.I(7).I(int.MinValue)), "a count without an absolute value");
 Check(!Event(2, 62, w => w.I(0 << 24 | 17).Vec().Rot().I(250).S(0)) && !Event(2, 62, w => w.I(2 << 24 | 17).Vec().Rot().I(-1).S(0)), "a box in the host's name, a box with less than nothing");
 Check(!Event(2, 20, w => w.Raw(6, 0xFF)), "a text that never says how long it is");
+
+// ---------------------------------------------------------------- who may come in (Door.cs)
+
+{
+    const ulong Ann = 0xC0A8_0001_1000, AnnAgain = 0xC0A8_0001_2000, Bob = 0xC0A8_0002_1000; // address and port
+    var door = new Door(ep => ep >> 16);
+    byte[] Answers(ulong ep, string password) => Door.Sign(password, door.Challenge(ep));
+    Check(door.Ask(Ann, [], 0) == Door.Answer.In, "no password: anyone comes in");
+    door.Password = "carrots";
+    Check(door.Ask(Ann, [], 0) == Door.Answer.NeedsPassword, "a password: asked for it");
+    Check(door.Ask(Ann, Answers(Ann, "Carrots"), 0) == Door.Answer.WrongPassword, "a wrong one stays out");
+    Check(door.Ask(Ann, Answers(Ann, "carrots"), 1999) == Door.Answer.Wait && door.Ask(AnnAgain, Answers(AnnAgain, "carrots"), 1999) == Door.Answer.Wait,
+        "no other try for two seconds, from another port neither");
+    Check(door.Ask(Bob, Answers(Bob, "carrots"), 1) == Door.Answer.In, "someone else needn't wait");
+    Check(door.Ask(Ann, Answers(Ann, "carrots"), 2000) == Door.Answer.In, "the right one comes in after that");
+    Check(door.Ask(Bob, Answers(Ann, "carrots"), 5000) == Door.Answer.WrongPassword, "an answer that was overheard is no use at another address");
+    Check(new Door(ep => ep).Challenge(Ann) is var other && !other.AsSpan().SequenceEqual(door.Challenge(Ann)), "nor in another session");
+    Check(door.Ask(Bob, new byte[255], 9000) == Door.Answer.WrongPassword && door.Ask(Bob, [1], 12000) == Door.Answer.WrongPassword, "answers of any length are only wrong");
+    door.LetIn(Ann);
+    door.Password = "other";
+    Check(door.Ask(Ann, [], 20000) == Door.Answer.In, "whoever is in connects again without being asked");
+    door.LetIn(AnnAgain); // two friends in one house
+    door.Remove(Ann);
+    Check(door.Removed == 1 && door.Ask(Ann, Answers(Ann, "other"), 20000) == Door.Answer.Removed && door.Ask(0xC0A8_0001_3000, Answers(0xC0A8_0001_3000, "other"), 20000) == Door.Answer.Removed,
+        "a removed player stays out, with another port too");
+    Check(door.Ask(AnnAgain, [], 20000) == Door.Answer.In, "but not who else is in from there");
+    door.LetAllBack();
+    Check(door.Removed == 0 && door.Ask(Ann, [], 20000) == Door.Answer.NeedsPassword && door.Ask(Ann, Answers(Ann, "other"), 20000) == Door.Answer.In, "let back in: the password counts as for anyone");
+}
 
 // ---------------------------------------------------------------- does every message in the code have a rule?
 

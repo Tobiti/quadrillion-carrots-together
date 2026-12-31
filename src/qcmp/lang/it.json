@@ -400,5 +400,19 @@
  "The game wasn't found. Choose the folder with Quadrillion_Carrots.exe.": "Gioco non trovato. Scegli la cartella che contiene Quadrillion_Carrots.exe.",
  "The download failed. Check your internet connection and try again.": "Download non riuscito. Controlla la connessione a internet e riprova.",
  "Support the creators: get the game on Steam": "Sostieni i creatori: il gioco su Steam",
- "Unofficial fan mod, not affiliated with the makers of Quadrillion Carrots.": "Mod non ufficiale fatta da fan, non affiliata ai creatori di Quadrillion Carrots."
+ "Unofficial fan mod, not affiliated with the makers of Quadrillion Carrots.": "Mod non ufficiale fatta da fan, non affiliata ai creatori di Quadrillion Carrots.",
+ "Choose who has to leave. They can't come back until you let them, or host anew.": "Scegli chi deve uscire. Non potrà tornare finché non lo permetti o non ospiti di nuovo.",
+ "The host removed you from the game.": "L'host ti ha rimosso dalla partita.",
+ "Remove a player": "Rimuovi un giocatore",
+ "Let removed players back in": "Fai rientrare i giocatori rimossi",
+ "Password: {0}_": "Password: {0}_",
+ "Change the password": "Cambia la password",
+ "Set a password": "Imposta una password",
+ "New password: {0}_ (Enter sets it, empty = none, Esc cancels)": "Nuova password: {0}_ (Invio la imposta, vuota = nessuna, Esc annulla)",
+ "Password for your friends: {0}": "Password per i tuoi amici: {0}",
+ "No password: whoever has your address and the mod can come in.": "Nessuna password: chiunque abbia il tuo indirizzo e la mod può entrare.",
+ "Type the password": "Scrivi la password",
+ "That's not the password.": "Non è la password giusta.",
+ "The host set a password. Click the line below, type it and press Enter.": "L'host ha impostato una password. Fai clic sulla riga qui sotto, scrivila e premi Invio.",
+ "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} ti ha rimosso dalla partita. Puoi continuare a giocare nel suo mondo per conto tuo; il tuo salvataggio torna nel menu principale."
 }

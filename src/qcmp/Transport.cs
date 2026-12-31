@@ -15,6 +15,8 @@ internal interface ITransport : IDisposable
     void Pump();
     bool TryReceive(out ulong from, out byte[] data);
     string Describe(ulong addr);
+    /// <summary>Who is at this address, as far as one can tell: the same for each of their connections.</summary>
+    ulong Person(ulong addr);
 }
 
 /// <summary>Plain UDP (LAN, port forwarding, VPN, and the local two-instance test harness).</summary>
@@ -35,6 +37,9 @@ internal sealed class UdpTransport : ITransport
         _sim = new LinkSim(this);
         new Thread(ReceiveLoop) { IsBackground = true, Name = "qcmp-net" }.Start();
     }
+
+    /// <summary>The PC, whatever port it uses this time.</summary>
+    public ulong Person(ulong addr) => addr >> 16;
 
     public static ulong Address(string host, int port)
     {
