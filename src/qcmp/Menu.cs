@@ -47,7 +47,8 @@ internal static unsafe partial class Menu
             _lastCheckFrame = frame;
             var menu = scene == "Menu" ? Unity.FindAny(_menuScreenClass) : 0;
             bool inMenu = menu != 0;
-            if (!inMenu) menu = Unity.FindAny(_pauseScreenClass);
+            // The search goes over everything in the world, for 2 to 4 ms: not while nothing says that the pause menu may be there.
+            if (!inMenu && (_visible || !Chat.CursorLocked() || Sync.PausedLately)) menu = Unity.FindAny(_pauseScreenClass);
             _visible = menu != 0;
             if (!_visible) { Emotes.StopListening(); CloseScreen(); return; }
             LanguageTick();

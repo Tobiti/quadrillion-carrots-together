@@ -233,7 +233,7 @@ internal static unsafe class Chat
         Revision++;
     }
 
-    private static bool CursorLocked()
+    public static bool CursorLocked()
     {
         if (_cursorLockState == 0)
             _cursorLockState = Il2Cpp.Method(Il2Cpp.Class("UnityEngine.CoreModule", "UnityEngine", "Cursor"), "get_lockState", 0);
