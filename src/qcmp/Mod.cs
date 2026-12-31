@@ -128,6 +128,7 @@ public static unsafe class Mod
         try
         {
             Log.Info("first il2cpp_runtime_invoke: initializing on main thread");
+            Hooks.Collect();
             Il2Cpp.LoadImages();
             Log.Info($"{Il2Cpp.ImageNames.Count()} assemblies loaded");
 
@@ -182,6 +183,7 @@ public static unsafe class Mod
                 catch (Exception e) { Log.Error("own body unavailable", e); }
             }
             else Session.InitSavesOnly(_cfg);
+            Hooks.GoLive();
             Mods.UseContent = files => { ModSounds.Reset(); return Content.Use(files); };
             if (_cfg.Role != "off") Mods.LoadEnabled(_modDir); // before the first Hello, which says which mods run
             _ready = true;
@@ -190,6 +192,7 @@ public static unsafe class Mod
         catch (Exception e)
         {
             Log.Error("boot failed", e);
+            Hooks.GoLive();
             NormalSaves();
         }
     }
