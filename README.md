@@ -214,10 +214,10 @@ Everyone in the game shares:
 ### The boss
 
 The host runs it and everyone sees the same fight. It goes for each player in its arena in turn, and stays in the fight as
-long as one of them is there. Its health depends on how many players are in the game: each one after the first multiplies
-it by 1.5.
+long as one of them is there. Its health depends on how many players are in the world: each one after the first multiplies
+it by 1.5, up to five players.
 
-| Players | 1 | 2 | 3 | 4 | 5 |
+| Players | 1 | 2 | 3 | 4 | 5 or more |
 | --- | :-: | :-: | :-: | :-: | :-: |
 | Health | x1 | x1.5 | x2.25 | x3.38 | x5.06 |
 
