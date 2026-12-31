@@ -393,6 +393,7 @@ internal static unsafe partial class Sync
 
     private static PlayerInv? LoadLocalInv(string runId)
     {
+        WriteLocalInv();
         try
         {
             var path = LocalInvPath(runId);
@@ -403,24 +404,41 @@ internal static unsafe partial class Sync
         catch (Exception e) { Log.Error("players: reading the local inventory", e); return null; }
     }
 
+    private sealed record LocalInv(string Path, byte[] Json);
+    private static LocalInv? _unwrittenInv; // the newest copy, until it's on disk
+    private static readonly object _localInvGate = new();
+
+    /// <summary>The file is written on another thread, at once: a write takes 1 to 20 ms, and while harvesting there are
+    /// four a second.</summary>
     private static void SaveLocalInv(PlayerInv p)
     {
-        try
+        var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
         {
-            var path = LocalInvPath(_assignedRunId);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var ms = new MemoryStream();
-            using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
-            {
-                w.WriteStartObject();
-                w.WriteString("run_id", _assignedRunId);
-                p.WriteJson(w);
-                w.WriteEndObject();
-            }
-            File.WriteAllBytes(path + ".tmp", ms.ToArray());
-            File.Move(path + ".tmp", path, overwrite: true);
+            w.WriteStartObject();
+            w.WriteString("run_id", _assignedRunId);
+            p.WriteJson(w);
+            w.WriteEndObject();
         }
-        catch (Exception e) { Log.Error("players: writing the local inventory", e); }
+        // One still waiting has its writer on the way, who takes the newest.
+        if (Interlocked.Exchange(ref _unwrittenInv, new(LocalInvPath(_assignedRunId), ms.ToArray())) == null)
+            ThreadPool.QueueUserWorkItem(_ => WriteLocalInv());
+    }
+
+    /// <summary>Any thread: when it returns, the newest copy is on disk. On a slow disk the ones in between are left out.</summary>
+    private static void WriteLocalInv()
+    {
+        lock (_localInvGate)
+        {
+            if (Interlocked.Exchange(ref _unwrittenInv, null) is not { } inv) return;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(inv.Path)!);
+                File.WriteAllBytes(inv.Path + ".tmp", inv.Json);
+                File.Move(inv.Path + ".tmp", inv.Path, overwrite: true);
+            }
+            catch (Exception e) { Log.Error("players: writing the local inventory", e); }
+        }
     }
 
     private static void OnInvAssign(BinaryReader r)
@@ -498,7 +516,9 @@ internal static unsafe partial class Sync
     /// its world save (OnWorldCaptured).</summary>
     public static void CommitInventory()
     {
-        if (_net is { IsHost: false } && CaptureInv() is { } cur) StoreInventory(cur);
+        if (_net is not { IsHost: false } || CaptureInv() is not { } cur) return;
+        StoreInventory(cur);
+        WriteLocalInv(); // on disk before the others hear of the gift
     }
 
     public static bool HasRoom()

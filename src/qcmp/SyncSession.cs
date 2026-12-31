@@ -10,6 +10,7 @@ internal static unsafe partial class Sync
         if (_net != null) { _net.OnEvent = null; _net.OnReconnected = null; }
         _resync = false;
         _net = null;
+        WriteLocalInv(); // the game may be closing
         _join = JoinState.Idle;
         _incoming = null;
         _buffered.Clear();
