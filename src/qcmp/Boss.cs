@@ -693,7 +693,7 @@ internal static unsafe partial class Sync
         TrackBossCarrot(id, carrot, r.ReadByte());
         var robotId = r.ReadString();
         Il2Cpp.Invoke(_summonCarrot, carrot, (nint)(&radius), boss);
-        var robot = robotId == "" ? 0 : FindAll(_robotClass).FirstOrDefault(b => RobotId(b) == robotId);
+        var robot = robotId == "" ? 0 : FindRobot(robotId);
         Il2Cpp.SetRef(carrot, _wildRobotOff, robot);
     }
 

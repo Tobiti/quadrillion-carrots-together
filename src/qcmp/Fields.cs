@@ -96,10 +96,10 @@ internal static unsafe partial class Sync
     /// are with this game's player, robots and boxes.</summary>
     private static void WriteCarrotsOut(Utf8JsonWriter w)
     {
-        var held = Il2Cpp.Invoke(_cargoByField, Il2Cpp.Invoke(_gameGetWorld, 0));
-        var both = Il2Cpp.Invoke(_cargoByField, Il2Cpp.Invoke(_gameGetWorld, 0));
-        foreach (var m in Managers()) Il2Cpp.Invoke(_addLooseByField, m, both);
-        int[] cargo = Il2Cpp.IntArray(held) ?? [], all = Il2Cpp.IntArray(both) ?? [];
+        var counts = Il2Cpp.Invoke(_cargoByField, Il2Cpp.Invoke(_gameGetWorld, 0));
+        int[] cargo = Il2Cpp.IntArray(counts) ?? [];
+        foreach (var m in Managers()) Il2Cpp.Invoke(_addLooseByField, m, counts);
+        int[] all = Il2Cpp.IntArray(counts) ?? [];
         w.WriteStartObject("fields");
         foreach (var f in FindAll(_fieldClass))
         {

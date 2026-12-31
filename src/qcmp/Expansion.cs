@@ -223,7 +223,7 @@ internal static unsafe partial class Sync
                     MoveWild(carrot, at);
                     ForgetWildChases(all: false);
                     WildChases[carrot] = (Il2Cpp.Pin(carrot), target);
-                    Il2Cpp.SetRef(carrot, _wildRobotOff, robotId == "" ? 0 : FindAll(_robotClass).FirstOrDefault(b => RobotId(b) == robotId));
+                    Il2Cpp.SetRef(carrot, _wildRobotOff, robotId == "" ? 0 : FindRobot(robotId));
                     Il2Cpp.Invoke(_wildWake, carrot);
                     return true;
                 }

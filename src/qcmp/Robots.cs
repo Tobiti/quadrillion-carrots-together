@@ -575,7 +575,7 @@ internal static unsafe partial class Sync
         }
         if (kind != EvRobotPurchased) return false;
         var id = r.ReadString();
-        var robot = FindAll(_robotClass).FirstOrDefault(x => RobotId(x) == id);
+        var robot = FindRobot(id);
         if (robot == 0) { Log.Warn($"robot '{id}' not found"); return true; }
         _robotsBought.Add(Fnv32(id));
         if (*(byte*)(robot + _robotPurchasedOff) == 0)
