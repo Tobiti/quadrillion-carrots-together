@@ -232,6 +232,10 @@ def test_alone(keep: bool = False) -> bool:
             early += [l for l in lines[start:end] if "now follows" in l]
         ok &= _check(not early, f"no robot follows the host's before the world is loaded: {early}")
         ok &= _check(bool(_wait(lambda: _robots(c)[1]["robots_puppeted"] > 0, 15)), "but it does afterwards")
+        # Without work that robot stands at its waiting place by now. A new one has to walk there first.
+        rid = next(r for r in free if r["id"] != rid and r["type"] != 2)["id"]
+        h.call("robot_call", id=rid, method="Interact")
+        ok &= _check(bool(_wait(lambda: _robots(c)[1]["robots_puppeted"] > 1, 15)), "and so does the next one")
         bid = h.call("spawn_box", pos=[me[0] + 2, me[1] + 1.5, me[2] + 2], amount=9)["id"]
         ok &= _check(bool(_wait(lambda: bid in _boxes(c), 5)), "the host's box is there for the client")
         c.call("mp_leave")
@@ -239,7 +243,7 @@ def test_alone(keep: bool = False) -> bool:
         e = _robots(c)[1]
         ok &= _check(e["robots_puppeted"] == 0 and not e["net_boxes"], "after leaving nothing waits for the host any more")
         before = _robots(c)[0][rid]["pos"]
-        ok &= _check(bool(_wait(lambda: _dist(_robots(c)[0][rid]["pos"], before) > 0.5, 40)), "the robot works on in the friend's copy")
+        ok &= _check(bool(_wait(lambda: _dist(_robots(c)[0][rid]["pos"], before) > 0.5, 40)), f"the robot works on in the friend's copy ({_robots(c)[0][rid]['state']})")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e!r}")
         ok = False
