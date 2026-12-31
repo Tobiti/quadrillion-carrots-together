@@ -124,6 +124,10 @@ internal static unsafe partial class Sync
 
     private static void OnStream(byte origin, byte[] payload)
     {
+        // Nothing of the host's world while this game still loads it, as JoinFilter does for events. What is in the scene is
+        // there before the save is in it: a robot bought by us then would not get its state from the save any more. A stream
+        // may lose packets at any time, so what was missed comes again.
+        if (_join != JoinState.Idle || WorldBusy()) return;
         using var r = new BinaryReader(new MemoryStream(payload));
         switch (r.ReadByte())
         {
