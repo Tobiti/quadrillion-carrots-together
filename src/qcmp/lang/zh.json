@@ -42,6 +42,7 @@
  "This isn't the host's world: going back to load it.": "这不是房主的世界，正在返回并重新加载。",
  "This lever only works while the host plays alone.": "只有房主独自游玩时，这个拉杆才能使用。",
  "The host's world can't be saved on this PC ({0}) Trying again...": "无法在这台电脑上保存房主的世界（{0}）。正在重试...",
+ "The host's world has something in it that doesn't belong in a world, so it wasn't loaded. Its file may be damaged, or someone changed it.": "房主的世界中含有不属于世界的内容，因此没有加载。文件可能已损坏，或被人修改过。",
  "Join {0}": "加入 {0}",
  "not available": "不可用",
  "Surprise me": "随机搭配",

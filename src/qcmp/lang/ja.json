@@ -42,6 +42,7 @@
  "This isn't the host's world: going back to load it.": "ホストのワールドではないため、戻って読み込み直します。",
  "This lever only works while the host plays alone.": "このレバーは、ホストが一人でプレイしている間だけ使えます。",
  "The host's world can't be saved on this PC ({0}) Trying again...": "ホストのワールドをこのPCに保存できません（{0}）。再試行しています...",
+ "The host's world has something in it that doesn't belong in a world, so it wasn't loaded. Its file may be damaged, or someone changed it.": "ホストのワールドに、ワールドにはないはずのデータが含まれているため、読み込みませんでした。ファイルが破損しているか、誰かが変更した可能性があります。",
  "Join {0}": "{0}のゲームに参加",
  "not available": "利用不可",
  "Surprise me": "おまかせ",

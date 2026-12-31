@@ -305,6 +305,11 @@ internal static class Session
         // The player went to the main menu from the host's world: they leave, or it would load again and they could never quit.
         // With role = client in qcmp.ini there is no way to join again from the menu, so there it does load again.
         if (State == Phase.Client && (SteamMode || IpSession) && scene == "Menu" && Sync.PlayerWentToMenu) Leave();
+        if (Sync.WorldRefused)
+        {
+            Leave();
+            LastError = Tr("The host's world has something in it that doesn't belong in a world, so it wasn't loaded. Its file may be damaged, or someone changed it.");
+        }
 
         // Back at the main menu after playing in someone else's world: saves go home again.
         if (_clientWorld && Net == null && State == Phase.Idle && scene == "Menu")
@@ -431,7 +436,7 @@ internal static class Session
         if (proto != Net.ProtocolVersion.ToString())
         {
             Leave();
-            var v = Steam.LobbyData(lobby, "version");
+            var v = Net.CleanName(Steam.LobbyData(lobby, "version"));
             LastError = OtherVersion(Tr("The host"), v);
             Log.Warn("session: " + LastError);
             return;
@@ -444,7 +449,7 @@ internal static class Session
             LastError = Tr("That game has ended (the host left)");
             return;
         }
-        var name = Steam.LobbyData(lobby, "host_name");
+        var name = Net.CleanName(Steam.LobbyData(lobby, "host_name"));
         if (name.Length > 0) HostName = name;
         // From here on the world on disk is the host's, never the player's own save.
         _clientWorld = true;

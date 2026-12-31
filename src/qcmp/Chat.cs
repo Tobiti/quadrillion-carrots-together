@@ -75,14 +75,16 @@ internal static unsafe class Chat
         Revision++;
     }
 
-    /// <summary>One line of plain text: no control characters, at most MaxLength characters.</summary>
+    /// <summary>One line of plain text: no control characters, line breaks or marks that turn the direction of what follows,
+    /// at most MaxLength characters.</summary>
     public static string Clean(string s)
     {
         var sb = new StringBuilder(Math.Min(s.Length, MaxLength));
         foreach (var ch in s)
         {
             if (sb.Length >= MaxLength) break;
-            sb.Append(char.IsControl(ch) ? ' ' : ch);
+            if (ch is '\u200E' or '\u200F' or '\u061C' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069')) continue;
+            sb.Append(char.IsControl(ch) || ch is '\u2028' or '\u2029' ? ' ' : ch);
         }
         return sb.ToString().Trim();
     }

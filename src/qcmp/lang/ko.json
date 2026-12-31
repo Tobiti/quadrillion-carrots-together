@@ -42,6 +42,7 @@
  "This isn't the host's world: going back to load it.": "호스트의 월드가 아닙니다. 돌아가서 다시 불러옵니다.",
  "This lever only works while the host plays alone.": "이 레버는 호스트가 혼자 플레이할 때만 작동합니다.",
  "The host's world can't be saved on this PC ({0}) Trying again...": "호스트의 월드를 이 PC에 저장할 수 없습니다 ({0}). 다시 시도하는 중...",
+ "The host's world has something in it that doesn't belong in a world, so it wasn't loaded. Its file may be damaged, or someone changed it.": "호스트의 월드에 월드에 속하지 않는 데이터가 들어 있어 불러오지 않았습니다. 파일이 손상되었거나 누군가 변경했을 수 있습니다.",
  "Join {0}": "{0} 님의 게임에 참가",
  "not available": "이용 불가",
  "Surprise me": "무작위로 꾸미기",

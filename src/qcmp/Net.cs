@@ -306,8 +306,19 @@ internal sealed class Net : IDisposable
         return null;
     }
 
-    /// <summary>A name from another player: one short line.</summary>
-    private static string CleanName(string name) => Chat.Trim(Chat.Clean(name), 32);
+    /// <summary>A name (or a version) from another player: one short line.</summary>
+    internal static string CleanName(string name) => Chat.Trim(Chat.Clean(name), 32);
+
+    private long _refused, _lastRefusedMs;
+
+    /// <summary>A message that Guard doesn't let through: neither passed on nor handled.</summary>
+    private void Refuse(byte from, string what)
+    {
+        _refused++;
+        if (NowMs - _lastRefusedMs < 1000) return;
+        _lastRefusedMs = NowMs;
+        Log.Warn($"net: {what} from player {from} refused ({_refused} refused so far)");
+    }
 
     private void Handle(ulong ep, byte[] data)
     {
@@ -320,7 +331,7 @@ internal sealed class Net : IDisposable
             {
                 var ver = r.ReadByte();
                 var name = CleanName(r.ReadString());
-                var modVersion = r.BaseStream.Position < r.BaseStream.Length ? r.ReadString() : "older than 1.0";
+                var modVersion = r.BaseStream.Position < r.BaseStream.Length ? CleanName(r.ReadString()) : "older than 1.0";
                 if (ver != ProtocolVersion)
                 {
                     if (_resetSentMs.TryGetValue(ep, out var last) && NowMs - last < 3000) return;
@@ -365,7 +376,7 @@ internal sealed class Net : IDisposable
                 if (MyId == 0 && !_helloMods.AsSpan().SequenceEqual(Mods.SetHash())) return; // for the mods we had a moment ago
                 var id = r.ReadByte();
                 uint session = r.BaseStream.Position + 4 <= r.BaseStream.Length ? r.ReadUInt32() : 0;
-                var hostVersion = r.BaseStream.Position < r.BaseStream.Length ? r.ReadString() : "";
+                var hostVersion = r.BaseStream.Position < r.BaseStream.Length ? CleanName(r.ReadString()) : "";
                 if (hostVersion != HostVersion)
                 {
                     HostVersion = hostVersion;
@@ -393,7 +404,7 @@ internal sealed class Net : IDisposable
             {
                 if (MyId != 0) return;
                 r.ReadByte();
-                var hostVersion = r.ReadString();
+                var hostVersion = CleanName(r.ReadString());
                 if (r.BaseStream.Position < r.BaseStream.Length) // the same version, but other mods: this is the host's list
                 {
                     RejectedBy = hostVersion;
@@ -420,6 +431,7 @@ internal sealed class Net : IDisposable
             case MsgType.State:
             {
                 var s = ReadState(r);
+                if (!Guard.State(s.Pos.X, s.Pos.Y, s.Pos.Z, s.Yaw, s.Pitch)) { Refuse(s.Id, "a position"); return; }
                 if (IsHost)
                 {
                     var peer = PeerAt(ep);
@@ -472,6 +484,7 @@ internal sealed class Net : IDisposable
                 foreach (var (o, pl) in ready)
                 {
                     if (from != null && o != from.Id) continue; // a client speaks for itself only, never for the host or another player
+                    if (!Guard.Event(o, pl)) { Refuse(o, pl.Length > 0 ? $"event {pl[0]}" : "an empty event"); continue; }
                     if (IsHost && (ShouldRelay == null || ShouldRelay(pl)))
                     {
                         // Relay to every other client, keeping the original author.
@@ -487,15 +500,17 @@ internal sealed class Net : IDisposable
             {
                 var origin = r.ReadByte();
                 var payload = r.ReadBytes(data.Length - 2);
+                Peer? from = null;
                 if (IsHost)
                 {
-                    var from = PeerAt(ep);
+                    from = PeerAt(ep);
                     if (from == null) { ResetUnknown(ep); return; }
                     if (from.Id != origin) return;
                     from.LastHeardMs = NowMs;
-                    Broadcast(data, except: from);
                 }
                 else if (origin == MyId) return;
+                if (!Guard.Stream(origin, payload)) { Refuse(origin, "a stream packet"); return; }
+                if (IsHost) Broadcast(data, except: from);
                 try { OnStream?.Invoke(origin, payload); }
                 catch (Exception e) { Log.Error("stream handler", e); }
                 break;

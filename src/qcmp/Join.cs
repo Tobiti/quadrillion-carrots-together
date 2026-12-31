@@ -82,6 +82,9 @@ internal static unsafe partial class Sync
     /// <summary>At the main menu: the player went there on their own, not the mod to load the host's world again ("rejoining").</summary>
     internal static bool PlayerWentToMenu => _net is { IsHost: false } && Mod.AutoJoin && JoinStatus == "joined";
 
+    /// <summary>Client: what the host sent isn't a world this game should load. Session leaves then.</summary>
+    internal static bool WorldRefused => JoinStatus == "refused";
+
     /// <summary>Host: the players who have this world.</summary>
     private static readonly HashSet<byte> _haveWorld = new();
 
@@ -325,6 +328,7 @@ internal static unsafe partial class Sync
         byte[] data, raw;
         try { raw = File.ReadAllBytes(path); }
         catch (Exception e) { Log.Error("join: reading the world file", e); return; } // try again next frame
+        if (WorldCheck.Problem(raw) is { } problem) Log.Warn($"join: the others will refuse this world: {problem}");
         data = Compress(raw);
         foreach (var id in _awaitingFile)
         {
@@ -462,6 +466,13 @@ internal static unsafe partial class Sync
                     return true;
                 }
                 Log.Info($"join: world received, {data.Length} bytes ({world.Length} unpacked)");
+                if (WorldCheck.Problem(world) is { } problem)
+                {
+                    Log.Warn($"join: the host's world is refused: {problem}");
+                    ForgetJoin();
+                    JoinStatus = "refused"; // not asked for again
+                    return true;
+                }
                 try { LoadReceivedWorld(world); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {

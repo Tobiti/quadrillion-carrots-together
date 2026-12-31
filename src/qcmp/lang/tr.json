@@ -42,6 +42,7 @@
  "This isn't the host's world: going back to load it.": "Bu, kurucunun dünyası değil: onu yüklemek için geri dönülüyor.",
  "This lever only works while the host plays alone.": "Bu kol yalnızca kurucu tek başına oynarken çalışır.",
  "The host's world can't be saved on this PC ({0}) Trying again...": "Kurucunun dünyası bu bilgisayara kaydedilemiyor ({0}) Yeniden deneniyor...",
+ "The host's world has something in it that doesn't belong in a world, so it wasn't loaded. Its file may be damaged, or someone changed it.": "Kurucunun dünyasında bir dünyaya ait olmayan bir şey var, bu yüzden yüklenmedi. Dosyası bozulmuş ya da biri onu değiştirmiş olabilir.",
  "Join {0}": "Katıl: {0}",
  "not available": "kullanılamıyor",
  "Surprise me": "Beni şaşırt",

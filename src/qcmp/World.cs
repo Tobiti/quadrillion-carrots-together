@@ -51,6 +51,7 @@ internal static unsafe partial class Sync
         _upgradeUnlock = Il2Cpp.Method(_upgradeClass, "Unlock", 0);
         _upgradeGetId = Il2Cpp.Method(_upgradeClass, "get_Id", 0);
         _upgradeLevel = Il2Cpp.Method(_upgradeClass, "get_CurrentLevel", 0);
+        _upgradeIsMax = Il2Cpp.Method(_upgradeClass, "get_IsMaxLevel", 0);
         _gameGetConfig = Il2Cpp.Method(Il2Cpp.Class(asm, ns, "Game"), "get_Config", 0);
         _configUpgradesOff = Il2Cpp.FieldOffset(Il2Cpp.Class(asm, ns, "GameConfig"), "Upgrades");
         var group = Il2Cpp.Class(asm, "QuadrillionCarrots.Upgrades", "UpgradeGroup");
@@ -265,7 +266,7 @@ internal static unsafe partial class Sync
                 var up = AllUpgrades().FirstOrDefault(u => Il2Cpp.ReadString(Il2Cpp.Invoke(_upgradeGetId, u)) == id);
                 if (up == 0) { Log.Warn($"upgrade '{id}' not found"); break; }
                 // Levels arrive in order; catch up to the sender's level (never beyond).
-                for (int guard = 0; guard < 50 && UpgradeLevel(up) < level; guard++)
+                for (int guard = 0; guard < 50 && UpgradeLevel(up) < level && !Flag(_upgradeIsMax, up); guard++)
                     Il2Cpp.Invoke(_upgradeUnlock, up);
                 break;
             }

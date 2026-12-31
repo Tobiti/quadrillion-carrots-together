@@ -42,6 +42,7 @@
  "This isn't the host's world: going back to load it.": "Це не світ хоста: повертаємося, щоб завантажити потрібний.",
  "This lever only works while the host plays alone.": "Цей важіль працює, лише доки хост грає сам.",
  "The host's world can't be saved on this PC ({0}) Trying again...": "Не вдається зберегти світ хоста на цьому комп’ютері ({0}) Пробуємо ще раз...",
+ "The host's world has something in it that doesn't belong in a world, so it wasn't loaded. Its file may be damaged, or someone changed it.": "У світі хоста є щось, чого у світі бути не повинно, тому його не завантажено. Можливо, файл пошкоджено або хтось його змінив.",
  "Join {0}": "Приєднатися: {0}",
  "not available": "недоступно",
  "Surprise me": "Здивуй мене",

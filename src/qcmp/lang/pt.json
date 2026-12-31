@@ -42,6 +42,7 @@
  "This isn't the host's world: going back to load it.": "Este não é o mundo do anfitrião: voltando para carregá-lo.",
  "This lever only works while the host plays alone.": "Esta alavanca só funciona enquanto o anfitrião joga sozinho.",
  "The host's world can't be saved on this PC ({0}) Trying again...": "Não foi possível salvar o mundo do anfitrião neste PC ({0}) Tentando de novo...",
+ "The host's world has something in it that doesn't belong in a world, so it wasn't loaded. Its file may be damaged, or someone changed it.": "O mundo do anfitrião contém algo que não pertence a um mundo, por isso não foi carregado. O arquivo pode estar danificado ou alguém o alterou.",
  "Join {0}": "Jogar com {0}",
  "not available": "indisponível",
  "Surprise me": "Surpreenda-me",

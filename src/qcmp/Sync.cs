@@ -13,7 +13,7 @@ internal static unsafe partial class Sync
 {
     // Event ids 60-79 belong to Flight.cs, Boxes.cs and Robots.cs (things that move on their own), 34 and 50-59 to
     // Expansion.cs and Boss.cs, 26-29 to Objectives.cs.
-    private enum Ev : byte { CoinsDelta = 1, FieldCollect = 2, FieldPulled = 3, CarrotDug = 4,
+    private enum Ev : byte { CoinsDelta = 1, FieldCollect = 2, CarrotDug = 4, // each needs a rule in Guard.cs
         WorldRequest = 10, WorldSnapshot = 11, WorldChunk = 12, WorldDone = 13,
         GateUnlocked = 20, ChestOpened = 21, FieldKeyClaimed = 22, LooseKeyTaken = 23, ToolUnlocked = 24, UpgradeUnlocked = 25,
         DoorState = 40, HingeDoorState = 41, CoinPileTaken = 42, SellPointUnlocked = 43, TeleportStoneActivated = 44,
@@ -200,12 +200,11 @@ internal static unsafe partial class Sync
                     break;
                 }
                 case Ev.FieldCollect:
-                case Ev.FieldPulled:
                 {
                     int id = r.ReadInt32(), amount = r.ReadInt32();
                     var field = FindField(id);
                     if (field == 0) { Log.Warn($"field {id} not found for {kind}"); return; }
-                    Il2Cpp.Invoke(kind == Ev.FieldCollect ? _fieldAddCollect : _fieldAddPulled, field, (nint)(&amount));
+                    Il2Cpp.Invoke(_fieldAddCollect, field, (nint)(&amount));
                     break;
                 }
                 case Ev.CarrotDug:

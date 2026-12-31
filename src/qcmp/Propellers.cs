@@ -387,7 +387,10 @@ internal static unsafe partial class Sync
             {
                 var rid = r.ReadString(); int fid = r.ReadInt32(); byte by = r.ReadByte();
                 if (!net.IsHost) return true;
-                var robot = FindAll(_robotClass).FirstOrDefault(x => RobotId(x) == rid);
+                // Those that belong to no field (-1) aren't asked for when they are picked up, so nobody is known to have them.
+                bool has = fid < 0 || _propCarrier.TryGetValue(fid, out var carrier) && carrier == by;
+                if (!has) Log.Warn($"robot {rid}: player {by} doesn't have the propeller of field {fid}");
+                var robot = has ? FindAll(_robotClass).FirstOrDefault(x => RobotId(x) == rid) : 0;
                 byte ok = 0;
                 if (robot != 0 && *(byte*)(robot + _robotHasPropOff) == 0)
                     ok = ((delegate* unmanaged<nint, nint, byte>)_robotTryInstallPropOrig)(robot, 0);

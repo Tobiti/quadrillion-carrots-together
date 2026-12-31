@@ -64,7 +64,6 @@ internal static unsafe partial class Sync
         _keyInteractPos = Il2Cpp.Method(_keyClass, "get_InteractPosition", 0);
         _slotCanInteract = Il2Cpp.Method(_slotClass, "CanInteract", 1);
         _keyCanInteract = Il2Cpp.Method(_keyClass, "CanInteract", 1);
-        _upgradeIsMax = Il2Cpp.Method(_upgradeClass, "get_IsMaxLevel", 0);
         _pillarInteractPos = Il2Cpp.Method(_pillarClass, "get_InteractPosition", 0);
         _pillarCanInteract = Il2Cpp.Method(_pillarClass, "CanInteract", 1);
         _pillarInteract = Il2Cpp.Method(_pillarClass, "Interact", 1);

@@ -458,6 +458,7 @@ def test_setup(keep: bool = False) -> bool:
     settings file, update, uninstall with the copy it leaves in QCMP (keeping player data), and the Steam lookup."""
     ok = True
     tmp = Path(tempfile.mkdtemp(prefix="qcmp-setup-"))
+    outside = Path(tempfile.mkdtemp(prefix="qcmp-outside-"))
     log = qc.RUNS / "setup.log"
     log.parent.mkdir(exist_ok=True)
     log.unlink(missing_ok=True)
@@ -511,6 +512,14 @@ def test_setup(keep: bool = False) -> bool:
         (tmp / "QCMP" / "logs").mkdir()
         (tmp / "QCMP" / "logs" / "qcmp-game-1.log").write_text("log")
         (tmp / "QCMP" / "boot.log").write_text("boot")
+        # A changed list of installed files can't make the setup delete or move anything that isn't the mod's.
+        (outside / "keep.txt").write_bytes(b"not ours")
+        manifest = tmp / "QCMP" / qc.INSTALL_MANIFEST
+        listed = json.loads(manifest.read_text())
+        listed["created"] += [rf"..\{outside.name}\keep.txt", rf"QCMP\..\..\{outside.name}\keep.txt", str(outside / "keep.txt"),
+                              f"../{outside.name}/keep.txt", "Quadrillion_Carrots.exe"]
+        listed["backups"]["Quadrillion_Carrots.exe"] = rf"..\{outside.name}\keep.txt"
+        manifest.write_text(json.dumps(listed))
         import subprocess
         rc = subprocess.run([str(tmp / "QCMP" / "QCMP-Setup.exe"), "/uninstall", *base, f"/log={log}"], timeout=120).returncode
         ok &= _check(rc == 0, "uninstall with the copy in QCMP exits 0")
@@ -520,6 +529,7 @@ def test_setup(keep: bool = False) -> bool:
         ok &= _check({k: v for k, v in after.items() if k not in player} == before,
                      f"uninstall puts the folder back (diff: {sorted(map(str, (set(after) - player) ^ set(before)))})")
         ok &= _check(player == {Path("QCMP/client-save/Game/World.bin")}, f"only player data is left in QCMP: {sorted(map(str, player))}")
+        ok &= _check((outside / "keep.txt").exists() and log.read_text().count(": ignoring '") >= 6, "files outside of the mod stay, whatever the list says")
 
         # Another mod takes version.dll over after the install: it stays when ours goes, and an update keeps it aside.
         proxy = tmp / "version.dll"
@@ -550,5 +560,6 @@ def test_setup(keep: bool = False) -> bool:
         ok = False
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(outside, ignore_errors=True)
     _log("PASS" if ok else "FAIL")
     return bool(ok)

@@ -197,7 +197,7 @@ internal static unsafe class Program
             {
                 var rel = e.FullName == "QCMP-INSTALL.txt" ? @"QCMP\README.txt" : e.FullName.Replace('/', '\\');
                 if (rel.EndsWith('\\')) continue;
-                if (rel != "version.dll" && !rel.StartsWith(@"QCMP\") || rel.Split('\\').Any(p => p is "" or "." or "..") || rel.Contains(':'))
+                if (rel != "version.dll" && !rel.StartsWith(@"QCMP\") || !StaysInside(rel))
                     throw new InvalidDataException("unexpected file in the mod: " + e.FullName);
                 using var from = e.Open();
                 var data = new MemoryStream();
@@ -319,6 +319,15 @@ internal static unsafe class Program
         public readonly Dictionary<string, string> Backups = new(StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>A path that can't lead out of the game folder. Windows drops dots and spaces at the end of a name, so ".. " is "..".</summary>
+    private static bool StaysInside(string rel) =>
+        rel.IndexOfAny(['/', ':']) < 0 && rel.Split('\\').All(p => p.Length > 0 && p[^1] is not ('.' or ' '));
+
+    /// <summary>One of the places where the setup and the deploy script put files: QCMP, version.dll and its backups, steam_appid.txt.</summary>
+    private static bool InOurPlace(string rel) => StaysInside(rel) && (rel.Contains('\\')
+        ? rel.StartsWith(@"QCMP\", StringComparison.OrdinalIgnoreCase)
+        : rel is "version.dll" or "steam_appid.txt" || rel.StartsWith("version.dll.qcmp-backup", StringComparison.Ordinal));
+
     private static InstallManifest LoadManifest(string dir)
     {
         var m = new InstallManifest();
@@ -331,10 +340,17 @@ internal static unsafe class Program
             {
                 var j = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
                 if (j["version"] is JsonNode v) m.Version = v.GetValue<string>();
+                // These files get moved and deleted: nothing outside of what the setup and the deploy script put there.
+                bool Ours(string file)
+                {
+                    if (InOurPlace(file)) return true;
+                    Log($"{rel}: ignoring '{file}'");
+                    return false;
+                }
                 if (j["created"] is JsonArray created)
-                    foreach (var c in created) m.Created.Add(c!.GetValue<string>());
+                    foreach (var c in created) if (c!.GetValue<string>() is var file && Ours(file)) m.Created.Add(file);
                 if (j["backups"] is JsonObject backups)
-                    foreach (var (k, b) in backups) m.Backups[k] = b!.GetValue<string>();
+                    foreach (var (k, b) in backups) if (b!.GetValue<string>() is var bak && Ours(k) && Ours(bak)) m.Backups[k] = bak;
             }
             catch (Exception e) { Log($"ignoring a broken {rel}: {e.Message}"); }
         }
@@ -510,7 +526,9 @@ internal static unsafe class Program
         try
         {
             var rd = emptyDir != null ? $" & rmdir \"{emptyDir}\"" : "";
-            Process.Start(new ProcessStartInfo("cmd.exe", $"/c ping 127.0.0.1 -n 3 >nul & del /f /q \"{path}\"{rd}")
+            // With their full paths: a cmd.exe lying next to the setup would be started before the one of Windows.
+            var system = Environment.SystemDirectory;
+            Process.Start(new ProcessStartInfo(Path.Combine(system, "cmd.exe"), $"/c {Path.Combine(system, "ping.exe")} 127.0.0.1 -n 3 >nul & del /f /q \"{path}\"{rd}")
                 { CreateNoWindow = true, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden });
         }
         catch (Exception) { }
