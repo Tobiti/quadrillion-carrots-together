@@ -170,6 +170,8 @@ internal static unsafe partial class Sync
             {
                 int pid = key.pid;
                 bool flies = moving.Contains(pid), lies = found.TryGetValue(pid, out var at);
+                // Neither: gone, or a blast has just hit it and it isn't in the air yet.
+                if (!flies && !lies && launching && now <= f.until) continue;
                 if (f.kind == Follow.Dug)
                 {
                     // A robot's dig can leave the carrot on the ground: then it has to lie there for the others too.
@@ -178,7 +180,7 @@ internal static unsafe partial class Sync
                     else Followed.Remove(key);
                     continue;
                 }
-                if (flies || (!lies && launching && f.kind == Follow.Blast))
+                if (flies)
                 {
                     if (now > f.until) Followed.Remove(key); // the check looks after it from here
                     continue;
@@ -186,6 +188,7 @@ internal static unsafe partial class Sync
                 Followed.Remove(key);
                 if (lies)
                 {
+                    GoneForAll.Remove((m, pid));
                     if (f.kind != Follow.Moved) continue;
                     var pose = PoseAt(at.chunk, at.index);
                     Send(EvCarrotMoved, w => { w.Write(name); w.Write(pid); WritePose(w, pose); });
@@ -202,7 +205,7 @@ internal static unsafe partial class Sync
             var place = new List<(int pid, Pose pose, bool restore)>();
             foreach (var (key, p) in PendingMoves.Where(p => p.Key.name == name).ToList())
             {
-                if (moving.Contains(key.pid))
+                if (moving.Contains(key.pid) || launching && !found.ContainsKey(key.pid))
                 {
                     if (p.restore || now > p.until) PendingMoves.Remove(key);
                     continue;
@@ -402,6 +405,7 @@ internal static unsafe partial class Sync
                     if (r.ReadInt32() is var id && IsCollected(m, id)) wanted.Add(id); // also bounds the set
                 foreach (var (pid, (chunk, index)) in FindInChunks(m, wanted, everywhere: true))
                 {
+                    GoneForAll.Remove((m, pid));
                     var pose = PoseAt(chunk, index);
                     _net.SendEventTo(origin, Packet(EvCarrotRestore, w => { w.Write(name); w.Write(pid); WritePose(w, pose); }));
                 }

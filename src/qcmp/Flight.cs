@@ -160,6 +160,7 @@ internal static unsafe partial class Sync
             managers ??= ManagerEntries();
             var center = *(Vec3*)Il2Cpp.Unbox(Il2Cpp.Invoke(_robotPickupCenter, r));
             var cur = LooseNear(managers, center);
+            foreach (var (name, pid) in cur.Keys) GoneForAll.Remove((ManagerByName(name), pid)); // it lies here after all
             if (RobotCollected.Remove(r) && LooseAround.TryGetValue(r, out var prev))
                 foreach (var ((name, pid), at) in prev)
                 {

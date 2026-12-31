@@ -362,6 +362,13 @@ def _pid_alive(pid: int) -> bool:
     return f'"{pid}"' in out
 
 
+def _keep_awake(on: bool) -> None:
+    """With the screen off Windows gives the games 4 frames a second."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (3 if on else 0))  # ES_CONTINUOUS, _DISPLAY_ and _SYSTEM_REQUIRED
+
+
 class test_lock:
     """Only one thread/worktree may run the game at a time: exclusive-create harness/.test.lock in the main repo.
 
@@ -382,6 +389,7 @@ class test_lock:
                 os.write(fd, json.dumps({"pid": os.getpid(), "what": self.what, "root": str(ROOT),
                                          "since": time.strftime("%H:%M:%S")}).encode())
                 os.close(fd)
+                _keep_awake(True)
                 return self
             except FileExistsError:
                 try:
@@ -404,6 +412,7 @@ class test_lock:
     def __exit__(self, *exc):
         if os.environ.get("QC_LOCK_HELD") == "1":
             return False
+        _keep_awake(False)
         try:
             self.path.unlink()
         except OSError:

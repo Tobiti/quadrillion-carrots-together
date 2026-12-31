@@ -51,7 +51,7 @@ most of it is offered to the original as pull requests.
 
 ### Faster start
 
-- The game no longer stands still for some seconds at the start while the mod sets itself up (5.6 s here, now under half a
+- The game no longer stands still for some seconds at the start while the mod sets itself up (5.6 s here, now a tenth of a
   second).
 
 ### Smoother
