@@ -187,12 +187,16 @@ internal static unsafe partial class Sync
                 var pos = req.GetProperty("pos").ReadVec();
                 float radius = req.TryGetProperty("radius", out var lr) ? lr.GetSingle() : 5f;
                 int max = req.TryGetProperty("max", out var lm) ? lm.GetInt32() : 1000, lost = 0;
-                foreach (var (m, name) in ManagerEntries())
+                foreach (var m in Managers())
                 {
-                    var pick = new PidSet();
-                    foreach (var ((_, pid), at) in LooseNear([(m, name)], pos))
-                        if (lost + pick.Count < max && at.DistanceTo(pos) <= radius) pick.Add(pid);
-                    if (pick.Count > 0) lost += RemoveFromChunks(m, pick).Count;
+                    var pick = new HashSet<int>();
+                    foreach (var chunk in LooseChunks(m))
+                    {
+                        var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
+                        for (int i = 0; i < len && lost + pick.Count < max; i++)
+                            if (PoseAt(chunk, i).Pos.DistanceTo(pos) <= radius && IsCollected(m, ((int*)ptr)[i])) pick.Add(((int*)ptr)[i]);
+                    }
+                    lost += RemoveFromChunks(m, pick).Count;
                 }
                 w.WriteNumber("lost", lost);
                 return true;
@@ -204,16 +208,13 @@ internal static unsafe partial class Sync
                 float radius = req.TryGetProperty("radius", out var rr) ? rr.GetSingle() : 5f;
                 int max = req.TryGetProperty("max", out var mx) ? mx.GetInt32() : 1000, taken = 0;
                 foreach (var m in Managers())
-                    foreach (var chunk in Il2Cpp.ListItems(*(nint*)(m + _cmbChunkListOff)))
+                    foreach (var chunk in LooseChunks(m))
                     {
                         var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
                         for (int i = len - 1; i >= 0 && taken < max; i--)
                         {
-                            if (!IsCollected(m, ((int*)ptr)[i])) continue;
-                            nint matrices = *(nint*)(chunk + _chunkMatricesOff);
-                            var mat = (float*)(*(nint*)matrices) + i * 16; // Matrix4x4, column-major: translation at 12..14
-                            var at = new Vec3(mat[12], mat[13], mat[14]);
-                            if (MathF.Abs(at.X - pos.X) > radius || MathF.Abs(at.Z - pos.Z) > radius) continue;
+                            var at = PoseAt(chunk, i).Pos;
+                            if (MathF.Abs(at.X - pos.X) > radius || MathF.Abs(at.Z - pos.Z) > radius || !IsCollected(m, ((int*)ptr)[i])) continue;
                             int index = i; byte no = 0;
                             Il2Cpp.Invoke(_removeCarrotAt, m, chunk, (nint)(&index), (nint)(&no), DropTool(), 0); // null throws
                             (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);

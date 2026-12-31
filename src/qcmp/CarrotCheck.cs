@@ -98,14 +98,15 @@ internal static unsafe partial class Sync
 
     /// <summary>Where the wanted carrots lie, in one walk over the chunks. The check looks everywhere: it is there for what went
     /// wrong, so it doesn't rely on the game's count.</summary>
-    private static Dictionary<int, (nint chunk, int index)> FindInChunks(nint manager, PidSet wanted, bool everywhere = false)
+    private static Dictionary<int, (nint chunk, int index)> FindInChunks(nint manager, HashSet<int> wanted, bool everywhere = false)
     {
         var res = new Dictionary<int, (nint, int)>();
         foreach (var chunk in LooseChunks(manager, everywhere))
         {
             if (res.Count == wanted.Count) break;
             var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-            for (int i = 0; (i = wanted.IndexIn((int*)ptr, len, i)) >= 0; i++) res[((int*)ptr)[i]] = (chunk, i);
+            for (int i = 0; i < len; i++)
+                if (wanted.Contains(((int*)ptr)[i])) res[((int*)ptr)[i]] = (chunk, i);
         }
         return res;
     }
@@ -161,9 +162,9 @@ internal static unsafe partial class Sync
             if (m == 0) continue;
             var moving = LooseMoving(m);
             bool launching = WaitingToLaunch(m) > 0;
-            var look = new PidSet();
+            var look = new HashSet<int>();
             foreach (var k in Followed.Keys) if (k.name == name && !moving.Contains(k.pid)) look.Add(k.pid);
-            // Those still planted here are left alone below; asking first keeps an id out of the network from sizing the set.
+            // Those still planted here are left alone below.
             foreach (var k in PendingMoves.Keys) if (k.name == name && !moving.Contains(k.pid) && IsCollected(m, k.pid)) look.Add(k.pid);
             var found = look.Count > 0 ? FindInChunks(m, look) : new();
             foreach (var (key, f) in Followed.Where(p => p.Key.name == name).ToList())
@@ -201,7 +202,7 @@ internal static unsafe partial class Sync
                 }
             }
             // Last: moving a carrot changes the places found above.
-            var lift = new PidSet();
+            var lift = new HashSet<int>();
             var place = new List<(int pid, Pose pose, bool restore)>();
             foreach (var (key, p) in PendingMoves.Where(p => p.Key.name == name).ToList())
             {
@@ -225,7 +226,7 @@ internal static unsafe partial class Sync
                 if (restore) CheckRestored++; else CarrotsMovedApplied++;
                 if (restore && CheckRestored == 1)
                 {
-                    var one = new PidSet();
+                    var one = new HashSet<int>();
                     one.Add(pid);
                     if (FindInChunks(m, one).Count == 0 && !LooseMoving(m).Contains(pid))
                         Log.Warn($"carrot check: carrot {pid} was put back but isn't in the world");
@@ -400,9 +401,9 @@ internal static unsafe partial class Sync
             case EvCarrotBlock: FixBlock(m, name, r.ReadInt32(), CarrotView.Read(r)); break;
             case EvCarrotWant:
             {
-                var wanted = new PidSet();
+                var wanted = new HashSet<int>();
                 for (int n = r.ReadUInt16(); n > 0; n--)
-                    if (r.ReadInt32() is var id && IsCollected(m, id)) wanted.Add(id); // also bounds the set
+                    if (r.ReadInt32() is var id && IsCollected(m, id)) wanted.Add(id);
                 foreach (var (pid, (chunk, index)) in FindInChunks(m, wanted, everywhere: true))
                 {
                     GoneForAll.Remove((m, pid));
@@ -447,7 +448,7 @@ internal static unsafe partial class Sync
         float now = Unity.RealTime;
         var wrong = view.Compare(key, host);
         _suspects.Keep(name, key, wrong.ToHashSet());
-        var ghosts = new PidSet();
+        var ghosts = new HashSet<int>();
         var want = new List<int>();
         int dug = 0, hostDug = 0;
         var done = new List<string>();
@@ -478,7 +479,7 @@ internal static unsafe partial class Sync
                     // (-1: the host knows its field, if it has the carrot.)
                     if (places == null)
                     {
-                        var all = new PidSet();
+                        var all = new HashSet<int>();
                         foreach (var (id, w) in wrong) if (w == CarrotView.Wrong.HostPlanted) all.Add(id);
                         places = FindInChunks(m, all, everywhere: true);
                     }

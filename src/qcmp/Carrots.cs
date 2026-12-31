@@ -154,8 +154,13 @@ internal static unsafe partial class Sync
 
     /// <summary>The chunks in which carrots lie around: the game counts them. One in twenty after a lot of digging, so whoever
     /// looks for lying carrots needs no walk over the half a million that are planted. everywhere: all chunks after all.</summary>
-    private static IEnumerable<nint> LooseChunks(nint manager, bool everywhere = false) =>
-        Il2Cpp.ListItems(*(nint*)(manager + _cmbChunkListOff)).Where(c => everywhere || *(int*)(c + _chunkLooseOff) > 0);
+    private static List<nint> LooseChunks(nint manager, bool everywhere = false)
+    {
+        var res = new List<nint>();
+        foreach (var chunk in Il2Cpp.ListSpan(*(nint*)(manager + _cmbChunkListOff)))
+            if (everywhere || *(int*)(chunk + _chunkLooseOff) > 0) res.Add(chunk);
+        return res;
+    }
 
     private static int _lastChunkFound;
 

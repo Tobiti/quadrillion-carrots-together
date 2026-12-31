@@ -99,7 +99,6 @@ internal static unsafe partial class Sync
 
     // ---------------------------------------------------------------- finding them
 
-
     /// <summary>Where this game's shared carrots are, and the managers that can be asked now.</summary>
     private static (HashSet<string> ready, Dictionary<int, nint> flying, Dictionary<int, (nint chunk, int index)> lying) FindLoot(bool alsoLying = true)
     {
