@@ -40,15 +40,24 @@ def test_objectives(keep: bool = False) -> bool:
             same(f"objective {condition} by the {tag}")
         # A real gate, opened by the client with a key: the objective is done for the host too.
         c.call("add_key")
-        gate = next(g for g in c.call("list", kind="gate")["items"] if not g["unlocked"])
-        for x, z in ((0, 0), (4, 0), (-4, 0), (0, 4), (0, -4)):  # it only opens from the side of a zone that is open
-            if x or z:
-                c.call("teleport", pos=[gate["pos"][0] + x, gate["pos"][1] + 1, gate["pos"][2] + z])
-                time.sleep(0.5)
-            c.call("interact", kind="gate", id=gate["id"])
-            if next(g for g in c.call("list", kind="gate")["items"] if g["id"] == gate["id"])["unlocked"]:
-                break
-        _log(f"gate {gate['id']} opened from {x}, {z}, client: {get(c)['steps']}")
+        me = c.call("state")["player"]["pos"]
+
+        def opened(gate) -> bool:
+            for x, z in ((0, 0), (4, 0), (-4, 0), (0, 4), (0, -4)):  # it only opens from the side of a zone that is open
+                if x or z:
+                    c.call("teleport", pos=[gate["pos"][0] + x, gate["pos"][1] + 1, gate["pos"][2] + z])
+                    time.sleep(0.5)
+                c.call("interact", kind="gate", id=gate["id"])
+                if next(g for g in c.call("list", kind="gate")["items"] if g["id"] == gate["id"])["unlocked"]:
+                    _log(f"gate {gate['id']} opened from {x}, {z}, client: {get(c)['steps']}")
+                    return True
+            return False
+
+        # Many gates lie between two zones that are both closed: those near the start don't.
+        gates = sorted((g for g in c.call("list", kind="gate")["items"] if not g["unlocked"]), key=lambda g: _dist(g["pos"], me))
+        if not any(opened(g) for g in gates[:6]):
+            _log("FAIL: none of the six nearest gates opens")
+            ok = False
         same("a gate opened by the client")
         if get(h)["steps"].get("unlock-gate") != 1:
             _log("FAIL: opening a gate didn't count")
@@ -189,6 +198,7 @@ def test_trio(keep: bool = False) -> bool:
         time.sleep(2)
         h.call("mp_host_ip")
         tests._new_game(h, "host")
+        tests._stand_up("host", None, h)  # a friend who joins stands: for them that objective is done
         for tag, ctl in list(zip(tags, ctls))[1:]:
             ctl.call("mp_join_ip", address="127.0.0.1")
             ctl.wait_for(lambda s: (s.get("net") or {}).get("join", {}).get("status") == "joined" and tests._in_gameplay(s), f"{tag} joined", timeout=120)
@@ -206,8 +216,12 @@ def test_trio(keep: bool = False) -> bool:
             others = [p for p in players if p[1] is not who]
 
             i, at = spawns[n * 3]["id"], spawns[n * 3]["pos"]
-            who.call("teleport", pos=[at[0] + 5, at[1] + 1.5, at[2]])
-            check(until(lambda: i in _creatures(who), 15), f"{tag} finds mandragora {i[-6:]}")
+            for x, z in ((5, 0), (-5, 0), (0, 5), (0, -5)):  # it only comes up for a player in its field, and may lie at the edge
+                who.call("teleport", pos=[at[0] + x, at[1] + 1.5, at[2] + z])
+                time.sleep(2)  # one that is still there from before goes, if this isn't in its field
+                if until(lambda: i in _creatures(who), 6):
+                    break
+            check(i in _creatures(who), f"{tag} finds mandragora {i[-6:]}")
             for x, z in ((95, 0), (-95, 0), (0, 95), (0, -95)):  # near it, not in its field: their games don't bring it up themselves
                 for far in (True, False):
                     for _, ctl in others:
@@ -219,6 +233,8 @@ def test_trio(keep: bool = False) -> bool:
             scares = lambda: [ctl.call("entities", timeout_ms=15000)["screamers_shown"] for ctl in ctls]
             had = scares()
             who.call("creature", id=i, action="hit", damage=1, lethal=False)
+            for _, ctl in others:  # past 100 m the game lets go of it, and it may run away from them
+                ctl.call("teleport", pos=[at[0] + x * 0.6, at[1] + 20, at[2] + z * 0.6])
             same = {t: 0 for t, _ in others}
             for _ in range(6):
                 time.sleep(0.6)
