@@ -81,7 +81,9 @@ foreach (var (every, ms, loss, most) in new[] { (100, 60, 0.05, 400), (10, 20, 0
     s.Run(8000);
     Check(s.Games.Skip(1).All(g => Known(g, g.MyId)), "names that got lost come again: " + Names(s.Games[3]));
 
-
+    for (int i = 0; i < 20; i++) { using var udp = new UdpTransport(0); Thread.Sleep(5); }
+    Thread.Sleep(100);
+    lock (Log.Errors) Check(Log.Errors.Count == 0, "closing a connection is no error" + string.Concat(Log.Errors.Distinct().Select(e => ": " + e)));
 }
 
 Console.WriteLine();
