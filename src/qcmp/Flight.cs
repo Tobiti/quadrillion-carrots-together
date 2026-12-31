@@ -350,7 +350,7 @@ internal static unsafe partial class Sync
                 var name = r.ReadString();
                 int pid = r.ReadInt32();
                 var pose = ReadPose(r);
-                PendingMoves[(name, pid)] = (pose, false, Unity.RealTime + 20f);
+                PendingMoves[(name, pid)] = (pose, NotLaunched.Remove((name, pid)), Unity.RealTime + 20f);
                 return true;
             }
         }
@@ -418,15 +418,7 @@ internal static unsafe partial class Sync
     }
 
     /// <summary>Carrots in the air right now (launched or waiting to launch).</summary>
-    private static int FlyingCount(nint manager)
-    {
-        int n = 0;
-        var inter = *(nint*)(manager + _cmbInteractableOff);
-        if (inter != 0) n += *(int*)(inter + 0x18);
-        var pending = *(nint*)(manager + _cmbPendingExplOff);
-        if (pending != 0) n += Math.Max(0, *(int*)(pending + 0x18) - *(int*)(manager + _cmbNextPendingOff));
-        return n;
-    }
+    private static int FlyingCount(nint manager) => MovingCarrots(manager).Length + WaitingToLaunch(manager);
 
     /// <summary>Dug-up carrots lying on the ground near a point (in chunks, flagged collected).</summary>
     private static (int count, long hash) LyingNear(nint manager, Vec3 pos, float radius)

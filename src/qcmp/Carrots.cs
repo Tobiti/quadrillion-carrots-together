@@ -292,6 +292,7 @@ internal static unsafe partial class Sync
             CarrotsRemovedRemotely++;
         }
         else CarrotsNotFound++;
+        if (how == DugDropped) NotLaunched.Add((managerName, pid));
         Il2Cpp.Invoke(_saveDugUpCarrot, manager, (nint)(&pid), (nint)(&fieldId));
     }
 
