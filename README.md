@@ -132,7 +132,7 @@ works like the game's Settings: Q and E change the tab, Esc goes back.
   host's PC. Windows may ask to let the game through the firewall the first time.
 - **Password:** without one, whoever has your address and the mod can come in. **Set a password** is under **Host a game**
   and on the screen while you host; friends are asked for it when they join. It is kept in `qcmp.ini` (`password`) and
-  never sent over the network itself, but what you play isn't encrypted. Friends need 1.0.2.1 or newer for it.
+  never sent over the network itself, but what you play isn't encrypted. Friends with 1.0.2 can't get into a game that has one.
 
 **Removing a player** works on Steam too: while you host, press **Remove a player** on the Multiplayer screen, then the
 player. They can't come back until you press **Let removed players back in** or host anew. By IP address that goes for

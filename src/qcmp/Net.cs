@@ -4,7 +4,7 @@ namespace Qcmp;
 
 internal enum MsgType : byte
 {
-    Hello = 1,     // client -> host: protoVersion, name, mod version, hash of its mods, connection, signed password (since 1.0.2.1; empty = none)
+    Hello = 1,     // client -> host: protoVersion, name, mod version, hash of its mods, connection, signed password (empty = none; 1.0.2 and older end before it)
     Welcome = 2,   // host -> client: yourId, host session id, host mod version
     State = 3,     // any: playerId, seq, pos, yaw, pitch, flags
     Bye = 4,       // any: playerId; from the host with its own id and a 1 after it: it removed this player
