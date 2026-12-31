@@ -66,7 +66,21 @@ unsafe static class Check
         Il2Cpp.Code = (nint)(delegate* unmanaged<int, int>)&Double;
         Environment.SetEnvironmentVariable("QCMP_LOG_DIR", Path.Combine(dir, "logs"));
         Log.Init(dir, "check");
+        Mods.UseContent = p => { _given = p; return true; };
         Mods.LoadEnabled(dir);
+    }
+
+    static ContentFiles.Pack _given = new();
+
+    /// <summary>Puts the pictures in the game as Content does, which dies at the one that QCMOD_TEST names ("all": after them).</summary>
+    static void PutIn()
+    {
+        var mode = Environment.GetEnvironmentVariable("QCMOD_TEST");
+        void At(string name) { if (name == mode) { Process.GetCurrentProcess().Kill(); Thread.Sleep(-1); } }
+        foreach (var (name, file) in _given.Textures) { Mods.Trying(file); At(name); }
+        Mods.Trying(null);
+        At("all");
+        Mods.Tried();
     }
 
     static int Child(string what)
@@ -94,6 +108,14 @@ unsafe static class Check
                     text = Page();
                     Console.WriteLine($"{button}: {Mods.Loaded.Count} loaded, {now.Count} files, A is {now.Textures.GetValueOrDefault("A")?.Length}, restart {text.Contains("Restart the game")}, taken {text.Contains("already replaces")}");
                 }
+                break;
+            case "put-in":
+                PutIn();
+                break;
+            case "put-in-two": // another copy of the game is at it
+                using (new FileStream(Path.Combine(_mods, ".loading"), FileMode.Create, FileAccess.Write, FileShare.None)) PutIn();
+                Console.WriteLine($"the other's marker is there: {File.Exists(Path.Combine(_mods, ".loading"))}");
+                File.Delete(Path.Combine(_mods, ".loading"));
                 break;
             case "locked":
                 var on = _items.First(i => i.label.StartsWith("[ON]"));
@@ -334,6 +356,26 @@ unsafe static class Check
         Run("enable-all");
         t = Run("list").text;
         Is(t.Contains("LOADED Paint,Second ") && t.Contains("another mod already replaces A"), "two mods for the same picture: the first one counts, and the page says so");
+
+        // ---- one that takes the game down once its files are put in it
+        fresh("content-crash");
+        var marker = Path.Combine(_mods, ".loading");
+        Zip("Paint.zip", m, ("textures/A.png", Png(4, 4)));
+        Zip("Second.zip", ("manifest.json", Text(Manifest("Second"))), ("textures/B.png", Png(4, 4)), ("textures/C.png", Png(4, 4)));
+        Zip("Third.zip", ("manifest.json", Text(Manifest("Third"))), ("emotes/a.json", Text("""{"name":"Z"}""")));
+        Run("enable-all");
+        t = Run("put-in").text;
+        Is(t.Contains("LOADED Paint,Second,Third ") && !File.Exists(marker), "content that does no harm leaves no marker");
+        t = Run("put-in-two").text;
+        Is(t.Contains("the other's marker is there: True") && t.Contains("LOADED Paint,Second,Third "), "two copies of the game at once: the content still goes in: " + t.ReplaceLineEndings(" | "));
+        Is(Run("put-in", "C").code != 0 && File.Exists(marker), "a picture that crashes the game leaves the marker");
+        t = Run("list").text;
+        Is(t.Contains("Second 1.0.0 crashed the game") && !t.Contains("Paint 1.0.0 crashed") && t.Contains("[OFF] Second") && t.Contains("LOADED Paint,Third "), "next start: the mod it is from is off and named, the others load");
+        t = Run("enable-all").text;
+        Is(!t.Contains("crashed the game") && t.Contains("LOADED Paint,Third,Second ") && !File.Exists(marker), "it can be turned on again");
+        Is(Run("put-in", "all").code != 0 && File.Exists(marker), "a crash once all of them are in");
+        t = Run("list").text;
+        Is(t.Contains("Paint 1.0.0, Second 1.0.0 crashed the game") && t.Contains("LOADED Third "), "next start: all that brought something are off: " + t.ReplaceLineEndings(" | "));
         fresh("emotes");
         string bow = """{"name":"Bow","sound":"b.wav"}""";
         Zip("B.zip", ("manifest.json", Text(Manifest("B"))), ("emotes/b.json", Text(bow)), ("emotes/a.json", Text("""{"name":"Ask","with":"ask"}""")), ("emotes/b.wav", Wav(1, 1, 8000, 16, [0, 0x40])));

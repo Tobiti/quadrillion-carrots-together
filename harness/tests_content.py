@@ -99,6 +99,7 @@ def test_content(keep: bool = False) -> bool:
         h.call("to_menu")
         h.wait_for(lambda s: s.get("scene") == "Menu", "the main menu again", timeout=60)
         time.sleep(4)
+        ok &= _check(not (folder / ".loading").exists(), "nothing here says that the mod crashed the game")
         ok &= _check(not h.call("state")["mods_locked"], "back in the main menu: the mods can be changed")
         h.call("mp_button", label="Host a game")
         time.sleep(0.5)

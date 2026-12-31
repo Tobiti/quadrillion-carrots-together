@@ -54,7 +54,7 @@ internal static unsafe class Content
             (_scenes, _scene) = (scenes, Mod.Scene);
             _again = changed ? Unity.RealTime + 3 : float.MaxValue; // once more for what comes just after a scene
             try { Replace(); }
-            finally { LetGo(); }
+            finally { LetGo(); Mods.Tried(); } // doesn't run if a mod's file takes the game down
         }
         catch (Exception e)
         {
@@ -169,7 +169,11 @@ internal static unsafe class Content
                 Stand(clip, ours);
             });
         }
-        uses += SwapAll(_instead, _files.Models.Count > 0, _files.Sounds.Count > 0);
+        if (_instead.Count > 0)
+        {
+            Mods.Trying(null);
+            uses += SwapAll(_instead, _files.Models.Count > 0, _files.Sounds.Count > 0);
+        }
         _uses += uses;
         Log.Info($"content: {_scene}: {uses} places changed, {_done.Count} files in use, in {Stopwatch.GetElapsedTime(began).TotalMilliseconds:F0} ms");
         if (_scene != "World") return;
@@ -349,6 +353,7 @@ internal static unsafe class Content
             if (!files.TryGetValue(name, out var item) || _failed.Contains(file)) continue;
             if (_pinned.Add(o)) Il2Cpp.Pin(o);
             _seen.Add(o);
+            Mods.Trying(item);
             try { change(o, name, item); _done.Add(file); }
             catch (Exception e)
             {

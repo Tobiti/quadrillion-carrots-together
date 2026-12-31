@@ -29,6 +29,10 @@ internal static class ContentFiles
         /// <summary>Of what takes the place of something.</summary>
         public int Count => Textures.Count + Models.Count + Sounds.Count;
 
+        /// <summary>Whether this is one of them, the very same object: Merge copies none.</summary>
+        public bool Has(object file) =>
+            Textures.Values.Concat<object>(Models.Values).Concat(Sounds.Values).Contains(file, ReferenceEqualityComparer.Instance);
+
         /// <summary>Adds another mod's, except what is here already: returns those names.</summary>
         public List<string> Merge(Pack from)
         {
