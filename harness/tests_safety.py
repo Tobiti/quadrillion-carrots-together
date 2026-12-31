@@ -217,7 +217,7 @@ def qc_kill(proc) -> None:
 
 
 def _mod_log(tag: str) -> str:
-    return "\n".join(p.read_text(errors="replace") for p in (qc.RUNS / tag).glob("qcmp-*.log"))
+    return "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in (qc.RUNS / tag).glob("qcmp-*.log"))
 
 
 def test_safety(keep: bool = False) -> bool:

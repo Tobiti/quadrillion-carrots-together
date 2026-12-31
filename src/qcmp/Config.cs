@@ -96,7 +96,11 @@ internal sealed class Config
         }
         if (values.TryGetValue("host", out v)) c.HostAddress = v;
         if (values.TryGetValue("port", out v) && int.TryParse(v, out var i) && i is > 0 and < 65536) c.Port = i;
-        if (values.TryGetValue("password", out v)) c.Password = v;
+        if (values.TryGetValue("password", out v))
+        {
+            c.Password = v;
+            if (v.Length > Chat.FieldMax) c.Warning += (c.Warning.Length > 0 ? "; " : "") + $"password in qcmp.ini: friends can only type {Chat.FieldMax} characters";
+        }
         if (values.TryGetValue("control_port", out v) && int.TryParse(v, out i)) c.ControlPort = i;
         if (values.TryGetValue("name", out v) && v.Length > 0) { c.Name = v; c.NameSet = true; }
         if (values.TryGetValue("send_rate", out v) && int.TryParse(v, out i) && i > 0) c.SendRateHz = i;
