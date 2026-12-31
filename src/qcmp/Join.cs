@@ -64,7 +64,7 @@ internal static unsafe partial class Sync
     private static nint _recoverSalesOrig;
     private static int _wsaveSalesOff;
 
-    /// <summary>A sale takes some seconds. The game ends those that were under way when the world was saved while it loads it:
+    /// <summary>A sale takes half a second. The game ends those that were under way when the world was saved while it loads it:
     /// sold and paid. The host's go on there, and a client hears of their end like of any other.</summary>
     [UnmanagedCallersOnly]
     private static nint RecoverPendingSalesHook(nint worldSave, nint method)

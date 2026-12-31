@@ -49,7 +49,7 @@ is game-derived and stays out of the repository.
   robots, then what is missing (`Pulled` - sold - pending sales - `GetCarrotCargoByField` - lying), then dead mandragoras. The
   others' carrots are added to that cargo. A carrot that is planted again can't be told by the carrot check, so the host drops
   everyone (`HostWorldChanged`) and they load the world again; the revision of what they had is raised, so that copy counts.
-- Sales take seconds (`WorldService.BeginSale` to `CompleteSale`). A save has those under way in `PendingSales`, and
+- Sales take half a second (`WorldService.BeginSale` to `CompleteSale`). A save has those under way in `PendingSales`, and
   `RecoverPendingSales` ends them while a world loads: paid, and added to the field's sold carrots. A joiner empties that list, as
   it gets the end of the host's sales as events (Join.cs).
 - Drones: the game ships no `DroneSwarm` (not in the scene, not in loaded assets; only a `Robot_Drone` CollectorDrone prefab), so there is nothing to sync.
