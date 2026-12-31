@@ -170,9 +170,11 @@ def test_handover(keep: bool = False) -> bool:
         h.call("teleport", pos=[b[0] + 1.5, b[1] + 0.5, b[2]])
         time.sleep(1)
         ok &= _check(h.call("box", id=bid, action="carry").get("carried") is True, "the host can lift it")
-        h.call("teleport", pos=[p[0] + 4, p[1] + 1, p[2] + 4])
-        time.sleep(1)
-        h.call("box", id=bid, action="drop")
+        for x, z in ((4, 4), (-4, 4), (4, -4), (-4, -4)):  # there isn't room for a box everywhere
+            h.call("teleport", pos=[p[0] + x, p[1] + 1, p[2] + z])
+            time.sleep(1)
+            if h.call("box", id=bid, action="drop").get("dropped"):
+                break
         time.sleep(1)
         ok &= _check(h.call("box", id=bid, action="sell").get("sold") is True, "and sell it")
     except Exception as e:  # noqa: BLE001

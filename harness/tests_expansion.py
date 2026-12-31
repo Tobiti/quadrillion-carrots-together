@@ -218,6 +218,7 @@ def test_trio(keep: bool = False) -> bool:
             i, at = spawns[n * 3]["id"], spawns[n * 3]["pos"]
             for x, z in ((5, 0), (-5, 0), (0, 5), (0, -5)):  # it only comes up for a player in its field, and may lie at the edge
                 who.call("teleport", pos=[at[0] + x, at[1] + 1.5, at[2] + z])
+                time.sleep(2)  # one that is still there from before goes, if this isn't in its field
                 if until(lambda: i in _creatures(who), 6):
                     break
             check(i in _creatures(who), f"{tag} finds mandragora {i[-6:]}")
@@ -232,17 +233,16 @@ def test_trio(keep: bool = False) -> bool:
             scares = lambda: [ctl.call("entities", timeout_ms=15000)["screamers_shown"] for ctl in ctls]
             had = scares()
             who.call("creature", id=i, action="hit", damage=1, lethal=False)
-            same, gone = {t: 0 for t, _ in others}, {t: 0 for t, _ in others}
+            for _, ctl in others:  # past 100 m the game lets go of it, and it may run away from them
+                ctl.call("teleport", pos=[at[0] + x * 0.6, at[1] + 20, at[2] + z * 0.6])
+            same = {t: 0 for t, _ in others}
             for _ in range(6):
                 time.sleep(0.6)
                 a = _creatures(who).get(i)
                 for t, ctl in others:
                     b = _creatures(ctl).get(i)
                     same[t] += bool(a and b and not a["sleeping"] and not b["sleeping"] and a["anim"] == b["anim"] and _dist(a["pos"], b["pos"]) < 4)
-                    # It may run out of sight of someone who stands 95 m away: past 100 m the game lets go of it.
-                    gone[t] += bool(a and not b and _dist(a["pos"], ctl.call("state")["player"]["pos"]) > 100)
-            check(all(same[t] > 0 and same[t] + gone[t] >= 4 for t in same), f"a mandragora woken by the {tag} runs for the others too: {same} of 6 "
-                                                                            f"(too far away: {gone}, out there before: {out})")
+            check(min(same.values()) >= 4, f"a mandragora woken by the {tag} runs for the others too: {same} of 6 (out there before: {out})")
 
             got = [b - a for a, b in zip(had, scares())]
             on = who.call("entities", timeout_ms=15000)["screamer_on"]
