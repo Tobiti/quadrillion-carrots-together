@@ -348,6 +348,9 @@ internal static unsafe partial class Sync
             case "join":
                 RequestWorld();
                 return true;
+            case "save":
+                SaveWorld();
+                return true;
             case "to_menu":
                 // Back to the main menu, as the pause menu's Main Menu button does (the world is saved first).
                 LoadMenu();
@@ -367,6 +370,7 @@ internal static unsafe partial class Sync
                         case "sim_loss": UdpTransport.SimLoss = prop.Value.GetDouble(); break;
                         case "sim_queue_kb": UdpTransport.SimQueueKb = prop.Value.GetInt32(); break;
                         case "join_pad_kb": JoinPadKb = prop.Value.GetInt32(); break;
+                        case "save_slow_ms": Saves.SlowMs = prop.Value.GetInt32(); break;
                     }
                 w.WriteBoolean("auto_join", Mod.AutoJoin);
                 w.WriteNumber("timeout_ms", Net.TimeoutMs);

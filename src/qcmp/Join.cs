@@ -33,7 +33,7 @@ internal static unsafe partial class Sync
     private static readonly HashSet<byte> _joinRequests = new();     // waiting for the host to be in gameplay
     private static readonly List<byte> _awaitingCapture = new();     // SaveAsync called, capture not seen yet
     private static readonly List<byte> _awaitingFile = new();        // snapshot marker sent, file being written
-    private static DateTime _fileBefore;
+    private static DateTime _fileBefore;                             // the world file as it was at that capture
     private static long _fileDeadlineMs, _fileLastSize = -1, _fileStableSinceMs;
     public static long WorldsSent;
 
@@ -174,6 +174,13 @@ internal static unsafe partial class Sync
         if (state != 0) Il2Cpp.Invoke(_stateLoadMenu, state, (nint)(&fadeImmediate));
     }
 
+    /// <summary>As the game's autosave does: if a save is being written, this one starts once that is done.</summary>
+    private static void SaveWorld()
+    {
+        nint token = 0; // default CancellationToken
+        Il2Cpp.Invoke(_worldSaveAsync, Il2Cpp.Invoke(_gameGetWorld, 0), (nint)(&token));
+    }
+
     private static long _menuAskedMs, _continuePressedMs;
 
     private static void ClientJoinTick(string scene, bool inGameplay)
@@ -266,13 +273,10 @@ internal static unsafe partial class Sync
         {
             _awaitingCapture.AddRange(_joinRequests);
             _joinRequests.Clear();
-            var path = Mod.WorldSavePath;
-            _fileBefore = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
             Log.Info($"join: saving the world for player(s) {string.Join(",", _awaitingCapture)}");
-            _fileDeadlineMs = NowMs + 10000; // the capture normally happens inside SaveAsync itself
+            _fileDeadlineMs = NowMs + 10000; // the capture happens inside SaveAsync itself, or once an autosave under way is written
             KeepTimeRunning();
-            nint token = 0; // default CancellationToken
-            Il2Cpp.Invoke(_worldSaveAsync, Il2Cpp.Invoke(_gameGetWorld, 0), (nint)(&token));
+            SaveWorld();
         }
         if (_awaitingCapture.Count > 0 && NowMs > _fileDeadlineMs)
         {
@@ -282,21 +286,28 @@ internal static unsafe partial class Sync
         }
         if (_awaitingFile.Count > 0)
         {
-            var path = Mod.WorldSavePath;
-            var info = new FileInfo(path);
-            bool written = info.Exists && info.LastWriteTimeUtc > _fileBefore;
-            if (written)
+            var info = new FileInfo(Mod.WorldSavePath);
+            if (info.Exists && info.LastWriteTimeUtc != _fileBefore)
             {
                 if (info.Length != _fileLastSize) { _fileLastSize = info.Length; _fileStableSinceMs = NowMs; }
-                else if (NowMs - _fileStableSinceMs >= 300) SendWorldFile(path);
+                else if (NowMs - _fileStableSinceMs >= 300) SendWorldFile();
             }
-            else if (NowMs > _fileDeadlineMs)
-            {
-                Log.Warn("join: save file didn't change in time; sending what's on disk");
-                SendWorldFile(path);
-            }
+            else if (NowMs > _fileDeadlineMs) AskAgain("the save file didn't change in time");
         }
     }
+
+    /// <summary>Host: these players have a marker, but the world saved at that moment can't be had. Nothing fits it now: not an
+    /// older file (what happened before the marker would be missing) nor a newer one (what happened after it would count twice).
+    /// An empty world is one that didn't arrive whole: they ask for it again.</summary>
+    private static void AskAgain(string why)
+    {
+        Log.Warn($"join: {why}; player(s) {string.Join(",", _awaitingFile)} must ask again");
+        foreach (var id in _awaitingFile) _net!.SendEventTo(id, Packet(Ev.WorldDone, w => { w.Write(0); w.Write(0u); }));
+        _awaitingFile.Clear();
+    }
+
+    /// <summary>The year 1601 if there is none.</summary>
+    private static DateTime WorldFileTime() => File.GetLastWriteTimeUtc(Mod.WorldSavePath);
 
     [UnmanagedCallersOnly]
     private static void CaptureWorldSaveHook(nint self, nint save, nint pose, nint method) // pose: Pose?, by reference
@@ -305,7 +316,13 @@ internal static unsafe partial class Sync
         try
         {
             OnWorldCaptured(save);
-            if (_net == null || _awaitingCapture.Count == 0) return;
+            if (_net == null) return;
+            // Another save (an autosave, the host leaving) before the last one went out. The game captures only when nothing is
+            // being written, so for this moment the file is still the one that belongs to their marker.
+            if (_awaitingFile.Count > 0 && WorldFileTime() != _fileBefore) SendWorldFile();
+            if (_awaitingFile.Count > 0) AskAgain("the save before this one was never written");
+            if (_awaitingCapture.Count == 0) return;
+            _fileBefore = WorldFileTime(); // not when we asked: an autosave may have been written since then
             // Everything this host applied so far is in the save; everything after goes out after this marker.
             foreach (var id in _awaitingCapture) _net.SendEventTo(id, Packet(Ev.WorldSnapshot, _ => { }));
             var boxTable = BoxTablePacket(); // labels the boxes in this save; replayed by the joiner after loading
@@ -320,10 +337,10 @@ internal static unsafe partial class Sync
         catch (Exception e) { Log.Error("CaptureWorldSave hook", e); }
     }
 
-    private static void SendWorldFile(string path)
+    private static void SendWorldFile()
     {
         byte[] data, raw;
-        try { raw = File.ReadAllBytes(path); }
+        try { raw = File.ReadAllBytes(Mod.WorldSavePath); }
         catch (Exception e) { Log.Error("join: reading the world file", e); return; } // try again next frame
         data = Compress(raw);
         foreach (var id in _awaitingFile)
