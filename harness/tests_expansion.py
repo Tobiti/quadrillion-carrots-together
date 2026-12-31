@@ -232,6 +232,19 @@ def test_trio(keep: bool = False) -> bool:
             on = who.call("entities", timeout_ms=15000)["screamer_on"]
             check(got == [int(on and ctl is who) for ctl in ctls], f"the jump scare is for the {tag} alone: {got} (the game has it turned {'on' if on else 'off'})")
 
+            if who is not h:  # the host runs it, wherever it is itself
+                i, at = spawns[n * 3 + 1]["id"], spawns[n * 3 + 1]["pos"]
+                t, away = next(p for p in others if p[1] is not h)
+                far = next(s["pos"] for s in spawns if _dist(s["pos"], at) > 200)
+                away.call("teleport", pos=[far[0], far[1] + 1.5, far[2]])
+                who.call("teleport", pos=[at[0] + 5, at[1] + 1.5, at[2]])
+                apart, up = until(lambda: i in _creatures(who) and i not in _creatures(away), 15), 0
+                for _ in range(10 if apart else 0):
+                    who.call("creature", id=i, action="hit", damage=0.1, lethal=False)
+                    time.sleep(0.1)
+                    up += i in _creatures(away)
+                check(apart and not up, f"a mandragora hit by the {tag} doesn't come up for the {t}, who is far away: {up} of 10 times")
+
             i, at = wild[n * 5]
             who.call("teleport", pos=[at[0] + 14, at[1] + 2, at[2]])
             for (_, ctl), x in zip(others, (70, -70)):

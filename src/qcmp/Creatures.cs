@@ -550,9 +550,12 @@ internal static unsafe partial class Sync
                 var id = r.ReadString();
                 float damage = r.ReadSingle();
                 byte lethal = r.ReadBoolean() ? (byte)1 : (byte)0;
+                // The hit is the host's to deal with. Its stream brings the creature up for those near it; for anyone else it
+                // would come up without the host, and one that isn't asleep would run about there on its own.
+                if (_net is not { IsHost: true }) return true;
                 var m = LiveMandragoras().FirstOrDefault(kv => kv.Key == id).Value;
                 if (m == 0) m = ActivateById(id);
-                if (m == 0 || _net is not { IsHost: true }) return true;
+                if (m == 0) return true;
                 bool aimed = AimAtNearest(m); // it turns to the player who woke it
                 _dugUpElsewhere = true;
                 try { Il2Cpp.Invoke(_mandraDamage2, m, (nint)(&damage), (nint)(&lethal)); }
