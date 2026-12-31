@@ -176,10 +176,10 @@ internal static unsafe partial class Menu
         {
             status = net == null ? (Session.LastError.Length > 0 ? Session.LastError : Tr("Multiplayer is off (role = off in QCMP\\qcmp.ini)."))
                 : net.IsHost ? Trf($"Hosting over UDP. {Players(net)}")
-                : WhyNot(net, Tr("The host"), items) is { } why ? why
-                : !net.Connected ? (net.Lost ? Tr("Lost the host. Reconnecting over UDP...") : Tr("Looking for the host over UDP..."))
+                : WhyNot(net, Tr("The host"), items)
+                ?? (!net.Connected ? (net.Lost ? Tr("Lost the host. Reconnecting over UDP...") : Tr("Looking for the host over UDP..."))
                 : Sync.JoinStatus == "rejoining" ? Tr("Reconnected: reloading the host's world...")
-                : Trf($"Connected over UDP. {Players(net)}");
+                : Trf($"Connected over UDP. {Players(net)}"));
         }
         else if (Session.IpSession || _view != View.Main || !Steam.Ready)
         {
@@ -214,8 +214,8 @@ internal static unsafe partial class Menu
                 items.Add((Tr("Cancel"), Session.Leave));
                 break;
             case Session.Phase.Client:
-                status = WhyNot(net!, Session.HostName, items) is { } refused ? refused
-                    : !net!.Connected ? (Session.LastError.Length > 0 ? Session.LastError : Trf($"Connecting to {Session.HostName}..."))
+                status = WhyNot(net!, Session.HostName, items)
+                    ?? (!net!.Connected ? (Session.LastError.Length > 0 ? Session.LastError : Trf($"Connecting to {Session.HostName}..."))
                     : Sync.JoinStatus switch
                     {
                         "joined" or "idle" when !inMenu => Trf($"Playing in {Session.HostName}'s world. {Players(net)}"),
@@ -224,7 +224,7 @@ internal static unsafe partial class Menu
                         "loading" => Tr("Loading the world..."),
                         "rejoining" => Trf($"Reconnected to {Session.HostName}: reloading their world..."),
                         _ => Trf($"Connected to {Session.HostName}."),
-                    };
+                    });
                 items.Add((Tr("Leave"), Session.Leave));
                 break;
             default:
@@ -278,11 +278,13 @@ internal static unsafe partial class Menu
     /// <summary>Why the host doesn't let us in, and what can be done about it; null: it does, or hasn't answered yet.</summary>
     private static string? WhyNot(Net net, string host, List<(string label, Action action)> items)
     {
-        if (net.Refused is Net.Refusal.Password or Net.Refusal.WrongPassword) items.Add(PasswordRow(Tr("Type the password")));
+        if (net.PasswordWanted)
+        {
+            items.Add(PasswordRow(Tr("Type the password")));
+            return (net.Refused == Net.Refusal.WrongPassword ? Tr("That's not the password.") + "\n" : "") + Tr("The host set a password. Click the line below, type it and press Enter.");
+        }
         return net.Refused switch
         {
-            Net.Refusal.Password => Tr("The host set a password. Click the line below, type it and press Enter."),
-            Net.Refusal.WrongPassword => Tr("That's not the password.") + "\n" + Tr("The host set a password. Click the line below, type it and press Enter."),
             Net.Refusal.Removed => Tr("The host removed you from the game."),
             Net.Refusal.OtherMods => net.ModMismatch,
             Net.Refusal.OtherVersion => Session.OtherVersion(host, net.RejectedBy),
@@ -356,7 +358,6 @@ internal static unsafe partial class Menu
                 return steamNote + (Session.LastError.Length > 0 ? Session.LastError : Tr("Host a game, or join a friend's by their IP address."));
         }
     }
-
 
     private static string Players(Net net)
     {

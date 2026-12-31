@@ -17,7 +17,7 @@ internal static class Tweaks
     private static float[] _own = Option.Defaults();
     private static float[]? _host;                      // client: what the host sent
     private static float[] _active = Vanilla();
-    private static byte[] _sent = [];                   // host: what a player was told last
+
     private static string _ini = "";
     private static (Net? net, int connection) _asked;
 
@@ -69,7 +69,7 @@ internal static class Tweaks
         if (changed)
             Log.Info($"options: {(client ? "the host's" : "own")} values in force: " + string.Join(", ",
                 Enumerable.Range(Option.FirstGameplay, Option.LastGameplay).Select(i => $"{Option.All[i].Key}={Option.Text(now[i])}")));
-        if (net is { IsHost: true } && Packet() is var packet && !packet.AsSpan().SequenceEqual(_sent)) net.SendEvent(_sent = packet);
+        if (net is { IsHost: true }) net.SendEvent(Packet());
         if (robots) Sync.ReapplyRobotSpeed();
     }
 
@@ -97,7 +97,7 @@ internal static class Tweaks
     public static void Receive(byte origin, BinaryReader r)
     {
         if (Session.Net is not { } net) return;
-        if (net.IsHost) { net.SendEventTo(origin, _sent = Packet()); return; }
+        if (net.IsHost) { net.SendEventTo(origin, Packet()); return; }
         if (origin != 0) return;
         var v = Vanilla();
         for (int i = Option.FirstGameplay; i <= Option.LastGameplay; i++)

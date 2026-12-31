@@ -17,10 +17,7 @@ internal static unsafe partial class Sync
         _continueAtFrame = 0;
         JoinStatus = "idle";
         WorldBytesReceived = 0;
-        _joinRequests.Clear();
-        _awaitingCapture.Clear();
-        _awaitingFile.Clear();
-        _joinPlayerIds.Clear();
+
         ForgetDeeds();
         ForgetLootSession();
         try { if (!WorldBusy()) ReleaseAll(); }

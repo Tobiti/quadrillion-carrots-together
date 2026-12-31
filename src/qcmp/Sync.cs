@@ -386,10 +386,7 @@ internal static unsafe partial class Sync
                     if (ViewOf(m, name) is { } view)
                     {
                         w.WriteStartObject(name);
-                        w.WriteStartObject("moving"); // where they are, how fast they fly
-                        foreach (var c in Il2Cpp.ListItems(*(nint*)(m + _cmbInteractableOff)))
-                            if (c != 0) w.WriteVec($"{*(int*)(c + _dynPidOff)}{(*(byte*)(c + _dynCollectedOff) != 0 ? " collected" : "")}", *(Vec3*)(c + _dynPosOff));
-                        w.WriteEndObject();
+
                         foreach (var (key, b) in view.Blocks)
                         {
                             if (CarrotView.Hash(b) == 0) continue;

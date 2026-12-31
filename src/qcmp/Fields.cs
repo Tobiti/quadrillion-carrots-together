@@ -42,8 +42,8 @@ internal static unsafe partial class Sync
         var counts = Il2Cpp.Invoke(_cargoByField, Il2Cpp.Invoke(_gameGetWorld, 0)); // a new array: robots, boxes, the host's own
         foreach (var m in Managers()) Il2Cpp.Invoke(_addLooseByField, m, counts);
         var around = Il2Cpp.IntArray(counts) ?? [];
-        foreach (var id in _net!.Peers.Keys)
-            if (_joinPlayerIds.TryGetValue(id, out var player) && _players.TryGetValue(player, out var inv))
+        foreach (var p in _net!.Peers.Values)
+            if (InvOf(p) is { } inv)
                 for (int f = 0; f < Math.Min(around.Length, inv.ByField.Length); f++) around[f] += Math.Max(0, inv.ByField[f]);
         return around;
     }

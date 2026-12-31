@@ -116,7 +116,7 @@ internal static unsafe partial class Sync
     private static string _playersRunId = "";                                    // the run _players and the gifts belong to; "" until they are read
     private static readonly List<Saved> _saves = [];                             // what went with the last world saves, newest first
     private static double _loadedAt = double.NaN;                                // Saved.At of the save this world was loaded from
-    private static readonly Dictionary<byte, string> _joinPlayerIds = new();     // net id -> player id (from WorldRequest)
+
     public static long InvReportsStored;
 
     // client
@@ -346,28 +346,30 @@ internal static unsafe partial class Sync
         w.WriteEndArray();
     }
 
+    /// <summary>Host: what this player has, as far as it was told.</summary>
+    private static PlayerInv? InvOf(Peer peer) => peer.PlayerId is { } id ? _players.GetValueOrDefault(id) : null;
+
     /// <summary>Host: after a client's world went out, tell it which run this is and what it owned here.</summary>
-    private static void SendInventoryAssignment(byte peer)
+    private static void SendInventoryAssignment(Peer peer)
     {
-        _joinPlayerIds.TryGetValue(peer, out var pid);
-        PlayerInv? stored = pid != null && _players.TryGetValue(pid, out var p) ? p : null;
+        var stored = InvOf(peer);
         // This world only went on since the player's last report: that's what they get. If the world was loaded since then,
         // the client's own copy may be newer than the world: it decides, by the higher revision.
         if (stored is { InWorld: true }) stored.Outrank();
-        _net!.SendEventTo(peer, Packet((Ev)EvInvAssign, w =>
+        _net!.SendEventTo(peer.Id, Packet((Ev)EvInvAssign, w =>
         {
             w.Write(_runId);
             w.Write(stored != null);
             stored?.Write(w);
         }));
-        Log.Info($"players: assigned {(stored == null ? "a fresh inventory" : $"stored inventory rev {stored.Rev}{(stored.InWorld ? "" : ", or its own if that is newer")}")} to player {peer} ({pid ?? "no id"})");
+        Log.Info($"players: assigned {(stored == null ? "a fresh inventory" : $"stored inventory rev {stored.Rev}{(stored.InWorld ? "" : ", or its own if that is newer")}")} to player {peer.Id} ({peer.PlayerId ?? "no id"})");
     }
 
     private static void OnInvReport(byte origin, BinaryReader r)
     {
         if (!_net!.IsHost) return;
         r.ReadString(); // its id again: what counts is the one it joined with, or it could write over someone else's
-        if (!_joinPlayerIds.TryGetValue(origin, out var pid)) return;
+        if (!_net.Peers.TryGetValue(origin, out var peer) || peer.PlayerId is not { } pid) return;
         var inv = PlayerInv.Read(r);
         if (_players.TryGetValue(pid, out var old) && old.Rev > inv.Rev) return;
         inv.InWorld = true;

@@ -104,7 +104,7 @@ internal static unsafe partial class Sync
         Il2Cpp.ListItems(*(nint*)(manager + _cmbChunkListOff)).Where(c => *(int*)(c + _chunkLooseOff) > 0);
 
     /// <summary>Where this game's shared carrots are, and the managers that can be asked now.</summary>
-    private static (HashSet<string> ready, Dictionary<int, nint> flying, Dictionary<int, (nint chunk, int index)> lying) FindLoot()
+    private static (HashSet<string> ready, Dictionary<int, nint> flying, Dictionary<int, (nint chunk, int index)> lying) FindLoot(bool alsoLying = true)
     {
         var ready = new HashSet<string>();
         var flying = new Dictionary<int, nint>();
@@ -115,6 +115,7 @@ internal static unsafe partial class Sync
             ready.Add(name);
             foreach (var c in MovingCarrots(m))
                 if (Moves(c) && *(int*)(c + _dynPidOff) is <= Guard.FirstLoot and var pid) flying[pid] = c;
+            if (!alsoLying) continue;
             foreach (var chunk in LooseChunks(m))
             {
                 var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
@@ -180,10 +181,11 @@ internal static unsafe partial class Sync
         }
     }
 
-    private static void ShareLoot(IEnumerable<int> pids, IReadOnlyCollection<byte> to)
+    private static void ShareLoot(IReadOnlyCollection<int> pids, IReadOnlyCollection<byte> to)
     {
         if (to.Count == 0) return;
-        var (_, flying, lying) = FindLoot();
+        var (_, flying, lying) = FindLoot(alsoLying: false);
+        if (!pids.All(flying.ContainsKey)) (_, flying, lying) = FindLoot(); // a boss's new ones all fly: no need to walk the world
         foreach (var group in pids.Where(p => flying.ContainsKey(p) || lying.ContainsKey(p)).GroupBy(p => Loot[p].Manager))
             TellLoot(EvLootShare, group, 14, to, (w, pid) =>
             {
@@ -210,16 +212,14 @@ internal static unsafe partial class Sync
     private static void LootTick()
     {
         if (!Tweaks.BossCarrots) LootNumbered.Clear(); // on again, what lies there by then gets its look
-        if (_net is not { } net || !SharesLoot && !Tweaks.HostSharesLoot && _lootOwed.Length == 0) return;
+        if (_net is not { } net) return;
         if (net.IsHost && Tweaks.BossCarrots) NumberLoot();
         else if (Tweaks.HostSharesLoot && !_lootAsked && CanCheck())
         {
             _lootAsked = true;
             net.SendEvent([(byte)EvLootAsk]);
         }
-        if (Unity.RealTime < _nextLootLook) return;
-        _nextLootLook = Unity.RealTime + LootEvery;
-        LootLook();
+        if (Unity.RealTime >= _nextLootLook) LootLook();
         if (_lootOwed.Length == 0 || Inventory() == 0) return;
         int owed = _lootOwed.Length;
         _lootOwed = UndoCarrots(_lootOwed);
@@ -230,6 +230,7 @@ internal static unsafe partial class Sync
     private static void LootLook()
     {
         _lootLookFrame = Unity.FrameCount;
+        _nextLootLook = Unity.RealTime + LootEvery;
         if (Loot.Count == 0) return;
         var (ready, flying, lying) = FindLoot();
         var taken = new List<(int, int)>();
@@ -268,36 +269,27 @@ internal static unsafe partial class Sync
     private static void PlaceLoot(List<(int pid, Pose pose)> place, Dictionary<int, (nint chunk, int index)> lying)
     {
         place.RemoveAll(p => !lying.TryGetValue(p.pid, out var at) || PoseAt(at.chunk, at.index).Pos.DistanceTo(p.pose.Pos) < LootSamePlace);
-        RemoveLoot(place.Select(p => p.pid).ToHashSet());
+        // The last one of a chunk first: whatever moves when one goes isn't on the list any more.
+        foreach (var at in place.Select(p => lying[p.pid]).OrderByDescending(at => at.index)) RemoveFromChunk(at.chunk, at.index);
         foreach (var (pid, pose) in place)
             if (ManagerByName(Loot[pid].Manager) is not 0 and var m) RestoreLying(m, pid, pose);
     }
 
     private static void RemoveLoot(HashSet<int> pids)
     {
-        int left = pids.Count;
         foreach (var (m, _) in ManagerEntries())
         {
-            if (left == 0) return;
+            if (pids.Count == 0) return;
             // Both from the end: whatever moves when one goes has been looked at.
             var moving = MovingCarrots(m);
-            for (int i = moving.Length - 1; i >= 0 && left > 0; i--)
-            {
-                var c = moving[i];
-                if (!Moves(c) || *(int*)(c + _dynPidOff) is not (<= Guard.FirstLoot and var pid) || !pids.Contains(pid)) continue;
-                Il2Cpp.Invoke(_removeDynamic, m, c);
-                left--;
-            }
+            for (int i = moving.Length - 1; i >= 0; i--)
+                if (moving[i] is var c && Moves(c) && pids.Remove(*(int*)(c + _dynPidOff))) Il2Cpp.Invoke(_removeDynamic, m, c);
             foreach (var chunk in LooseChunks(m))
             {
-                if (left == 0) return;
+                if (pids.Count == 0) return;
                 var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-                for (int i = len - 1; i >= 0 && left > 0; i--)
-                {
-                    if (((int*)ptr)[i] is not (<= Guard.FirstLoot and var pid) || !pids.Contains(pid)) continue;
-                    RemoveFromChunk(chunk, i);
-                    left--;
-                }
+                for (int i = len - 1; i >= 0; i--)
+                    if (pids.Remove(((int*)ptr)[i])) RemoveFromChunk(chunk, i);
             }
         }
     }
@@ -311,12 +303,13 @@ internal static unsafe partial class Sync
         RestoreLying(m, pid, pose, flies);
         if (!flies) return;
         FlungElsewhere.Add((m, pid)); // it can hit a sell point in both games: the host's sells it
-        var moving = MovingCarrots(m);
-        int i = moving.Length - 1; // it's the newest
-        while (i >= 0 && (moving[i] == 0 || *(int*)(moving[i] + _dynPidOff) != pid)) i--;
-        if (i < 0) return;
-        *(Vec3*)(moving[i] + _dynVelocityOff) = velocity;
-        *(Vec3*)(moving[i] + _dynSpinOff) = spin;
+        foreach (var c in MovingCarrots(m))
+        {
+            if (c == 0 || *(int*)(c + _dynPidOff) != pid) continue;
+            *(Vec3*)(c + _dynVelocityOff) = velocity;
+            *(Vec3*)(c + _dynSpinOff) = spin;
+            return;
+        }
     }
 
     private static bool ApplyLootEvent(byte origin, Ev kind, BinaryReader r)

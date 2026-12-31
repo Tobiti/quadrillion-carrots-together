@@ -30,9 +30,6 @@ internal static unsafe partial class Sync
     public static long WorldBytesReceived;
 
     // host
-    private static readonly HashSet<byte> _joinRequests = new();     // waiting for the host to be in gameplay
-    private static readonly List<byte> _awaitingCapture = new();     // SaveAsync called, capture not seen yet
-    private static readonly List<byte> _awaitingFile = new();        // snapshot marker sent, file being written
     private static DateTime _fileBefore;                             // the world file as it was at that capture
     private static long _fileDeadlineMs, _fileLastSize = -1, _fileStableSinceMs;
     public static long WorldsSent;
@@ -90,10 +87,18 @@ internal static unsafe partial class Sync
     private static void HostWorldChanged()
     {
         if (_net is not { IsHost: true } net) return;
-        foreach (var id in _awaitingCapture) _joinRequests.Add(id);
-        foreach (var id in net.Peers.Values.Where(p => p.HasWorld).Select(p => p.Id).Union(_awaitingFile).ToList()) net.Drop(id);
-        _awaitingCapture.Clear();
-        _awaitingFile.Clear();
+        AskCaptureAgain();
+        foreach (var p in PeersWho(p => p.HasWorld || p.AwaitsFile)) net.Drop(p.Id);
+    }
+
+    /// <summary>Host: a copy, as they may go or change on the way.</summary>
+    private static List<Peer> PeersWho(Func<Peer, bool> which) => _net!.Peers.Values.Where(which).ToList();
+
+    private static string Ids(IEnumerable<Peer> peers) => string.Join(",", peers.Select(p => p.Id));
+
+    private static void AskCaptureAgain()
+    {
+        foreach (var p in PeersWho(p => p.AwaitsCapture)) (p.AsksWorld, p.AwaitsCapture) = (true, false);
     }
 
     private static bool WorldReady()
@@ -267,22 +272,23 @@ internal static unsafe partial class Sync
 
     private static void HostJoinTick(bool inGameplay)
     {
-        if (_joinRequests.Count > 0 && inGameplay && WorldReady() && _awaitingCapture.Count == 0 && _awaitingFile.Count == 0)
+        bool asks = false, capture = false, file = false;
+        foreach (var p in _net!.Peers.Values) (asks, capture, file) = (asks | p.AsksWorld, capture | p.AwaitsCapture, file | p.AwaitsFile);
+        if (asks && !capture && !file && inGameplay && WorldReady())
         {
-            _awaitingCapture.AddRange(_joinRequests);
-            _joinRequests.Clear();
-            Log.Info($"join: saving the world for player(s) {string.Join(",", _awaitingCapture)}");
+            var asking = PeersWho(p => p.AsksWorld);
+            foreach (var p in asking) (p.AsksWorld, p.AwaitsCapture) = (false, true);
+            Log.Info($"join: saving the world for player(s) {Ids(asking)}");
             _fileDeadlineMs = NowMs + 10000; // the capture happens inside SaveAsync itself, or once an autosave under way is written
             KeepTimeRunning();
             SaveWorld();
         }
-        if (_awaitingCapture.Count > 0 && NowMs > _fileDeadlineMs)
+        if (capture && NowMs > _fileDeadlineMs)
         {
             Log.Warn("join: save capture never happened; retrying");
-            foreach (var id in _awaitingCapture) _joinRequests.Add(id);
-            _awaitingCapture.Clear();
+            AskCaptureAgain();
         }
-        if (_awaitingFile.Count > 0)
+        if (file)
         {
             var info = new FileInfo(Mod.WorldSavePath);
             if (info.Exists && info.LastWriteTimeUtc != _fileBefore)
@@ -299,9 +305,13 @@ internal static unsafe partial class Sync
     /// An empty world is one that didn't arrive whole: they ask for it again.</summary>
     private static void AskAgain(string why)
     {
-        Log.Warn($"join: {why}; player(s) {string.Join(",", _awaitingFile)} must ask again");
-        foreach (var id in _awaitingFile) _net!.SendEventTo(id, Packet(Ev.WorldDone, w => { w.Write(0); w.Write(0u); }));
-        _awaitingFile.Clear();
+        var waiting = PeersWho(p => p.AwaitsFile);
+        Log.Warn($"join: {why}; player(s) {Ids(waiting)} must ask again");
+        foreach (var p in waiting)
+        {
+            _net!.SendEventTo(p.Id, Packet(Ev.WorldDone, w => { w.Write(0); w.Write(0u); }));
+            p.AwaitsFile = false;
+        }
     }
 
     /// <summary>The year 1601 if there is none.</summary>
@@ -317,17 +327,16 @@ internal static unsafe partial class Sync
             if (_net == null) return;
             // Another save (an autosave, the host leaving) before the last one went out. The game captures only when nothing is
             // being written, so for this moment the file is still the one that belongs to their marker.
-            if (_awaitingFile.Count > 0 && WorldFileTime() != _fileBefore) SendWorldFile();
-            if (_awaitingFile.Count > 0) AskAgain("the save before this one was never written");
-            if (_awaitingCapture.Count == 0) return;
+            if (PeersWho(p => p.AwaitsFile).Count > 0 && WorldFileTime() != _fileBefore) SendWorldFile();
+            if (PeersWho(p => p.AwaitsFile).Count > 0) AskAgain("the save before this one was never written");
+            var waiting = PeersWho(p => p.AwaitsCapture);
+            if (waiting.Count == 0) return;
             _fileBefore = WorldFileTime(); // not when we asked: an autosave may have been written since then
             // Everything this host applied so far is in the save; everything after goes out after this marker.
-            foreach (var id in _awaitingCapture) _net.SendEventTo(id, Packet(Ev.WorldSnapshot, _ => { }));
-            var boxTable = BoxTablePacket(); // labels the boxes in this save; replayed by the joiner after loading
-            foreach (var id in _awaitingCapture) _net.SendEventTo(id, boxTable);
-            foreach (var packet in CarriedPackets()) foreach (var id in _awaitingCapture) _net.SendEventTo(id, packet);
-            _awaitingFile.AddRange(_awaitingCapture);
-            _awaitingCapture.Clear();
+            // The boxes' table labels those in this save; the joiner replays it after loading.
+            foreach (var packet in CarriedPackets().Prepend(BoxTablePacket()).Prepend(Packet(Ev.WorldSnapshot, _ => { })))
+                foreach (var p in waiting) _net.SendEventTo(p.Id, packet);
+            foreach (var p in waiting) (p.AwaitsCapture, p.AwaitsFile) = (false, true);
             _fileLastSize = -1;
             _fileDeadlineMs = NowMs + 10000;
             Log.Info("join: world captured, snapshot marker sent");
@@ -342,8 +351,9 @@ internal static unsafe partial class Sync
         catch (Exception e) { Log.Error("join: reading the world file", e); return; } // try again next frame
         if (WorldCheck.Problem(raw) is { } problem) Log.Warn($"join: the others will refuse this world: {problem}");
         data = Compress(raw);
-        foreach (var id in _awaitingFile)
+        foreach (var peer in PeersWho(p => p.AwaitsFile))
         {
+            byte id = peer.Id;
             for (int off = 0; off < data.Length; off += ChunkSize)
             {
                 int n = Math.Min(ChunkSize, data.Length - off);
@@ -360,13 +370,12 @@ internal static unsafe partial class Sync
                 }
             }
             _net!.SendEventTo(id, Packet(Ev.WorldDone, w => { w.Write(data.Length); w.Write(Fnv(data)); }));
-            SendInventoryAssignment(id);
-            if (_net.Peers.TryGetValue(id, out var peer)) peer.HasWorld = true;
+            SendInventoryAssignment(peer);
+            (peer.AwaitsFile, peer.HasWorld) = (false, true);
             WorldsSent++;
             Log.Info($"join: sending the world to player {id}: {raw.Length} bytes, {data.Length} compressed " +
                      $"({(data.Length + ChunkSize - 1) / ChunkSize} packets, paced)");
         }
-        _awaitingFile.Clear();
     }
 
     // The world travels Brotli-compressed (protocol 4).
@@ -404,10 +413,10 @@ internal static unsafe partial class Sync
         switch (kind)
         {
             case Ev.WorldRequest:
-                if (_net!.IsHost)
+                if (_net!.IsHost && _net.Peers.TryGetValue(origin, out var peer))
                 {
-                    _joinRequests.Add(origin);
-                    if (_net.Peers.TryGetValue(origin, out var peer)) peer.HasWorld = peer.SharesLoot = false; // it left the one it had
+                    peer.AsksWorld = true;
+                    peer.HasWorld = peer.SharesLoot = false; // it left the one it had
                     if (WorldReady()) ReleaseHeldBy(id => id == origin);
                     if (r.BaseStream.Position < r.BaseStream.Length)
                     {
@@ -415,8 +424,8 @@ internal static unsafe partial class Sync
                         var pid = Chat.Trim(r.ReadString(), 64);
                         // One that has gone quiet is this player's own connection from before a crash: it only ends after Net.TimeoutMs.
                         // shortcut: a copy that freezes for 5 s just then counts as gone, until ids are tied to a PC.
-                        bool taken = _net.Peers.Values.Any(p => p.Id != origin && NowMs - p.LastHeardMs < 5000 && _joinPlayerIds.GetValueOrDefault(p.Id) == pid);
-                        _joinPlayerIds[origin] = taken ? $"{pid}-{origin}" : pid;
+                        bool taken = _net.Peers.Values.Any(p => p.Id != origin && NowMs - p.LastHeardMs < 5000 && p.PlayerId == pid);
+                        peer.PlayerId = taken ? $"{pid}-{origin}" : pid;
                     }
                     Log.Info($"join: player {origin} wants the world");
                 }

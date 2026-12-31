@@ -227,7 +227,7 @@ internal static class Session
         text = text.Trim(); // as qcmp.ini gives it back
         if (Net is { IsHost: false } net)
         {
-            if (net.Refused is Net.Refusal.Password or Net.Refusal.WrongPassword && text.Length > 0) { net.Password = text; _ipJoinStartMs = Environment.TickCount64; }
+            if (net.PasswordWanted && text.Length > 0) { net.Password = text; _ipJoinStartMs = Environment.TickCount64; }
             return;
         }
         _cfg.Password = text;

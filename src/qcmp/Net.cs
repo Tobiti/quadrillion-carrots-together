@@ -40,7 +40,12 @@ internal sealed class Peer
     public Look? Look;               // null until its first Look message
     public long LastHeardMs;
     public ReliableLink Link = new(); // host side: reliable channel to this client
-    public bool HasWorld;             // host side: it was sent this world (Join.cs)
+    // Host side, from Join.cs. It can ask again while the world it asked for before is still being written.
+    public bool AsksWorld;            // waits for the host to be in gameplay
+    public bool AwaitsCapture;        // the game was told to save, and hasn't captured the world yet
+    public bool AwaitsFile;           // it has the marker, the world file is being written
+    public bool HasWorld;             // it was sent this world
+    public string? PlayerId;          // whose inventory is its own (Players.cs)
     public bool SharesLoot;           // host side: it asked for the boss's shared carrots (Loot.cs)
 }
 
@@ -94,6 +99,7 @@ internal sealed class Net : IDisposable
     public enum Refusal { None, OtherVersion, OtherMods, Password, WrongPassword, Removed }
     /// <summary>Client: why the host doesn't let us in, as it last said.</summary>
     public Refusal Refused { get; private set; }
+    public bool PasswordWanted => Refused is Refusal.Password or Refusal.WrongPassword;
     /// <summary>With OtherVersion and OtherMods: the host's version ("" = it didn't say).</summary>
     public string RejectedBy { get; private set; } = "";
     /// <summary>With OtherMods: how ours differ from the host's.</summary>
@@ -268,31 +274,46 @@ internal sealed class Net : IDisposable
             }));
         }
 
-        if (Connected && (NowMs - _lookSentMs >= 1000 || Wardrobe.Own != _lookSent))
+        if (Connected && Wardrobe.Own != _lookSent)
         {
-            (_lookSentMs, _lookSent) = (NowMs, Wardrobe.Own);
-            if (IsHost)
-            {
-                Broadcast(LookPacket(0, _lookSent), except: null);
-                foreach (var p in Peers.Values) if (p.Look is { } worn) Broadcast(LookPacket(p.Id, worn), except: p);
-                // One that got lost would be missing for good. One name each time, not all of them in one frame.
-                var next = Peers.Values.ElementAtOrDefault(_looksSent++ % (Peers.Count + 1) - 1);
-                SendName(next?.Id ?? 0, next?.Name ?? _name);
-            }
+            _lookSent = Wardrobe.Own;
+            if (IsHost) Broadcast(LookPacket(0, _lookSent), except: null);
+            else Send(_hostEp, LookPacket(MyId, _lookSent));
+        }
+        // Again now and then: one that got lost would be missing for good.
+        if (Connected && NowMs - _lookSentMs >= (IsHost ? 1000 / (Peers.Count + 1) : 1000))
+        {
+            _lookSentMs = NowMs;
+            if (IsHost) RepeatOneLook();
             else Send(_hostEp, LookPacket(MyId, _lookSent));
         }
 
         List<Peer>? gone = null;
         foreach (var p in Peers.Values)
             if (NowMs - p.LastHeardMs > TimeoutMs) (gone ??= new()).Add(p);
-        if (gone != null) foreach (var p in gone)
-        {
-            Log.Info($"net: player {p.Id} ({p.Name}) timed out");
-            Peers.Remove(p.Id);
-            if (IsHost) Broadcast(Build(MsgType.Bye, w => w.Write(p.Id)), except: null);
-        }
+        if (gone != null) foreach (var p in gone) Gone(p, "timed out");
         if (!IsHost && MyId != 0 && NowMs - _lastStateFromHostMs > TimeoutMs)
             LoseHost("lost the host (nothing heard for " + TimeoutMs / 1000 + " s), re-handshaking");
+    }
+
+    private void Gone(Peer p, string why)
+    {
+        Peers.Remove(p.Id);
+        Log.Info($"net: player {p.Id} ({p.Name}) {why}");
+        if (IsHost) Broadcast(Build(MsgType.Bye, w => w.Write(p.Id)), except: null);
+    }
+
+    /// <summary>Host: one player's look at a time, each once a second, and one name a round: with many players all of them together
+    /// would take most of a frame.</summary>
+    private void RepeatOneLook()
+    {
+        Peer? Player(int i) => Peers.Values.ElementAtOrDefault(i - 1); // null: the host itself
+        var (round, turn) = Math.DivRem(_looksRepeated++, Peers.Count + 1);
+        if (Player(turn) is not { } p) Broadcast(LookPacket(0, _lookSent), except: null);
+        else if (p.Look is { } worn) Broadcast(LookPacket(p.Id, worn), except: p);
+        if (turn != 0) return;
+        var named = Player(round % (Peers.Count + 1));
+        SendName(named?.Id ?? 0, named?.Name ?? _name);
     }
 
     /// <summary>Host: tells everyone the names of everyone.</summary>
@@ -305,7 +326,7 @@ internal sealed class Net : IDisposable
     private void SendName(byte id, string name) => Broadcast(Build(MsgType.Name, w => { w.Write(id); w.Write(name); }), except: null);
 
     private long _lastStateFromHostMs, _lookSentMs;
-    private int _looksSent;
+    private int _looksRepeated;
     private Look _lookSent;
 
     private static byte[] LookPacket(byte id, Look look) => Build(MsgType.Look, w => { w.Write(id); w.Write(Wardrobe.Bytes(look)); });
@@ -332,10 +353,9 @@ internal sealed class Net : IDisposable
 
     private ulong? SendAway(byte id, string why, byte[] packet)
     {
-        if (!IsHost || !Peers.Remove(id, out var p) || p.EndPoint is not { } ep) return null;
-        Log.Info($"net: player {id} ({p.Name}) {why}");
+        if (!IsHost || !Peers.TryGetValue(id, out var p) || p.EndPoint is not { } ep) return null;
         Send(ep, packet);
-        Broadcast(Build(MsgType.Bye, w => w.Write(id)), except: null);
+        Gone(p, why);
         return ep;
     }
 
@@ -524,11 +544,18 @@ internal sealed class Net : IDisposable
                 // With another number than the one we signed, our answer was for the host before it restarted.
                 wrong &= challenge.AsSpan().SequenceEqual(_challenge);
                 _challenge = challenge;
-                if (wrong) _password = "";
-                else if (_password.Length > 0) { _lastHelloMs = 0; break; } // now it can be signed
-                if (wrong) Log.Info("net: that's not the host's password");
-                else if (Refused is not (Refusal.Password or Refusal.WrongPassword)) Log.Info("net: the host wants a password");
-                TurnedAway(wrong || Refused == Refusal.WrongPassword ? Refusal.WrongPassword : Refusal.Password);
+                if (wrong)
+                {
+                    _password = "";
+                    Log.Info("net: that's not the host's password");
+                    TurnedAway(Refusal.WrongPassword);
+                }
+                else if (_password.Length > 0) _lastHelloMs = 0; // now it can be signed
+                else if (!PasswordWanted)
+                {
+                    Log.Info("net: the host wants a password");
+                    TurnedAway(Refusal.Password);
+                }
                 break;
             }
             case MsgType.Reset when !IsHost:
@@ -644,9 +671,7 @@ internal sealed class Net : IDisposable
                     // Only a player can say goodbye for itself.
                     var who = PeerAt(ep);
                     if (who == null) return;
-                    Peers.Remove(who.Id);
-                    Log.Info($"net: player {who.Id} ({who.Name}) left");
-                    Broadcast(Build(MsgType.Bye, w => w.Write(who.Id)), except: null);
+                    Gone(who, "left");
                 }
                 else
                 {

@@ -12,7 +12,7 @@ internal static unsafe partial class Sync
         var res = new List<(string, string, string)>();
         if (_net is { IsHost: false } || !Mod.InGameplay || _loadingDepth > 0) return res;
         if (_net != null && _net.Peers.Values.Any(p => p.Id != _net.MyId && !p.HasState)) return res; // it may be one of them who is just coming back
-        var here = _net == null ? [] : _net.Peers.Keys.Select(id => _joinPlayerIds.GetValueOrDefault(id)).ToHashSet();
+        var here = _net == null ? [] : _net.Peers.Values.Select(p => p.PlayerId).ToHashSet();
         foreach (var (id, p) in _players)
         {
             if (here.Contains(id)) continue;
