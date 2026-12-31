@@ -6,9 +6,10 @@ import time
 
 import qc
 import winshot
-from tests import _check, _log, _wait
+from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _in_gameplay, _kill_proc, _log, _mp, _new_game, _real_click, _stand_up, _to_menu, _wait, _wait_for_field
+from tests_safety import _joined, _mod_log
 
-PORT, PASSWORD = 23456, "Karotte-7!"
+PORT, PASSWORD = 23456, "Möhre 7!"
 REJECT, PASSWORD_ASKED = 9, 11
 SETS, TYPES, REMOVES, BACK = "Set a password", "Type the password", "Remove a player", "Let removed players back in"
 
@@ -56,7 +57,6 @@ def _strangers(h) -> bool:
 
 def _type(proc, ctl, line: str, text: str) -> None:
     """Clicks the line for a password and types, with the real mouse and keyboard where that works."""
-    from tests import _real_click, _wait_for_field
     try:
         _real_click(proc, ctl, line)
         if _wait_for_field(ctl):
@@ -73,24 +73,25 @@ def _type(proc, ctl, line: str, text: str) -> None:
 
 
 def test_door(keep: bool = False) -> bool:
-    from tests import CLIENT_CTRL, HOST_CTRL, _in_gameplay, _new_game, _stand_up, _to_menu
-    _mp = lambda ctl: ctl.call("state")["mp"]
     ini = qc.GAME_DIR / "QCMP" / "qcmp.ini"
     before = ini.read_bytes()
     ok = True
     status = lambda ctl: _mp(ctl).get("panel_status") or ""
     buttons = lambda ctl: _mp(ctl).get("panel_buttons") or []
-    joined = lambda s: (s.get("net") or {}).get("connected") and s["net"].get("join", {}).get("status") == "joined" and _in_gameplay(s)
+    env = {"QCMP_PORT": str(PORT), "QCMP_TIMEOUT": "4"}
+
+    def at_menu(proc, port: int, x: int):
+        ctl = qc.Ctl(port).connect(120)
+        ctl.wait_for(lambda s: s.get("scene") == "Menu" and (s.get("mp") or {}).get("panel_visible"), "menu", timeout=120)
+        win = winshot.main_window(proc.pid)
+        winshot.move_window(win, x, 40)
+        winshot.focus(win)
+        winshot.click(win, 480, 470)  # Unity swallows the first click after launch
+        return ctl
+
     try:
-        env = {"QCMP_PORT": str(PORT), "QCMP_TIMEOUT": "4"}
         hp, cp = qc.launch("steam", HOST_CTRL, "host", extra_env=env), qc.launch("steam", CLIENT_CTRL, "client", extra_env=env)
-        h, c = qc.Ctl(HOST_CTRL).connect(120), qc.Ctl(CLIENT_CTRL).connect(120)
-        for ctl, proc, x in ((h, hp, 0), (c, cp, 960)):
-            ctl.wait_for(lambda s: s.get("scene") == "Menu" and (s.get("mp") or {}).get("panel_visible"), "menu", timeout=120)
-            win = winshot.main_window(proc.pid)
-            winshot.move_window(win, x, 40)
-            winshot.focus(win)
-            winshot.click(win, 480, 470)  # Unity swallows the first click after launch
+        h, c = at_menu(hp, HOST_CTRL, 0), at_menu(cp, CLIENT_CTRL, 960)
         time.sleep(1)
 
         h.call("mp_button", label="Host a game")
@@ -111,11 +112,11 @@ def test_door(keep: bool = False) -> bool:
         c.call("mp_join_ip", address="127.0.0.1")
         ok &= _check(bool(_wait(lambda: "The host set a password" in status(c) and TYPES in buttons(c), 10)), f"the client is asked for it ({status(c)!r})")
         _wait(lambda: _mp(c).get("panel_open"))
-        _type(cp, c, TYPES, "karotte")
+        _type(cp, c, TYPES, "Karotte")
         ok &= _check(bool(_wait(lambda: "That's not the password." in status(c), 6)), f"a wrong one is refused ({status(c)!r})")
         winshot.capture_png(winshot.main_window(cp.pid), str(qc.RUNS / "client" / "password.png"))
         _type(cp, c, TYPES, PASSWORD)
-        c.wait_for(joined, "the client joined with the password", timeout=120)
+        c.wait_for(_joined, "the client joined with the password", timeout=120)
         ok &= _check(bool(_wait(lambda: h.call("state")["net"]["peers"], 10)), "with the right one it is in the host's world")
 
         # A break in the connection: nobody has to type it again.
@@ -123,8 +124,21 @@ def test_door(keep: bool = False) -> bool:
         c.call("tune", sim_kbps=1000, sim_loss=1.0)  # until the host has given it up too
         lost = _wait(lambda: not c.call("state")["net"]["connected"] and not h.call("state")["net"]["peers"], 25)
         c.call("tune", sim_kbps=0, sim_loss=0)
-        c.wait_for(joined, "the client is back after a break", timeout=120)
+        c.wait_for(_joined, "the client is back after a break", timeout=120)
         ok &= _check(bool(lost) and not _mp(c).get("error"), f"after a lost connection it is back without being asked (reconnects {reconnects} -> {c.call('state')['net'].get('reconnects')})")
+
+        # The host's game crashes and comes back, with the password from qcmp.ini.
+        h.call("save")
+        time.sleep(1)
+        _kill_proc(hp)
+        c.wait_for(lambda s: s["net"]["lost"], "the client misses the host", timeout=20)
+        hp = qc.launch("steam", HOST_CTRL, "host", extra_env=env)
+        h = at_menu(hp, HOST_CTRL, 0)
+        h.call("mp_host_ip")
+        _continue_game(h)
+        shown = set()
+        back = _wait(lambda: _joined(c.call("state")) or shown.add(status(c)), 60)
+        ok &= _check(bool(back) and not any("password" in s for s in shown), f"after a crash of the host it is back without being asked ({shown})")
 
         name = _wait(lambda: next((p["name"] for p in h.call("state")["net"]["peers"] if p.get("name")), None), 10)
         winshot.key(winshot.main_window(hp.pid), 0x1B)  # Escape: the pause menu
@@ -149,10 +163,10 @@ def test_door(keep: bool = False) -> bool:
         ok &= _check(bool(_wait(lambda: TYPES in buttons(c), 10)), "let back in: it is asked for the password like anyone")
         h.call("mp_type_password", text="", enter=True)
         ok &= _check(bool(_wait(lambda: "No password" in status(h))), "the host takes the password away")
-        c.wait_for(joined, "the client is back in the host's world", timeout=120)
+        c.wait_for(_joined, "the client is back in the host's world", timeout=120)
         ok &= _check(True, "and the client, still waiting, comes in without one")
         for tag in ("host", "client"):
-            text = "".join(p.read_text(encoding="utf-8", errors="replace") for p in (qc.RUNS / tag).glob("qcmp*.log"))
+            text = _mod_log(tag)
             ok &= _check(bool(text) and PASSWORD not in text, f"no password in the log of the {tag}")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e!r}")

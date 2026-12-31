@@ -214,8 +214,8 @@ internal static class Session
             // Call the host by its name once we know it, rather than by the address typed.
             if (Net.Peers.TryGetValue(0, out var host) && host.Name.Length > 0) HostName = host.Name;
         }
-        else if (Net.PasswordWanted) LastError = "";
-        else if (Net.RejectedBy.Length == 0 && _ipJoinStartMs != 0 && Environment.TickCount64 - _ipJoinStartMs > 10000)
+        else if (Net.Refused != Net.Refusal.None) LastError = ""; // the panel says why
+        else if (_ipJoinStartMs != 0 && Environment.TickCount64 - _ipJoinStartMs > 10000)
             LastError = Trf($"No answer from {HostName} yet. Check the address, that they're hosting by IP, and (over the internet) that UDP port {(HostName.Contains(':') ? HostName[(HostName.LastIndexOf(':') + 1)..] : _cfg.Port.ToString())} is forwarded to their PC. Still trying...");
         else if (Net.Lost) LastError = Trf($"Lost the connection to {HostName}. Reconnecting...");
         if (Net.HostLeft) HostGone();
@@ -224,9 +224,10 @@ internal static class Session
     /// <summary>The player typed a password: the host's, if it asked for one, else one for the games they host themselves.</summary>
     private static void PasswordTyped(string text)
     {
+        text = text.Trim(); // as qcmp.ini gives it back
         if (Net is { IsHost: false } net)
         {
-            if (net.PasswordWanted && text.Length > 0) { net.Password = text; _ipJoinStartMs = Environment.TickCount64; }
+            if (net.Refused is Net.Refusal.Password or Net.Refusal.WrongPassword && text.Length > 0) { net.Password = text; _ipJoinStartMs = Environment.TickCount64; }
             return;
         }
         _cfg.Password = text;
@@ -238,7 +239,7 @@ internal static class Session
     private static void HostGone()
     {
         var host = HostName;
-        bool removed = Net!.RemovedByHost;
+        bool removed = Net!.Refused == Net.Refusal.Removed;
         Log.Info($"session: {host} {(removed ? "removed us" : "stopped hosting")}");
         Leave();
         LastError = removed ? Trf($"{host} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.")

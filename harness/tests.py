@@ -971,17 +971,22 @@ def _start_host(fresh: bool):
         _new_game(h, "host")
         _stand_up("host", hp, h)
     else:
-        for attempt in range(6):
-            time.sleep(2)
-            h.call("call", **{"class": "QuadrillionCarrots.UI.MenuScreen", "method": "OnContinueButton"})
-            try:
-                h.wait_for(lambda s: s.get("scene") != "Menu", "host leaving the menu", timeout=20)
-                break
-            except Exception:  # noqa: BLE001
-                _log(f"host: Continue press {attempt + 1} ignored, retrying")
-        h.wait_for(_in_gameplay, "host in gameplay", timeout=180)
-        _log("host: continued its saved world")
+        _continue_game(h)
     return hp, h
+
+
+def _continue_game(h) -> None:
+    """The host presses Continue at the main menu, until it is in its saved world."""
+    for attempt in range(6):
+        time.sleep(2)
+        h.call("call", **{"class": "QuadrillionCarrots.UI.MenuScreen", "method": "OnContinueButton"})
+        try:
+            h.wait_for(lambda s: s.get("scene") != "Menu", "host leaving the menu", timeout=20)
+            break
+        except Exception:  # noqa: BLE001
+            _log(f"host: Continue press {attempt + 1} ignored, retrying")
+    h.wait_for(_in_gameplay, "host in gameplay", timeout=180)
+    _log("host: continued its saved world")
 
 
 def _begin_client():

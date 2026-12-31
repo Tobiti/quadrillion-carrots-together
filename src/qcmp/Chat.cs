@@ -151,7 +151,7 @@ internal static unsafe class Chat
     public static bool Typing(Box box) => FieldOpen && Field == box;
     public static volatile string? FieldDone;
     private static volatile bool _field, _fieldFresh;
-    private const int FieldMax = 64;
+    public const int FieldMax = 64;
 
     public static void OpenField(Box box, string initial)
     {
@@ -164,8 +164,9 @@ internal static unsafe class Chat
         Revision++;
     }
 
-    /// <summary>A password has to survive qcmp.ini, where # and ; start a comment.</summary>
-    private static bool FieldChar(char c) => Field == Box.Password ? c is > ' ' and <= '~' and not ('#' or ';')
+    /// <summary>In a password whatever qcmp.ini can hold, where # and ; start a comment: friends must be able to type one
+    /// that the host wrote there.</summary>
+    private static bool FieldChar(char c) => Field == Box.Password ? !char.IsControl(c) && c is not ('#' or ';')
         : char.IsAsciiLetterOrDigit(c) || c is '.' or ':' or '-' or '[' or ']';
 
     private static volatile bool _open, _canOpen, _walking; // _walking: also without a session
