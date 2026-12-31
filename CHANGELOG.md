@@ -51,12 +51,15 @@ most of it is offered to the original as pull requests.
 - Boxes that lie around need less upload.
 - Harvesting in a friend's game no longer waits for the inventory file to be written.
 - Steam: no growing delay with many players and few frames.
+- Lost packets no longer hold up what others do for seconds: with 5 % lost it is there after 0.1 s instead of 1.3.
+- Fixed: a friend could be called "player2" for the whole session.
 
 ### New for the host
 
 - Games hosted by IP address can have a password: under Host a game, or `password` in qcmp.ini.
 - The host can remove a player, and let them back in: on the Multiplayer screen.
-- @BOSS@
+- New setting `boss_carrots` (off at first, also on the Options tab): the carrots a hit knocks out of the boss are there
+  for everyone, and each can be picked up once.
 - The lever that replants lost carrots now works with friends in the game: what they carry is left alone, and they load
   the changed world again. Only the host can pull it.
 - The boss's health counts only players who are in the world, and the host can set from how many players on it stops
