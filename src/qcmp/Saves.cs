@@ -21,6 +21,8 @@ internal static unsafe class Saves
     /// <summary>Redirected path -> the normal one.</summary>
     private static readonly Dictionary<string, string> Normal = new(StringComparer.OrdinalIgnoreCase);
     public static int Retargeted;
+    /// <summary>Tests only (control "tune": save_slow_ms): every write takes that much longer, as a big world on a slow disk does.</summary>
+    public static volatile int SlowMs;
 
     /// <summary>Where Unity puts this game's data; the early guard can't ask Unity yet.</summary>
     private static string DefaultPersistent => Path.Combine(
@@ -105,6 +107,7 @@ internal static unsafe class Saves
     {
         try
         {
+            if (SlowMs > 0) Thread.Sleep(SlowMs); // the game writes on a thread of its own
             if (self == 0) return;
             lock (Seen)
             {

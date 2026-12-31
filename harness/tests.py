@@ -24,7 +24,7 @@ _S: dict = {}
 _real_kill_all, _real_launch = qc.kill_all, qc.launch
 SHARED_ENV = {"QCMP_TIMEOUT": "4"}
 DEFAULT_TUNE = {"timeout": 4, "field_settle": 120, "field_settle_big": 300, "sim_kbps": 0, "sim_delay_ms": 0,
-                "sim_loss": 0, "join_pad_kb": 0}
+                "sim_loss": 0, "join_pad_kb": 0, "save_slow_ms": 0}
 
 
 def _shared_kill_all() -> None:
@@ -429,7 +429,8 @@ def _new_game(ctl, name: str) -> None:
 
 
 def test_join(keep: bool = False) -> bool:
-    """A client that starts later loads the host's world (with progress already made) and stays in sync."""
+    """A client that starts later loads the host's world (with progress already made) and stays in sync, also when the
+    host's game saves by itself just before and just after the save made for the client."""
     global NEAR
     ok = True
     qc.kill_all()
@@ -476,6 +477,26 @@ def test_join(keep: bool = False) -> bool:
         ok &= _carrots_converge(h, c, "after client digs")
         for i, (tag, proc) in enumerate((("host", hp), ("client", cp))):
             winshot.capture_png(winshot.main_window(proc.pid), str(qc.RUNS / tag / "join.png"))
+
+        # Again, while an autosave is being written: the client must not get that one, what is sold after it is missing there.
+        # And when the client's own is being written, the next one waits already: it must not get that either, what is sold
+        # in between is in there and also comes as an event.
+        _tune(c, auto_join=False)
+        _to_menu(c, "client")
+        sold = f35(_world(h))[0]
+        _tune(h, save_slow_ms=3000)
+        h.call("save")
+        c.call("join")
+        h.call("field_add", id=35, amount=1)
+        c.wait_for(lambda s: s["net"]["join"]["status"] == "receiving", "the save made for the client", timeout=30, interval=0.1)
+        h.call("save")
+        h.call("field_add", id=35, amount=2)
+        time.sleep(0.5)  # the client's is on its slow way to the disk, the next one goes fast
+        _tune(h, save_slow_ms=0)
+        c.wait_for(lambda s: _in_gameplay(s) and s["net"]["join"]["status"] == "joined", "client joined again", timeout=180)
+        ok &= _check(f35(_world(h))[0] == sold + 3, f"field 35 on the host: {sold} and 3 more")
+        ok &= _converge(h, c, f35, "field 35 after a join between two autosaves", timeout=10)
+        _tune(c, auto_join=True)
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e}")
         ok = False
