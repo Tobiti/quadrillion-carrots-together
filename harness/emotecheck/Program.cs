@@ -2,7 +2,8 @@
 //   dotnet run -c Release --project harness/emotecheck
 // The network here does what the real one can do: any delay, everything on its way lost with a connection, a connection
 // replaced without the host noticing. Players crash back to their last saved inventory, lose that file, fill up.
-// Whoever comes back has their own inventory (a host that can't tell whether its copy fits its world), or the host's.
+// Whoever comes back has their own inventory (a host without a copy), or the host's, and the most of both if the host
+// has loaded an older world since.
 using System.Text;
 using System.Text.Json;
 using Qcmp;
@@ -241,10 +242,12 @@ Case("the giver goes before the host hears of it", s => { s.All[1].Node.Do(Emote
 Case("the receiver goes with its answer on the way", s => { s.All[1].Node.Do(Emote.Give, 2); s.Deliver(1, 0); s.Deliver(0, 2); s.Reconnect(s.All[2]); }, 20, 20, 20, 20);
 Case("the receiver crashes right after taking them", s => { s.All[1].Node.Do(Emote.Give, 2); s.Deliver(1, 0); s.Deliver(0, 2); s.Deliver(2, 0); s.Crash(s.All[2], false); }, 20, 10, 30, 20);
 Case("the giver goes before it hears that they arrived", s => { s.All[1].Node.Do(Emote.Give, 2); s.Deliver(1, 0); s.Deliver(0, 2); s.Deliver(2, 0); s.Reconnect(s.All[1]); }, 20, 10, 30, 20);
-Case("the host crashes before the world with the gift is saved", s => { s.SaveWorld(); s.All[1].Node.Do(Emote.Give, 2); s.All[0].Node.Do(Emote.Give, 3); s.Settle(); s.CrashHost(); }, 20, 20, 20, 20);
-Case("the host crashes, the world was saved halfway through the gift", s => { s.All[1].Node.Do(Emote.Give, 2); s.Deliver(1, 0); s.SaveWorld(); s.Settle(); s.CrashHost(); }, 20, 20, 20, 20);
+Case("the host crashes before the world with the gift is saved: the givers have them again, the receivers keep them", s => { s.SaveWorld(); s.All[1].Node.Do(Emote.Give, 2); s.All[0].Node.Do(Emote.Give, 3); s.Settle(); s.CrashHost(); }, 20, 20, 30, 30);
+Case("the host crashes, the world was saved halfway through the gift: the same", s => { s.All[1].Node.Do(Emote.Give, 2); s.Deliver(1, 0); s.SaveWorld(); s.Settle(); s.CrashHost(); }, 20, 20, 30, 20);
 Case("... and after the receiver took them", s => { s.All[1].Node.Do(Emote.Give, 2); s.Deliver(1, 0); s.Deliver(0, 2); s.Deliver(2, 0); s.SaveWorld(); s.Settle(); s.CrashHost(); }, 20, 10, 30, 20);
-Case("what was picked up after the save is gone, like the hole it came from", s => { s.All[1].Add(5); s.Settle(); s.SaveWorld(); s.All[1].Add(7); s.All[2].Add(7); s.Settle(); s.CrashHost(); }, 20, 25, 20, 20);
+Case("what was picked up after the save stays, whether the world was saved in between or not", s => { s.All[1].Add(5); s.Settle(); s.SaveWorld(); s.All[1].Add(7); s.All[2].Add(7); s.Settle(); s.CrashHost(); }, 20, 32, 27, 20);
+Case("what was sold after the save is back", s => { s.SaveWorld(); s.All[1].Take(5); s.All[1].Commit(); s.Settle(); s.CrashHost(); }, 20, 20, 20, 20);
+Case("what was picked up while cut off is gone: the host's world never heard of it", s => { s.Drop(s.All[1]); s.All[1].Add(7); }, 20, 20, 20, 20);
 
 // ---------------------------------------------------------------- and everything at random
 
@@ -263,7 +266,8 @@ for (int seed = 0; seed < games; seed++)
     owed += s.All.Sum(p => p.Owed);
     int total = s.All.Sum(p => p.Total - p.Owed) + s.Sold;
     // A sale that never reached the host is gone with its coins, like every action in a gap. With the host's copy it
-    // never happened, nor did a pickup: what everyone has fits the host's world exactly.
+    // never happened, nor did a pickup: what everyone has fits the host's world exactly. What a player kept from before the
+    // host's crash counts as picked up anew.
     var (should, lost) = s.HostsCopy ? (80 + s.All.Sum(p => p.Added), 0) : (s.Expected, s.SalesLost);
     bool right = total <= should && total >= should - lost && (!s.HostsCopy || s.Sold == s.All.Sum(p => p.SoldOwn)) && s.All.All(p => p.Node.Gifts.All(g => g.Is == Gift.State.Owed && p.Total == 0)) && s.All[0].Node.Deals.Count == 0;
     if (!right && off++ < 12) Console.WriteLine($"     game {seed}: {total} carrots, should be {should} (-{lost}), open gifts {s.All.Sum(p => p.Node.Gifts.Count)}, deals {s.All[0].Node.Deals.Count}");
@@ -341,6 +345,14 @@ sealed class Player(Sim sim, byte id) : IEmoteGame
         Node.Gifts = Gift.ListFrom(doc.RootElement, "gifts");
         (Added, SoldOwn) = (doc.RootElement.GetProperty("added").GetInt32(), doc.RootElement.GetProperty("sold").GetInt32());
     }
+    /// <summary>The most of what this player has and what is in their file (WithMoreOf in Players.cs).</summary>
+    public void KeepMoreOf(string file)
+    {
+        using var doc = JsonDocument.Parse(file);
+        var other = doc.RootElement.GetProperty("inv").EnumerateArray().Select(e => e.GetInt32()).ToArray();
+        for (int f = 0; f < Inv.Length; f++)
+            if (other[f] > Inv[f]) { Added += other[f] - Inv[f]; Inv[f] = other[f]; }
+    }
     // The host's own inventory only gets into its world save (Sim.SaveWorld).
     public void Commit() { if (IsHost) return; File = Pack(); if (Conn != null) sim.Post(id, 0, [Sim.Report, .. Encoding.UTF8.GetBytes(File)]); }
     public string PackDeals()
@@ -371,6 +383,7 @@ sealed class Sim
     private readonly Dictionary<(byte from, byte to), Queue<byte[]>> _wire = new();
     private readonly List<(byte from, byte to, byte[] m)> _old = [];
     private Dictionary<byte, string> _reports = new();
+    private readonly HashSet<byte> _inWorld = [1, 2, 3]; // whose reports are from the world that runs now
     private (string world, string deals, Dictionary<byte, string> reports, int sold) _saved;
     public readonly bool HostsCopy;
 
@@ -404,7 +417,15 @@ sealed class Sim
     {
         p.Conn = new object();
         HostSide[p.MyId] = new object();
-        if (HostsCopy && _reports.TryGetValue(p.MyId, out var copy)) p.Load(copy);
+        if (HostsCopy && _reports.ContainsKey(p.MyId)) TakeHostsCopy(p);
+    }
+
+    /// <summary>SendInventoryAssignment and ApplyAssignedInventory in Players.cs, and the report that follows at once.</summary>
+    private void TakeHostsCopy(Player p)
+    {
+        p.Load(_reports[p.MyId]);
+        if (!_inWorld.Contains(p.MyId)) p.KeepMoreOf(p.File);
+        p.Commit();
     }
 
     /// <summary>The client is gone, and the host has noticed.</summary>
@@ -416,9 +437,10 @@ sealed class Sim
     /// <summary>The client's game dies and comes back with its saved inventory, or without that file the host's copy.</summary>
     public void Crash(Player p, bool fileLost)
     {
+        if (HostsCopy) { p.Node = new EmoteNode(p); Reconnect(p); return; }
         Reconnect(p);
         p.Node = new EmoteNode(p);
-        p.Load((fileLost || HostsCopy) && _reports.TryGetValue(p.MyId, out var copy) ? copy : p.File);
+        p.Load(fileLost && _reports.TryGetValue(p.MyId, out var copy) ? copy : p.File);
     }
 
     /// <summary>The world, with what everyone has in it and the gifts on their way (OnWorldCaptured in Players.cs).</summary>
@@ -441,6 +463,7 @@ sealed class Sim
         h.Node = new EmoteNode(h);
         h.Load(_saved.world);
         (_reports, Sold) = (new(_saved.reports), _saved.sold);
+        _inWorld.Clear();
         using (var doc = JsonDocument.Parse(_saved.deals)) h.Node.Deals = doc.RootElement.EnumerateArray().Select(Deal.FromJson).ToList();
         h.Loaded = true;
     }
@@ -459,7 +482,11 @@ sealed class Sim
 
     private void Arrive(byte from, byte to, byte[] m)
     {
-        if (m[0] == Report) _reports[from] = Encoding.UTF8.GetString(m.AsSpan(1));
+        if (m[0] == Report)
+        {
+            _reports[from] = Encoding.UTF8.GetString(m.AsSpan(1));
+            if (_inWorld.Add(from)) _saved.reports[from] = _reports[from]; // what they came with goes with the last save, too
+        }
         else if (m[0] == Sale) Sold += m[1];
         else All[to].Node.Receive(from, m);
     }

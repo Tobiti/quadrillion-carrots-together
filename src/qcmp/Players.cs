@@ -10,13 +10,14 @@ namespace Qcmp;
 ///   - The host keeps every client's inventory in a sidecar next to its world save,
 ///     Game/qcmp-players-&lt;RunId&gt;.json (RunId is the game's own id for a run, so a New Game starts clean).
 ///   - After the world file, the host sends the client its stored inventory (InvAssign). The client also keeps
-///     its own copy (qcmp-inventory/&lt;RunId&gt;.json in its save folder), in case the host's is lost or too old;
-///     whichever copy has the higher revision wins. A player new to this world starts empty.
+///     its own copy (qcmp-inventory/&lt;RunId&gt;.json in its save folder), in case the host's is lost or too old:
+///     if its own has the higher revision, it gets the most of both. A player new to this world starts empty.
 ///   - While playing, the client reports every change to the host (InvReport, not relayed to other clients).
 ///   - An inventory goes with one state of the world: the key is spent and the gate is open, or neither. The reports
 ///     come in one line with the events, so the host's copy fits its running world, and it is written together with
-///     the world save. When the host knows what a player had in the world it sends, that counts, not the client's
-///     newer copy: the client may have done things that never arrived, or that went when the host crashed.
+///     the world save. While that world runs on, the host's copy counts, not the client's newer one: the client may
+///     have done things that never arrived. After a crash the host loads an older world: what a player used up since
+///     then is there again, and what they picked up since then they keep (it's in the world again, too).
 /// </summary>
 internal static unsafe partial class Sync
 {
@@ -29,11 +30,24 @@ internal static unsafe partial class Sync
         public int Carrots, Mandragoras, Ultimate, Keys;
         public int[] ByField = [];
         public List<Gift> Gifts = []; // carrots on their way to or from another player (EmoteNode.cs)
-        public bool InWorld; // host: this is what the player has in the world that runs here, not just the last known
+        public bool InWorld; // host: reported since the world that runs here was loaded, so it fits that world
 
         public bool SameAs(PlayerInv o) => Carrots == o.Carrots && Mandragoras == o.Mandragoras && Ultimate == o.Ultimate
             && Keys == o.Keys && ByField.AsSpan().SequenceEqual(o.ByField)
             && Gifts.Count == o.Gifts.Count && Gifts.Zip(o.Gifts).All(p => p.First.SameAs(p.Second));
+
+        /// <summary>This copy, with whatever the other has more of.</summary>
+        public PlayerInv WithMoreOf(PlayerInv o)
+        {
+            var fields = new int[Math.Max(ByField.Length, o.ByField.Length)];
+            for (int f = 0; f < fields.Length; f++) fields[f] = Math.Max(ByField.ElementAtOrDefault(f), o.ByField.ElementAtOrDefault(f));
+            return new PlayerInv
+            {
+                Rev = Math.Max(Rev, o.Rev), Name = Name, ByField = fields, Gifts = Gifts,
+                Carrots = fields.Sum() + Math.Max(Carrots - ByField.Sum(), o.Carrots - o.ByField.Sum()), // and those of no field
+                Mandragoras = Math.Max(Mandragoras, o.Mandragoras), Ultimate = Math.Max(Ultimate, o.Ultimate), Keys = Math.Max(Keys, o.Keys),
+            };
+        }
 
         public void Write(BinaryWriter w)
         {
@@ -103,7 +117,7 @@ internal static unsafe partial class Sync
     private static bool _assigned, _invApplied;
     private static PlayerInv? _lastSent;
     private static long _invRev, _nextInvCheckMs;
-    public static string InvSource = "none";  // where the client's inventory came from: local | host | fresh
+    public static string InvSource = "none";  // where the client's inventory came from: local | host | both | fresh
 
     private static void InitPlayers()
     {
@@ -230,7 +244,6 @@ internal static unsafe partial class Sync
             {
                 w.WriteStartObject(id);
                 p.WriteJson(w);
-                if (p.InWorld) w.WriteNumber("world_rev", p.Rev); // the revision that goes with this world: another one doesn't
                 w.WriteEndObject();
             }
             w.WriteEndObject();
@@ -244,11 +257,7 @@ internal static unsafe partial class Sync
         public static Saved FromJson(JsonElement e)
         {
             var s = new Saved { At = e.TryGetProperty("play_seconds", out var at) ? at.GetDouble() : double.NaN, Gifts = Gift.ListFrom(e, "host_gifts") };
-            foreach (var p in e.GetProperty("players").EnumerateObject())
-            {
-                var inv = s.Players[p.Name] = PlayerInv.FromJson(p.Value);
-                inv.InWorld = p.Value.TryGetProperty("world_rev", out var rev) && rev.GetInt64() == inv.Rev;
-            }
+            foreach (var p in e.GetProperty("players").EnumerateObject()) s.Players[p.Name] = PlayerInv.FromJson(p.Value);
             if (e.TryGetProperty("deals", out var deals)) s.Deals = deals.EnumerateArray().Select(Deal.FromJson).ToList();
             return s;
         }
@@ -271,13 +280,8 @@ internal static unsafe partial class Sync
                 var all = new List<Saved> { Saved.FromJson(doc.RootElement) };
                 if (doc.RootElement.TryGetProperty("before", out var before)) all.AddRange(before.EnumerateArray().Select(Saved.FromJson));
                 var fits = all.Find(s => s.At == _loadedAt);
-                var use = fits ?? all[0];
-                foreach (var (id, p) in use.Players)
-                {
-                    // Another state of the world (an older mod hosted it, a backup put back): only the last that is known.
-                    if (fits == null) p.InWorld = false;
-                    _players[id] = p;
-                }
+                var use = fits ?? all[0]; // an older mod hosted this world, or a backup was put back: the last that is known
+                foreach (var (id, p) in use.Players) _players[id] = p;
                 Emotes.Node.Gifts = [.. use.Gifts];
                 Emotes.Node.Deals = use.Deals.Select(d => d.Copy()).ToList();
                 if (fits != null) _saves.Add(fits);
@@ -331,8 +335,9 @@ internal static unsafe partial class Sync
     {
         _joinPlayerIds.TryGetValue(peer, out var pid);
         PlayerInv? stored = pid != null && _players.TryGetValue(pid, out var p) ? p : null;
-        // The client takes the copy with the higher revision, and counts its own up by one per change from the last one it
-        // was given: the time in ms is always ahead of that.
+        // This world only went on since the player's last report: that's what they get. The client takes the copy with the
+        // higher revision, and counts its own up by one per change from the last one it was given: the time in ms is always
+        // ahead of that. If the world was loaded since then, the client's own copy may be newer than the world: it decides.
         if (stored is { InWorld: true }) stored.Rev = Math.Max(stored.Rev + 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         _net!.SendEventTo(peer, Packet((Ev)EvInvAssign, w =>
         {
@@ -441,9 +446,11 @@ internal static unsafe partial class Sync
         if (!_assigned) { Log.Warn("players: the host sent no inventory assignment; keeping the world's inventory"); return; }
         var local = _assignedRunId.Length > 0 ? LoadLocalInv(_assignedRunId) : null;
         PlayerInv chosen;
-        if (local != null && (_assignedInv == null || local.Rev >= _assignedInv.Rev)) { chosen = local; InvSource = "local"; }
-        else if (_assignedInv != null) { chosen = _assignedInv; InvSource = "host"; }
-        else { chosen = new PlayerInv(); InvSource = "fresh"; }
+        if (_assignedInv == null) (chosen, InvSource) = local != null ? (local, "local") : (new PlayerInv(), "fresh");
+        else if (local == null || local.Rev <= _assignedInv.Rev) (chosen, InvSource) = (_assignedInv, "host");
+        // The host loaded an older world: what this player used up since then is there again (a key, and its gate is closed),
+        // and what they picked up since then stays theirs. Gifts are as in that world.
+        else (chosen, InvSource) = (_assignedInv.WithMoreOf(local), "both");
         if (!ApplyInv(chosen)) { Log.Warn("players: no inventory to apply to"); return; }
         Emotes.Node.Gifts = [.. chosen.Gifts];
         _invRev = chosen.Rev;
