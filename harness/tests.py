@@ -70,10 +70,10 @@ def _to_menu(ctl, name: str) -> None:
     s = ctl.call("state")
     if s.get("scene") == "Menu":
         return
-    for attempt in range(3):
+    for attempt in range(9):  # the game ignores it in the first moments of a world
         ctl.call("to_menu")
         try:
-            ctl.wait_for(lambda s: s.get("scene") == "Menu", f"{name} back at the main menu", timeout=60)
+            ctl.wait_for(lambda s: s.get("scene") == "Menu", f"{name} back at the main menu", timeout=20)
             time.sleep(1.5)  # the menu takes a moment before it accepts New Game / Continue
             return
         except TimeoutError:
