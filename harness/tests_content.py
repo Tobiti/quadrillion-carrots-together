@@ -10,7 +10,7 @@ import time
 
 import qc
 import winshot
-from tests import HOST_CTRL, _check, _log, _new_game, _wait
+from tests import HOST_CTRL, _check, _log, _new_game, _to_menu, _wait
 
 MUSIC = "Theme_Barn"  # what the main menu plays
 
@@ -100,6 +100,17 @@ def test_content(keep: bool = False) -> bool:
         h.wait_for(lambda s: s.get("scene") == "Menu", "the main menu again", timeout=60)
         time.sleep(4)
         ok &= _check(not h.call("state")["mods_locked"], "back in the main menu: the mods can be changed")
+        # Another world: the game loads its pictures and carrots again, and the copies of the last world's go.
+        first = h.call("state")["content"]
+        _new_game(h, "content")
+        h.wait_for(lambda s: s["scene"] == "World" and (s.get("player") or {}).get("sitting"), "another world", timeout=90)
+        time.sleep(4)
+        world = h.call("state")["content"]
+        _to_menu(h, "content")
+        time.sleep(4)
+        second = h.call("state")["content"]
+        kept = ", ".join(f"{c['kept']} ({c['kept_bytes'] / 1e6:.1f} MB)" for c in (first, world, second))
+        ok &= _check(second["kept"] <= first["kept"] and second["kept_bytes"] <= first["kept_bytes"], f"what is kept of the game's doesn't add up: {kept}")
         h.call("mp_button", label="Host a game")
         time.sleep(0.5)
         h.call("mp_press", label="Mods")
