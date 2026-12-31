@@ -653,7 +653,8 @@ def test_drops(keep: bool = False) -> bool:
 
 
 def test_robotcarry(keep: bool = False) -> bool:
-    """A robot the host bought can be picked up, carried and put down by the client; the host follows and takes over."""
+    """A robot the host bought can be picked up, carried and put down by the client; the host follows and takes over.
+    Meanwhile the other robots go on moving for the client."""
     ok = True
     hp, cp, h, c = start_pair()
     try:
@@ -674,6 +675,9 @@ def test_robotcarry(keep: bool = False) -> bool:
         h.call("earn", amount=500_000)
         time.sleep(1.5)
         _log(f"host buys robot {rid[:8]} with E: {h.call('robot_call', id=rid, method='Interact')}")
+        others = [r["id"] for r in free if r["id"] != rid][:3]
+        for o in others:
+            h.call("robot_call", id=o, method="Interact")
         # 1.0.8: the client must be able to lift a robot the host is busy running (its copy is a frozen puppet).
         busy = _wait_for(lambda: _robots(h)[0][rid]["state"] not in ("IdleState", ""), 30)
         _log(f"robot state on the host: {_robots(h)[0][rid]['state']} (busy: {busy}); client puppets {_robots(c)[1]['robots_puppeted']}")
@@ -702,6 +706,29 @@ def test_robotcarry(keep: bool = False) -> bool:
         _log(f"carried: client sees it at {cpos}, host at {hpos} ({_dist(cpos, hpos):.2f} m apart)")
         if _dist(cpos, hpos) > 2.0 or _dist(hpos, pos) < 5:
             _log("FAIL: the host's robot didn't follow the client carrying it")
+            ok = False
+        # The robots nobody carries: once one has walked a few metres on the host, the client must have seen it walk.
+        seen, ran = _robots(c)[0], _robots(h)[0]
+
+        from tests import _wait  # defined after tests.py imports this module
+
+        def walked() -> list:
+            now = _robots(h)[0]
+            return [o for o in others if _dist(now[o]["pos"], ran[o]["pos"]) > 3]
+
+        def follows() -> bool:
+            here, there = _robots(c)[0][o]["pos"], _robots(h)[0][o]["pos"]
+            return _dist(here, there) < 1.5 and _dist(here, seen[o]["pos"]) > 1
+
+        if gone := _wait(walked, 60):
+            o = gone[0]
+            good = _wait_for(follows, 6)
+            _log(f"meanwhile robot {o[:8]} is at {_robots(h)[0][o]['pos']} on the host and at {_robots(c)[0][o]['pos']} on the client")
+            if not good:
+                _log("FAIL: the other robots stand still for the client while it carries one")
+                ok = False
+        else:
+            _log("FAIL: no other robot moved on the host (nothing to compare)")
             ok = False
         # Put it down back where the robot was walking (known ground on its navmesh), standing next to it.
         c.call("teleport", pos=[pos[0] + 2.0, pos[1] + 0.5, pos[2]])
