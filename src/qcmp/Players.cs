@@ -37,17 +37,26 @@ internal static unsafe partial class Sync
             && Gifts.Count == o.Gifts.Count && Gifts.Zip(o.Gifts).All(p => p.First.SameAs(p.Second));
 
         /// <summary>This copy, with whatever the other has more of.</summary>
-        public PlayerInv WithMoreOf(PlayerInv o)
+        public PlayerInv WithMoreOf(PlayerInv o) => Combine(o, Math.Max);
+
+        /// <summary>This copy, with whatever the other has besides.</summary>
+        public PlayerInv WithAllOf(PlayerInv o) => Combine(o, (a, b) => a + b);
+
+        private PlayerInv Combine(PlayerInv o, Func<int, int, int> of)
         {
             var fields = new int[Math.Max(ByField.Length, o.ByField.Length)];
-            for (int f = 0; f < fields.Length; f++) fields[f] = Math.Max(ByField.ElementAtOrDefault(f), o.ByField.ElementAtOrDefault(f));
+            for (int f = 0; f < fields.Length; f++) fields[f] = of(ByField.ElementAtOrDefault(f), o.ByField.ElementAtOrDefault(f));
             return new PlayerInv
             {
                 Rev = Math.Max(Rev, o.Rev), Name = Name, ByField = fields, Gifts = Gifts,
-                Carrots = fields.Sum() + Math.Max(Carrots - ByField.Sum(), o.Carrots - o.ByField.Sum()), // and those of no field
-                Mandragoras = Math.Max(Mandragoras, o.Mandragoras), Ultimate = Math.Max(Ultimate, o.Ultimate), Keys = Math.Max(Keys, o.Keys),
+                Carrots = fields.Sum() + of(Carrots - ByField.Sum(), o.Carrots - o.ByField.Sum()), // and those of no field
+                Mandragoras = of(Mandragoras, o.Mandragoras), Ultimate = of(Ultimate, o.Ultimate), Keys = of(Keys, o.Keys),
             };
         }
+
+        /// <summary>Makes this copy newer than the player's own. That one counts up by one per change from the last one it was
+        /// given: the time in ms is always ahead of that.</summary>
+        public void Outrank() => Rev = Math.Max(Rev + 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 
         public void Write(BinaryWriter w)
         {
@@ -198,14 +207,19 @@ internal static unsafe partial class Sync
         _players.Clear();
         _saves.Clear();
         _loadedAt = PlaySeconds(worldSave);
+        if (worldSave == 0) return; // a new world: which one is known once it is saved
+        _runId = RunIdOf(worldSave);
+        if (_net is not { IsHost: false }) LoadPlayers();
     }
+
+    private static string RunIdOf(nint worldSave) => new Guid(new ReadOnlySpan<byte>((void*)(worldSave + _runIdOff), 16)).ToString("N");
 
     /// <summary>Called for every world capture (save). Remembers the run id and, on the host, keeps what the others have
     /// together with the save.</summary>
     private static void OnWorldCaptured(nint worldSave)
     {
         if (worldSave == 0) return;
-        var id = new Guid(new ReadOnlySpan<byte>((void*)(worldSave + _runIdOff), 16)).ToString("N");
+        var id = RunIdOf(worldSave);
         if (id != _runId) Log.Info($"players: world run id {id}");
         _runId = id;
         // While playing alone too: what the others have goes with this save as well.
@@ -335,10 +349,9 @@ internal static unsafe partial class Sync
     {
         _joinPlayerIds.TryGetValue(peer, out var pid);
         PlayerInv? stored = pid != null && _players.TryGetValue(pid, out var p) ? p : null;
-        // This world only went on since the player's last report: that's what they get. The client takes the copy with the
-        // higher revision, and counts its own up by one per change from the last one it was given: the time in ms is always
-        // ahead of that. If the world was loaded since then, the client's own copy may be newer than the world: it decides.
-        if (stored is { InWorld: true }) stored.Rev = Math.Max(stored.Rev + 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        // This world only went on since the player's last report: that's what they get. If the world was loaded since then,
+        // the client's own copy may be newer than the world: it decides, by the higher revision.
+        if (stored is { InWorld: true }) stored.Outrank();
         _net!.SendEventTo(peer, Packet((Ev)EvInvAssign, w =>
         {
             w.Write(_runId);
