@@ -20,9 +20,9 @@ internal static unsafe partial class Sync
         _joinRequests.Clear();
         _awaitingCapture.Clear();
         _awaitingFile.Clear();
-        _haveWorld.Clear();
         _joinPlayerIds.Clear();
         ForgetDeeds();
+        ForgetLootSession();
         try { if (!WorldBusy()) ReleaseAll(); }
         catch (Exception e) { Log.Error("letting go of what the others ran", e); }
     }

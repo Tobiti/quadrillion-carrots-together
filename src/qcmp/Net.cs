@@ -39,6 +39,8 @@ internal sealed class Peer
     public Look? Look;               // null until its first Look message
     public long LastHeardMs;
     public ReliableLink Link = new(); // host side: reliable channel to this client
+    public bool HasWorld;             // host side: it was sent this world (Join.cs)
+    public bool SharesLoot;           // host side: it asked for the boss's shared carrots (Loot.cs)
 }
 
 /// <summary>

@@ -64,6 +64,7 @@ internal static unsafe partial class Sync
         ((delegate* unmanaged<nint, nint, byte, nint, nint, nint, void>)_harvestOrig)(self, carrot, applyForce, tool, anim, method);
         try
         {
+            LootStirred(pid);
             // It may be in the inventory now, or only knocked away (full inventory, a tool that can't pick up): the
             // others are told once that's clear. RemoveCarrotAt follows its own.
             if (pid < 0 || _inRemoveAt > 0 || _net == null || _applyingRemote || _loadingDepth > 0) return;
@@ -249,6 +250,7 @@ internal static unsafe partial class Sync
         catch (Exception e) { _pulling = false; Log.Error("RemoveCarrotAt pull", e); }
         try
         {
+            LootStirred(pid);
             if (lying && _net != null && !_applyingRemote && _loadingDepth == 0)
             {
                 // Picked up, or only launched again (full inventory, the fork): see what becomes of it first.
@@ -274,6 +276,7 @@ internal static unsafe partial class Sync
         RobotCollected.Clear();
         RemovedForOthers.Clear();
         FlungElsewhere.Clear();
+        ForgetLoot();
     }
 
     /// <summary>Removes a lying carrot (dug up: flagged collected) by persistent id from whichever chunk holds it.
@@ -299,11 +302,9 @@ internal static unsafe partial class Sync
         try
         {
             Il2Cpp.Invoke(_saveDugUpCarrot, manager, (nint)(&pid), (nint)(&noField));
-            Il2Cpp.Invoke(_removeAt, chunk, (nint)(&index));
+            RemoveFromChunk(chunk, index);
         }
         finally { _applyingRemote = was; }
-        *(byte*)(chunk + _chunkRenderDirtyOff) = 1;
-        *(byte*)(chunk + _chunkSaveDirtyOff) = 1;
         RemovedForOthers.Add((manager, pid));
     }
 

@@ -12,7 +12,8 @@ namespace Qcmp;
 /// Every player in the world beyond the first multiplies its health by 1.5 (the host's boss_players can end that earlier):
 /// the game's own numbers stay as they are (they are also the carrots of its field, and end up in the save), each hit is
 /// divided instead, and the health bar shows the product.
-/// The carrots a hit knocks out of it fall in the game of whoever hit it: such carrots have no id to share them by.
+/// The carrots a hit knocks out of it have no id to share them by. They fall in the game of whoever hit it, or, with the
+/// host's boss_carrots, in the host's game, which gives them one (Loot.cs).
 /// The game's names here are the scrambled ones of build 27552034.
 /// shortcut: one boss per world, all this build has; give the stream the boss's save id if a second one appears.
 /// </summary>
@@ -50,7 +51,7 @@ internal static unsafe partial class Sync
     private static Quat _bossRot;
     private static Vec3? _bossLook;
     private static int _bossPlayers = 1;
-    private static byte? _bossHitBy;
+    private static byte? _bossHitBy; // host: whose hit it is, if what it knocks out falls in that player's game
 
     private static double _hitSum;
     private static Vec3? _hitPoint;
@@ -420,7 +421,7 @@ internal static unsafe partial class Sync
         var (wasAt, wasRemote) = (PlayerSeemsAt, _applyingRemote);
         var p = MaybeVec3.Of(point);
         PlayerSeemsAt = hitter.pos;
-        _bossHitBy = origin;
+        _bossHitBy = SeesLoot(origin) ? null : origin;
         _applyingRemote = false; // what comes of it (the field's count) is the host's news, for everyone
         try
         {
@@ -456,6 +457,9 @@ internal static unsafe partial class Sync
         if (_bossHitBy is { } to) SendLoot(to, *at, *dir, count, [a, b, c], fields);
         else ((delegate* unmanaged<nint, Vec3*, Vec3*, int, float, float, float, nint, nint, void>)_spillAtOrig)(self, at, dir, count, a, b, c, fields, method);
     }
+
+    /// <summary>What this player's hits knock out falls in the host's game, for everyone.</summary>
+    private static bool SeesLoot(byte player) => Tweaks.BossCarrots && _net!.Peers.TryGetValue(player, out var p) && p.SharesLoot;
 
     private static void SendLoot(byte to, Vec3? at, Vec3 dir, int count, float[] how, nint fields)
     {
