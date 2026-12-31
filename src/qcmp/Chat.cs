@@ -262,7 +262,7 @@ internal static unsafe class Chat
     // ---------------------------------------------------------------- the game window's messages
 
     private const int GWLP_WNDPROC = -4;
-    private const uint WM_KEYDOWN = 0x100, WM_KEYUP = 0x101, WM_CHAR = 0x102, WM_SYSKEYDOWN = 0x104, WM_SYSKEYUP = 0x105;
+    private const uint WM_KILLFOCUS = 0x08, WM_KEYDOWN = 0x100, WM_KEYUP = 0x101, WM_CHAR = 0x102, WM_SYSKEYDOWN = 0x104, WM_SYSKEYUP = 0x105;
     private const int VK_RETURN = 0x0D, VK_ESCAPE = 0x1B;
 
     [DllImport("user32.dll")] private static extern bool EnumWindows(delegate* unmanaged<nint, nint, int> cb, nint lParam);
@@ -323,6 +323,7 @@ internal static unsafe class Chat
     /// <summary>True when the message is ours (the game doesn't see it).</summary>
     private static bool Handle(uint msg, int key)
     {
+        if (msg == WM_KILLFOCUS) { Emotes.LostFocus(); _closeOnKeyUp = 0; return false; }
         if (!_open)
         {
             if (_closeOnKeyUp != 0 && msg == WM_KEYUP && key == _closeOnKeyUp) { _closeOnKeyUp = 0; return true; }
@@ -361,7 +362,8 @@ internal static unsafe class Chat
     /// <summary>The emote wheel closed with this key: the game's input stays off until it's up again.</summary>
     public static void SwallowUntilUp(int key) => _closeOnKeyUp = key;
 
-    public static void KeyForTest(int key) { Handle(WM_KEYDOWN, key); Handle(WM_KEYUP, key); }
+    /// <summary>away: the player switches to another window with the key still down.</summary>
+    public static void KeyForTest(int key, bool away = false) { Handle(WM_KEYDOWN, key); Handle(away ? WM_KILLFOCUS : WM_KEYUP, key); }
 
     /// <summary>Test hooks: a typed character, and Enter, as the window would send them.</summary>
     public static void TypeForTest(char c) => Handle(WM_CHAR, c);

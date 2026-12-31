@@ -189,6 +189,9 @@ internal static unsafe class Emotes
         if (!_free) _open = false;
     }
 
+    /// <summary>The player went to another window: keys that are down now are let go there, and nobody tells this one.</summary>
+    public static void LostFocus() { _held = false; _open = false; }
+
     /// <summary>A key message of the game window. True when it's ours (the game doesn't see it).</summary>
     public static bool Key(uint msg, int key)
     {
@@ -387,8 +390,9 @@ internal static unsafe class Emotes
                 w.WriteBoolean("accepted", Node.Accept());
                 break;
             case "emote_key":
-                // {"cmd":"emote_key","vk":66}: a key pressed and let go, as the window would send it.
-                Chat.KeyForTest(req.GetProperty("vk").GetInt32());
+                // {"cmd":"emote_key","vk":66}: a key pressed and let go, as the window would send it. "away": true: not let go
+                // here, since the player switched to another window meanwhile.
+                Chat.KeyForTest(req.GetProperty("vk").GetInt32(), req.TryGetProperty("away", out var away) && away.GetBoolean());
                 break;
             case "emote_point":
                 // {"cmd":"emote_point","slot":3,"click":true}: the mouse on that slice of the open wheel, and a click.
