@@ -520,6 +520,8 @@ internal static unsafe partial class Sync
         }
     }
 
+    private static bool Moved(Vec3 p, Quat q, Vec3 sentPos, Quat sentRot) => p.DistanceTo(sentPos) > 0.01f || MathF.Abs(Dot(q, sentRot)) < 0.9999f;
+
     private static float Dot(Quat a, Quat b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z + a.W * b.W;
 
     private static Quat Nlerp(Quat a, Quat b, float t)

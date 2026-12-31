@@ -29,6 +29,9 @@ internal static unsafe partial class Sync
         public uint Props;
         public byte CarriedBy = Nobody;   // a client carrying it (it drives the robot meanwhile)
         public float ReleaseAt;           // carrier: when to hand the put-down robot back to the host
+        // Whoever drives it: what it looked like in the last packet, and when that went out and last was something new.
+        public Vec3 SentPos; public Quat SentRot; public int SentAnim0, SentAnim1; public uint SentProps;
+        public float SentAt = -10f, ChangedAt = -10f;
     }
 
     private static readonly Dictionary<uint, Puppet> RobotsByKey = new();
@@ -41,7 +44,10 @@ internal static unsafe partial class Sync
     private static int _robotAnimatorOff, _robotAgentOff, _robotFakeBoxesOff, _robotFakeInHandsOff, _robotCarriedOff;
     public static int RobotCarriesSent, RobotReleasesSent;
     private static float _nextRobotStream, _nextRobotIndex;
-    public static long RobotPosesApplied;
+    public static long RobotPosesApplied, RobotPosesSent;
+    /// <summary>A robot that stands still is sent at the full rate for this long, as a packet may get lost or be overtaken by
+    /// an older one, and then once a second.</summary>
+    private const float RobotSettles = 0.5f;
 
     private const uint Flying = 1u << 31; // in the props a robot shows
     private static nint _robotStartFlight, _robotStopFlight, _robotSpringWeights, _robotPresent, _robotAudio;
@@ -352,17 +358,21 @@ internal static unsafe partial class Sync
                 // The host streams the robots nobody else carries; a carrier streams the ones it carries.
                 if (_net.IsHost ? p.CarriedBy != Nobody : p.CarriedBy != MyId) continue;
                 var t = Unity.ComponentTransform(r);
-                bw.Write(key);
                 var pos = Unity.GetPosition(t); var q = Unity.GetRotation(t);
-                bw.Write(pos.X); bw.Write(pos.Y); bw.Write(pos.Z); bw.Write(q.X); bw.Write(q.Y); bw.Write(q.Z); bw.Write(q.W);
                 var anim = *(nint*)(r + _robotAnimatorOff);
                 int layers = anim != 0 ? LayerCount(anim) : 0;
-                for (int layer = 0; layer < 2; layer++)
-                {
-                    var (h, nt) = layer < layers ? AnimState(anim, layer) : (0, 0f);
-                    bw.Write(h); bw.Write(nt);
-                }
-                bw.Write(PropMask(r));
+                var (h0, t0) = layers > 0 ? AnimState(anim, 0) : (0, 0f);
+                var (h1, t1) = layers > 1 ? AnimState(anim, 1) : (0, 0f);
+                uint props = PropMask(r);
+                if (Moved(pos, q, p.SentPos, p.SentRot) || h0 != p.SentAnim0 || h1 != p.SentAnim1 || props != p.SentProps) p.ChangedAt = now;
+                // A newcomer's robots run by themselves until a packet says where they are.
+                else if (now - p.ChangedAt > RobotSettles && now - p.SentAt < 1f && now >= _newcomerUntil) continue;
+                (p.SentPos, p.SentRot, p.SentAnim0, p.SentAnim1, p.SentProps, p.SentAt) = (pos, q, h0, h1, props, now);
+                RobotPosesSent++;
+                bw.Write(key);
+                bw.Write(pos.X); bw.Write(pos.Y); bw.Write(pos.Z); bw.Write(q.X); bw.Write(q.Y); bw.Write(q.Z); bw.Write(q.W);
+                bw.Write(h0); bw.Write(t0); bw.Write(h1); bw.Write(t1);
+                bw.Write(props);
             }
             int robots = (int)batch.Length / entry;
             for (int start = 0; start < robots; start += 20)
@@ -581,6 +591,7 @@ internal static unsafe partial class Sync
     {
         w.WriteNumber("robots_puppeted", RobotsByKey.Values.Count(p => p.Puppeted));
         w.WriteNumber("robot_poses_applied", RobotPosesApplied);
+        w.WriteNumber("robot_poses_sent", RobotPosesSent);
         w.WriteNumber("robot_purchases_sent", RobotPurchasesSent);
         w.WriteNumber("robot_carries_sent", RobotCarriesSent);
         w.WriteNumber("robot_releases_sent", RobotReleasesSent);

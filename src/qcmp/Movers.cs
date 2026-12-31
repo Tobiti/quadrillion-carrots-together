@@ -109,9 +109,13 @@ internal static unsafe partial class Sync
 
     private static string RobotId(nint r) => Il2Cpp.ReadString(*(nint*)(r + _robotSaveIdOff)) ?? "";
 
+    /// <summary>Until then someone is still loading the world, or has just come in: what rests is sent as often as ever.</summary>
+    private static float _newcomerUntil;
+
     /// <summary>Once per frame in gameplay.</summary>
     public static void MoversTick(float dt)
     {
+        if (_net != null && _net.Peers.Values.Any(p => (p.Last.Flags & (byte)Mod.StateFlags.InGame) == 0)) _newcomerUntil = Unity.RealTime + 3f;
         FlightTick();
         BoxTick(dt);
         TwiceTick();
@@ -294,6 +298,16 @@ internal static unsafe partial class Sync
                 w.WriteBoolean("purchased", *(byte*)(r + _robotPurchasedOff) != 0);
                 w.WriteString("result", res == 0 ? "null" : Il2Cpp.ClassName(Il2Cpp.ObjectClass(res)));
                 w.WriteString("state", StateName(*(nint*)(r + _robotMachineOff)));
+                return true;
+            }
+            case "robot_still":
+            {
+                // {"cmd":"robot_still","id":"<SaveId>","on":true}: the host's robot stands still where it is, until "on":false.
+                var id = req.GetProperty("id").GetString()!;
+                if (!RobotTable().TryGetValue(Fnv32(id), out var p) || Il2Cpp.Target(p.Handle) is var bot && !Unity.Alive(bot)) { w.WriteString("error", $"no robot '{id}'"); return false; }
+                p.Puppeted = req.GetProperty("on").GetBoolean();
+                p.HasTarget = false;
+                if (p.Puppeted) SetAgent(bot, false); else RunAgain(bot);
                 return true;
             }
         }
