@@ -32,7 +32,7 @@ is game-derived and stays out of the repository.
 - Expansion (Expansion.cs): rafts, bridges, targets and wild exploding carrots are one-way changes, sent once by save id.
   A wild carrot that wakes is told too (whom it runs at, from where); each game runs the chase, that player's game says when it goes off.
 - Boss (Boss.cs): the host runs it (same position trick, another target every 8 s); clients follow phase, pose, animation
-  and health, and send their hits. Health stays in the game's own units: hits are divided by 1.5^(players-1) (5 at most), so the save
+  and health, and send their hits. Health stays in the game's own units: hits are divided by 1.5^(players-1) (players: the host's boss_players at most), so the save
   and the health bar need no change. Carrots knocked out have no save id, so they exist only in the hitter's game.
 - Drones: the game ships no `DroneSwarm` (not in the scene, not in loaded assets; only a `Robot_Drone` CollectorDrone prefab), so there is nothing to sync.
 

@@ -304,8 +304,8 @@ def test_tweaks(keep: bool = False) -> bool:
     import tests
     ok = True
     defaults = {"tweaks": 0, "coin_multiplier": 1, "price_multiplier": 1, "tool_damage": 1, "creature_toughness": 1,
-                "player_speed": 1, "robot_speed": 1, "max_players": 17, "name_tags": 1, "chat": 1, "emotes": 1, "own_body": 1}
-    gameplay = [k for k in defaults if k not in ("tweaks", "max_players", "name_tags", "chat", "emotes", "own_body")]
+                "player_speed": 1, "robot_speed": 1, "max_players": 17, "boss_players": 17, "name_tags": 1, "chat": 1, "emotes": 1, "own_body": 1}
+    gameplay = [k for k in defaults if k not in ("tweaks", "max_players", "boss_players", "name_tags", "chat", "emotes", "own_body")]
     h = c = None
 
     def active(ctl) -> dict:

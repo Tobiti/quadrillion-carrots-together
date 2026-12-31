@@ -133,7 +133,7 @@ internal static unsafe partial class Menu
     {
         for (int i = Option.MaxPlayers; i < Option.All.Length; i++) AddOption(i);
         AddButton(Tr("Reset to default"), () => Tweaks.Reset(Option.MaxPlayers, Option.All.Length - 1));
-        return Saved(Tr("The number of players counts for games you host."));
+        return Saved(Tr("The two numbers of players count for games you host."));
     }
 
     private static string Saved(string status) => Tweaks.SaveError.Length > 0 ? status + "\n" + Tweaks.SaveError : status;

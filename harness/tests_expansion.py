@@ -299,8 +299,14 @@ def test_boss(keep: bool = False) -> bool:
         home, full = b["home"], b["max_health"]
         if abs(b["scale"] - 1.5) > 0.001:
             fail(f"two players should make its health x1.5, not x{b['scale']}")
-        if [round(s, 4) for s in b["scales"]] != [1, 1.5, 2.25, 3.375, 5.0625, 5.0625, 5.0625]:
-            fail(f"health for 1 to 7 players: {b['scales']}")
+        for limit in (5, 1, 17):  # the host's boss_players; with 17 it never stops
+            h.call("tweaks", set={"boss_players": limit})
+            want = [1.5 ** (min(n, limit) - 1) for n in range(1, 8)]
+            scales = h.call("boss")["scales"]
+            if any(abs(s - w) > 0.001 for s, w in zip(scales, want, strict=True)):
+                fail(f"boss_players {limit}: health for 1 to 7 players: {scales}")
+            if not tests._wait(lambda: all(abs(ctl.call("boss")["scale"] - want[1]) < 0.001 for ctl in (h, c)), interval=0.2):
+                fail(f"boss_players {limit}: the two in the game have x{h.call('boss')['scale']} and x{c.call('boss')['scale']}")
         h.call("teleport", pos=[home[0] + 14, home[1] + 2, home[2]])
         c.call("teleport", pos=[home[0] - 14, home[1] + 2, home[2]])
         time.sleep(1.5)

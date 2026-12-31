@@ -9,9 +9,9 @@ namespace Qcmp;
 /// streams: where it is, its phase, its animation, its health. What it does to a player happens in that player's own game:
 /// the host tells when a shock wave goes off and when an exploding carrot is thrown or summoned, and each game works out
 /// whether its player is hit. Hits on the boss go to the host.
-/// Every player in the world beyond the first multiplies its health by 1.5, up to five players: the game's own numbers
-/// stay as they are (they are also the carrots of its field, and end up in the save), each hit is divided instead, and
-/// the health bar shows the product.
+/// Every player in the world beyond the first multiplies its health by 1.5 (the host's boss_players can end that earlier):
+/// the game's own numbers stay as they are (they are also the carrots of its field, and end up in the save), each hit is
+/// divided instead, and the health bar shows the product.
 /// The carrots a hit knocks out of it fall in the game of whoever hit it: such carrots have no id to share them by.
 /// The game's names here are the scrambled ones of build 27552034.
 /// shortcut: one boss per world, all this build has; give the stream the boss's save id if a second one appears.
@@ -22,7 +22,6 @@ internal static unsafe partial class Sync
         EvBossLoot = (Ev)59, EvBossField = (Ev)34;
     private const byte StreamBoss = 7;
     private const float BossTargetSeconds = 8f, HealthPerPlayer = 1.5f;
-    private const int MostBossPlayers = 5;
 
     private enum BossPhase { Restrained, Waiting, Fighting, Healing, Defeated, ReturningHome, Stunned, RecoveringFromStun, Awakening, Roaring }
     private enum BossEffect : byte { Impact, Summon, Throw, StompRing, LandingRing, Voice }
@@ -223,9 +222,9 @@ internal static unsafe partial class Sync
         return scale;
     }
 
-    /// <summary>Host: how many players its health counts, with this many others in the world. From the sixth on it would only
-    /// get longer: x7.6, x11.4, x17... The others go by the number the host sends, so all have the same health.</summary>
-    private static int BossPlayers(int others) => Math.Min(1 + others, MostBossPlayers);
+    /// <summary>Host: how many players its health counts, with this many others in the world. They go by the number the host
+    /// sends, so all have the same health.</summary>
+    private static int BossPlayers(int others) => Math.Min(1 + others, Tweaks.BossPlayers);
 
     private static double BossScaleNow() => BossScale(_net == null ? 1 : _net.IsHost ? BossPlayers(OtherPlayers().Count) : _net.Connected ? _bossPlayers : 1);
 
