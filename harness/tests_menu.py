@@ -54,6 +54,7 @@ def test_menu(keep: bool = False) -> bool:
         key(winshot.at("E"), 0.8)
         ok &= _check(_mp(c)["panel_tab"] == "Character", f"E goes to the next tab ({_mp(c)['panel_tab']})")
         c.call("wear", look="0 0 0 0 0 0 0 0 0 0")
+        shown("Character: Cat (male)")  # D goes on from what the line shows: the look in this PC's qcmp.ini until then
         key(winshot.at("D"), 0.8)
         ok &= _check(shown("Character: Cat (female)"), "D on Character: the next one")
         shot("character")
