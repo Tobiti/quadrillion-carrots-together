@@ -326,18 +326,22 @@ def _sale_goes_on(h, c) -> bool:
     sold = lambda ctl: sum(f["sold"] for f in _world(ctl)["fields"] if f["id"] == 35)
     c.call("tune", auto_join=False)
     _to_menu(c, "client")
-    p = next(s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"])["pos"]
-    boxes = [h.call("spawn_box", pos=[p[0] + 3 + i % 4 * 1.5, p[1] + 1.5, p[2] + 3 + i // 4 * 1.5], fields={"35": 5})["id"] for i in range(16)]
-    time.sleep(2)
-    now, sent = sold(h), h.call("state")["net"]["join"]["worlds_sent"]
-    c.call("tune", auto_join=True)
+    point = next(s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"])
+    p = point["pos"]
+    h.call("teleport", pos=[p[0] + 2, p[1] + 1, p[2] + 2])
+    h.call("set_inv", carrots=0)
+    time.sleep(1)
+    before, sales, sent = sold(h), 0, h.call("state")["net"]["join"]["worlds_sent"]
     end = time.time() + 20
-    while boxes and time.time() < end and h.call("state")["net"]["join"]["worlds_sent"] == sent:  # one after the other until the world is out
-        if h.call("box", id=boxes[-1], action="sell").get("sold"):
-            boxes.pop()
-            now += 5
-        time.sleep(0.3)
-    ok = _check(boxes and len(boxes) < 16, f"the host sold {16 - len(boxes)} boxes meanwhile")
+    while time.time() < end and h.call("state")["net"]["join"]["worlds_sent"] == sent:  # one after the other until the world is out
+        h.call("collect", field=35, amount=5)
+        h.call("use", kind="sellpoint", id=point["id"])  # takes the game half a second
+        sales += 1
+        if sales == 3:
+            c.call("tune", auto_join=True)  # asks for the world at once
+        time.sleep(0.1)
+    now = before + 5 * sales
+    ok = _check(sales > 0 and _inv(h)["carrots"] == 0, f"the host sold five carrots {sales} times meanwhile")
     c.wait_for(_joined, "client in the host's world", timeout=90)
     _wait(lambda: sold(h) == now == sold(c), 15)
     ok &= _check("sale(s) go on" in _mod_log("client"), "some of the sales weren't done when the world was saved")
