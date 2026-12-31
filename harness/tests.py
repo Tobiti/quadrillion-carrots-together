@@ -531,10 +531,14 @@ def test_world(keep: bool = False) -> bool:
         coins0 = _world(c)["coins"]
         _log(f"client opens chest {chest['id']}")
         c.call("interact", kind="chest", id=chest["id"])
-        time.sleep(3)  # coin pickup animation
+        time.sleep(3)  # long enough for the host's total, which takes back what the host never heard of
         ok &= _objects_converge(h, c, "chests_open", "open chests")
         ok &= _converge(h, c, lambda w: w.get("coins"), "coins after the chest", timeout=10)
-        _log(f"chest paid {_world(c)['coins'] - coins0} coins")
+        paid = _world(c)["coins"] - coins0
+        _log(f"chest paid {paid} coins")
+        if paid <= 0:
+            _log("FAIL: the client's chest paid nothing into the shared wallet")
+            ok = False
 
         for who, ctl, uid in (("client", c, "PlayerUpgrades/SprintUpgrade"), ("host", h, "PlayerUpgrades/JumpUpgrade"),
                               ("host", h, "PlayerUpgrades/SprintUpgrade")):

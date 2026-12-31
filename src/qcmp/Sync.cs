@@ -6,7 +6,7 @@ namespace Qcmp;
 /// <summary>
 /// Shared-world game state: hooks local game actions, sends them as reliable events, and replays
 /// other players' events. Deltas only (they commute), so order between players doesn't matter.
-///   - Coins: one shared wallet (EarnCoins / RemoveMoney).
+///   - Coins: one shared wallet (EarnCoins / RemoveMoney, and PlayCoinPickup for chests and coin piles).
 ///   - Fields: shared progress (Field.AddCollect / Field.AddPulled), so completion and rewards happen for everyone.
 /// </summary>
 internal static unsafe partial class Sync
@@ -26,7 +26,7 @@ internal static unsafe partial class Sync
     private static int _invCoinsOff, _invCarrotsOff, _invKeysOff, _fieldIdOff, _fieldTargetOff;
     private static nint _statFloatGet, _statFloatSetExact, _fieldAddCollect, _fieldAddPulled, _fieldGetCollected, _fieldGetPulled,
         _fieldGetTotal, _fieldGetIsUnlocked, _fieldGetIsComplete;
-    private static nint _earnCoinsOrig, _removeMoneyOrig, _addCollectOrig, _addPulledOrig;
+    private static nint _earnCoinsOrig, _removeMoneyOrig, _coinPickupOrig, _addCollectOrig, _addPulledOrig;
     private static nint _findObjectsByType;
 
     public static long EventsSent, EventsApplied;
@@ -58,6 +58,8 @@ internal static unsafe partial class Sync
             (nint)(delegate* unmanaged<nint, float, nint, void>)&EarnCoinsHook, "Inventory.EarnCoins");
         _removeMoneyOrig = Hooks.Install(Il2Cpp.Method(_inventoryClass, "RemoveMoney", 1),
             (nint)(delegate* unmanaged<nint, float, nint, byte>)&RemoveMoneyHook, "Inventory.RemoveMoney");
+        _coinPickupOrig = Hooks.Install(Il2Cpp.Method(_inventoryClass, "PlayCoinPickup", 6),
+            (nint)(delegate* unmanaged<nint, nint, nint, byte, float, int, nint, nint, float>)&CoinPickupHook, "Inventory.PlayCoinPickup");
         _addCollectOrig = Hooks.Install(_fieldAddCollect,
             (nint)(delegate* unmanaged<nint, int, nint, void>)&AddCollectHook, "Field.AddCollect");
         _addPulledOrig = Hooks.Install(_fieldAddPulled,
@@ -147,6 +149,19 @@ internal static unsafe partial class Sync
         try { if (ok != 0 && amount != 0) Send(Ev.CoinsDelta, w => w.Write(-amount)); }
         catch (Exception e) { Log.Error("RemoveMoney hook", e); }
         return ok;
+    }
+
+    /// <summary>
+    /// The coins of a chest or a coin pile (the only two that use this). They go into the wallet at once, the ones that fly
+    /// are only for show, but not through EarnCoins: it's compiled into this method. Returns what it paid.
+    /// </summary>
+    [UnmanagedCallersOnly]
+    private static float CoinPickupHook(nint self, nint source, nint offset, byte chest, float reward, int received, nint done, nint method)
+    {
+        var paid = ((delegate* unmanaged<nint, nint, nint, byte, float, int, nint, nint, float>)_coinPickupOrig)(self, source, offset, chest, reward, received, done, method);
+        try { if (paid != 0) Send(Ev.CoinsDelta, w => w.Write(paid)); }
+        catch (Exception e) { Log.Error("PlayCoinPickup hook", e); }
+        return paid;
     }
 
     [UnmanagedCallersOnly]
