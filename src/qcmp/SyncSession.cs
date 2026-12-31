@@ -80,11 +80,7 @@ internal static unsafe partial class Sync
         {
             if (nb.Owner == MyId || !gone(nb.Owner)) continue;
             var box = Il2Cpp.Target(nb.Handle);
-            if (!Unity.Alive(box)) continue;
-            nb.Owner = MyId;
-            nb.HasTarget = false;
-            SetKinematic(box, false);
-            ClaimBox(nb, box);
+            if (Unity.Alive(box)) TakeOver(nb, box);
         }
         ReleasePropellers(gone);
     }

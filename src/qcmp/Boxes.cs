@@ -24,6 +24,7 @@ internal static unsafe partial class Sync
         public Vec3 Target; public Quat TargetRot; public bool HasTarget; public float TargetAt;
         public Vec3 SentPos; public Quat SentRot; public float SentAt = -10f; public byte SentFlags;
         public bool Held, Hidden; // someone else's: in their hands; inside a robot
+        public float LostAt = -10f; // when someone else took it from us
     }
 
     private static readonly Dictionary<int, NetBox> NetBoxes = new();
@@ -182,6 +183,7 @@ internal static unsafe partial class Sync
         byte me = MyId, flags = BoxFlags(box);
         var fields = ByField(box);
         Send(EvBoxOwner, w => { w.Write(id); w.Write(me); w.Write(amount); WriteInts(w, fields); w.Write(flags); });
+        nb.SentFlags = 255; // and where it is at once, as after any change: who had it before waits for that (TakeBackBoxes)
     }
 
     /// <summary>A box a player carries stays visible in their hands; one a robot carries is turned off.</summary>
@@ -368,6 +370,7 @@ internal static unsafe partial class Sync
                     }
                     ReleaseFromHands(box);
                 }
+                if (owner != MyId && nb.Owner == MyId) nb.LostAt = Unity.RealTime;
                 nb.Owner = owner;
                 if (owner != MyId && Unity.Alive(box))
                 {
@@ -407,6 +410,34 @@ internal static unsafe partial class Sync
             }
         }
         return false;
+    }
+
+    /// <summary>Two players who grab a box at the same moment each hear of the other after their own grab. If one has let go
+    /// of it by then, each takes the other for the owner, and the box hangs in the air for everyone. A real owner sends
+    /// where it is at least once a second at first: from one who doesn't, whoever had it before takes it back. The lower
+    /// player id does so earlier, or the two would only swap it again.</summary>
+    private static void TakeBackBoxes()
+    {
+        float now = Unity.RealTime;
+        foreach (var nb in NetBoxes.Values)
+        {
+            if (nb.Owner == MyId || now - nb.LostAt > 5f) continue;
+            if (now - Math.Max(nb.LostAt, nb.TargetAt) < (MyId < nb.Owner ? 2.5f : 3.5f)) continue;
+            var box = Il2Cpp.Target(nb.Handle);
+            if (!Unity.Alive(box)) continue;
+            Log.Info($"box {nb.Id:X}: player {nb.Owner} took it but doesn't have it, taking it back");
+            ApplyBoxFlags(nb, box, 0);
+            TakeOver(nb, box);
+        }
+    }
+
+    /// <summary>Someone else's box is ours from now on, and falls to the ground here.</summary>
+    private static void TakeOver(NetBox nb, nint box)
+    {
+        nb.Owner = MyId;
+        nb.HasTarget = false;
+        SetKinematic(box, false);
+        ClaimBox(nb, box);
     }
 
     // ---------------------------------------------------------------- pose stream
@@ -540,7 +571,7 @@ internal static unsafe partial class Sync
             }
             case "box":
             {
-                // {"cmd":"box","id":N,"action":"carry|drop|robot|despawn|sell"}
+                // {"cmd":"box","id":N,"action":"carry|drop|robot|despawn|sell"}; "animate":false: carried at once
                 int id = req.GetProperty("id").GetInt32();
                 if (!NetBoxes.TryGetValue(id, out var nb)) { w.WriteString("error", $"no box {id}"); return false; }
                 var box = Il2Cpp.Target(nb.Handle);
@@ -549,8 +580,8 @@ internal static unsafe partial class Sync
                 {
                     case "carry":
                     {
-                        byte yes = 1;
-                        var ok = Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(Il2Cpp.Method(_inventoryClass, "TryCarryBox", 2), inv, box, (nint)(&yes)));
+                        byte animate = req.TryGetProperty("animate", out var an) && !an.GetBoolean() ? (byte)0 : (byte)1;
+                        var ok = Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(Il2Cpp.Method(_inventoryClass, "TryCarryBox", 2), inv, box, (nint)(&animate)));
                         w.WriteBoolean("carried", ok != 0);
                         break;
                     }

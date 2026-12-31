@@ -116,7 +116,7 @@ internal static unsafe partial class Sync
         BoxTick(dt);
         bool busy = WorldBusy(); // asked once for all of them: none of these ticks loads a world
         if (!busy && _net is { IsHost: true } net) ReleaseHeldBy(id => !net.Peers.ContainsKey(id));
-        if (!busy) { RobotTick(dt); CreatureTick(dt); BossTick(dt); }
+        if (!busy) { TakeBackBoxes(); RobotTick(dt); CreatureTick(dt); BossTick(dt); }
         WalletTick();
         if (!busy) { FieldTick(); ElevatorTick(); PropellerTick(); ObjectivesTick(Unity.RealTime); }
     }

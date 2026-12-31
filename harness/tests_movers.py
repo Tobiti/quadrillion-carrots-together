@@ -128,6 +128,7 @@ def _box_agree(h, c, bid, what, tol=0.3, timeout=8.0) -> bool:
 
 def test_boxes(keep: bool = False) -> bool:
     """A carrot box spawned, carried, dropped and sold by different players is the same box for both."""
+    from tests import _check  # defined after tests.py imports this module
     ok = True
     hp, cp, h, c = start_pair()
     try:
@@ -141,6 +142,31 @@ def test_boxes(keep: bool = False) -> bool:
             return False
         time.sleep(2)  # falls and settles on the host
         ok &= _box_agree(h, c, bid, "after the host spawned it")
+
+        # Both grab it before either hears of the other, and one lets go at once: it mustn't stay frozen, nobody's, in the air.
+        for who, first, second in (("host", h, c), ("client", c, h)):
+            for ctl in (h, c):
+                ctl.call("tune", sim_kbps=4000, sim_delay_ms=400)
+            time.sleep(1.5)
+            box = _boxes(h)[bid]
+            h.call("teleport", pos=[box["pos"][0] - 1.5, box["pos"][1] + 0.5, box["pos"][2]])
+            c.call("teleport", pos=[box["pos"][0] + 1.5, box["pos"][1] + 0.5, box["pos"][2]])
+            time.sleep(1.5)
+            t0 = time.time()
+            grabs = [ctl.call("box", id=bid, action="carry", animate=False).get("carried") for ctl in (first, second)]
+            let_go = first.call("box", id=bid, action="drop").get("dropped")
+            took = time.time() - t0
+            ok &= _check(grabs == [True, True] and bool(let_go) and took <= 0.4,
+                         f"both grab it at the same time: {grabs}, the {who} lets go: {let_go}, all within {took:.2f} s")
+            time.sleep(1.5)  # each has heard of the other
+            for ctl in (h, c):
+                ctl.call("tune", sim_kbps=0, sim_delay_ms=0)
+            ok &= _box_agree(h, c, bid, f"after both grabbed it and the {who} let go", timeout=12)
+            for ctl in (h, c):
+                if _boxes(ctl)[bid]["carried"]:
+                    ctl.call("box", id=bid, action="drop")
+            time.sleep(2.5)
+            ok &= _box_agree(h, c, bid, "lying again")
 
         # Client walks over, picks it up and carries it 6 m away.
         box = _boxes(c)[bid]
