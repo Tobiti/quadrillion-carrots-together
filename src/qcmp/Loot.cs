@@ -50,13 +50,12 @@ internal static unsafe partial class Sync
     public static bool SharesLoot => Tweaks.BossCarrots || Loot.Count > 0;
 
     private static nint _removeDynamic;
-    private static int _cmbReadyOff, _chunkLooseOff, _dynVelocityOff, _dynSpinOff, _wsaveManagersOff, _msaveDroppedOff, _msavePendingOff;
+    private static int _cmbReadyOff, _dynVelocityOff, _dynSpinOff, _wsaveManagersOff, _msaveDroppedOff, _msavePendingOff;
 
     private static void InitLoot()
     {
         _removeDynamic = Il2Cpp.Method(_cmbClass, "RemoveDynamicCarrot", 1);
         _cmbReadyOff = Il2Cpp.FieldOffset(_cmbClass, "_isReady");
-        _chunkLooseOff = Il2Cpp.FieldOffset(_chunkClass, "<LooseCount>k__BackingField");
         _dynVelocityOff = Il2Cpp.FieldOffset(_dynCarrotClass, "Velocity");
         _dynSpinOff = Il2Cpp.FieldOffset(_dynCarrotClass, "AngularVelocity");
         _wsaveManagersOff = Il2Cpp.FieldOffset(_worldSaveClass, "CarrotManagers");
@@ -94,14 +93,12 @@ internal static unsafe partial class Sync
         int left = 0;
         foreach (var (_, save) in DictEntries(*(nint*)(worldSave + _wsaveManagersOff)))
             foreach (int off in new[] { _msaveDroppedOff, _msavePendingOff })
-                if (*(nint*)(save + off) is not 0 and var list) { left += *(int*)(list + 0x18); *(int*)(list + 0x18) = 0; }
+                left += Il2Cpp.EmptyList(*(nint*)(save + off));
         Log.Info($"loot: left out {left} loose carrots of the host's world: it shares them");
     }
 
     // ---------------------------------------------------------------- finding them
 
-    private static IEnumerable<nint> LooseChunks(nint manager) =>
-        Il2Cpp.ListItems(*(nint*)(manager + _cmbChunkListOff)).Where(c => *(int*)(c + _chunkLooseOff) > 0);
 
     /// <summary>Where this game's shared carrots are, and the managers that can be asked now.</summary>
     private static (HashSet<string> ready, Dictionary<int, nint> flying, Dictionary<int, (nint chunk, int index)> lying) FindLoot(bool alsoLying = true)

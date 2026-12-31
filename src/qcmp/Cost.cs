@@ -3,10 +3,12 @@ using System.Text.Json;
 
 namespace Qcmp;
 
-/// <summary>What the mod takes of the game's frames: {"cmd":"cost"} tells it for those since it was asked last.</summary>
+/// <summary>What the mod's own work once per frame (Mod.Tick) takes, without that in its hooks: {"cmd":"cost"} tells it for the
+/// frames since it was asked last.</summary>
 internal static class Cost
 {
-    /// <summary>Net: all that comes in and goes out, with what the others' messages do here. World: robots, boxes, carrots and the rest.</summary>
+    /// <summary>Menu: also players' own mods and the session. Net: what comes in, with what it does here, and the events that go out.
+    /// Players: their figures, and telling where this one is. World: robots, boxes, carrots and the rest.</summary>
     public enum Part { Menu, Net, Players, World, All }
 
     private static readonly long[] Sum = new long[(int)Part.All + 1], Worst = new long[(int)Part.All + 1];

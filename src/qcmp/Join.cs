@@ -71,11 +71,8 @@ internal static unsafe partial class Sync
     {
         try
         {
-            if (_loadsHosts && _net is { IsHost: false } && worldSave != 0 && *(nint*)(worldSave + _wsaveSalesOff) is not 0 and var sales && *(int*)(sales + 0x18) is > 0 and var n)
-            {
-                *(int*)(sales + 0x18) = 0;
+            if (_loadsHosts && _net is { IsHost: false } && worldSave != 0 && Il2Cpp.EmptyList(*(nint*)(worldSave + _wsaveSalesOff)) is > 0 and var n)
                 Log.Info($"join: {n} sale(s) go on in the host's world");
-            }
         }
         catch (Exception e) { Log.Error("RecoverPendingSales hook", e); }
         return ((delegate* unmanaged<nint, nint, nint>)_recoverSalesOrig)(worldSave, method);

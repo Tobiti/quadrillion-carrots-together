@@ -58,8 +58,8 @@ class Player(threading.Thread):
     def at(self) -> list:
         return self.c.call("state")["player"]["pos"]
 
-    def near(self, d: float = 6, up: float = 1.5) -> list:
-        x, y, z = self.at()
+    def near(self, d: float = 6, up: float = 1.5, to: list | None = None) -> list:
+        x, y, z = to or self.at()
         return [x + self.r.uniform(-d, d), y + up, z + self.r.uniform(-d, d)]
 
     def go(self, p) -> None:
@@ -186,12 +186,15 @@ class Player(threading.Thread):
     def sell(self):
         """What is in the pocket, at the sell point nearest by."""
         p = self.nearest([p for p in self.c.call("list2", kind="sellpoint")["items"] if p["unlocked"]])
-        return p and (self.go(p["pos"]), self.c.call("use", kind="sellpoint", id=p["id"]).get("ok"))[1]
+        if not p:
+            return None
+        self.go(p["pos"])
+        return self.c.call("use", kind="sellpoint", id=p["id"]).get("ok")
 
     def boss(self):
         """Goes to it and hits it, the host after waking it up."""
         b = self.c.call("boss")
-        self.go([b["home"][0] + self.r.uniform(-14, 14), b["home"][1], b["home"][2] + self.r.uniform(-14, 14)])
+        self.go(self.near(14, 0, b["home"]))
         if self.tag == "host" and not b["fighting"] and not b["rewarded"]:
             self.c.call("boss_wake")
         return b["phase"], sum(self.c.call("boss_hit", damage=80).get("dealt", 0) for _ in range(self.r.randint(1, 4)))
@@ -337,7 +340,7 @@ def main(minutes: float, seed: int) -> bool:
                 per_s = lambda get: "/".join(f"{(get(b) - get(a)) / (t1 - t0):.0f}" for a, b in zip(s0, s1))
                 log(f"round {n}{' on a bad line' if slow else ''}: {len(done)} things done, {'DIFFERENT' if diff else 'the same'} after {time.time() - t:.0f} s; "
                     f"frames/s {per_s(lambda s: s['frame'])}, packets/s {per_s(lambda s: s['net']['packets_out'])}, MB {'/'.join(str(_private_mb(p.pid)) for _, p, _ in games)}")
-                log("  the mod's ms per frame (the worst): " + "; ".join(
+                log("  ms per frame of the mod's Tick (the worst): " + "; ".join(
                     f"{tag} " + ", ".join(f"{part} {x[part]['ms']:.2f} ({x[part]['worst_ms']:.0f})" for part in ("net", "players", "world", "all")) for tag, x in zip(tags, cost)))
                 for x in logs.new()[:10] + sum((p.errors for p in players), [])[:10]:
                     log("  " + x)

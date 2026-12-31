@@ -113,6 +113,15 @@ internal static unsafe class Il2Cpp
     public static ReadOnlySpan<nint> ListSpan(nint list) =>
         list == 0 ? default : new((void*)(*(nint*)(list + 0x10) + 0x20), *(int*)(list + 0x18));
 
+    /// <summary>Empties a List. Returns how many were in it.</summary>
+    public static int EmptyList(nint list)
+    {
+        if (list == 0) return 0;
+        int n = *(int*)(list + 0x18);
+        *(int*)(list + 0x18) = 0;
+        return n;
+    }
+
     /// <summary>Elements of a reference-type array.</summary>
     public static List<nint> ArrayItems(nint arr)
     {

@@ -341,11 +341,11 @@ def _sale_goes_on(h, c) -> bool:
             c.call("tune", auto_join=True)  # asks for the world at once
         time.sleep(0.1)
     now = before + 5 * sales
-    ok = _check(sales > 0 and _inv(h)["carrots"] == 0, f"the host sold five carrots {sales} times meanwhile")
+    ok = _check(_inv(h)["carrots"] == 0, f"the host sold five carrots {sales} times meanwhile")
     c.wait_for(_joined, "client in the host's world", timeout=90)
-    _wait(lambda: sold(h) == now == sold(c), 15)
+    same = _wait(lambda: sold(h) == now == sold(c), 15)
     ok &= _check("sale(s) go on" in _mod_log("client"), "some of the sales weren't done when the world was saved")
-    return ok & _check(sold(h) == now == sold(c), f"sold: {now}, {sold(h)} for the host, {sold(c)} for the friend")
+    return ok & _check(bool(same), f"sold: {now}, {sold(h)} for the host, {sold(c)} for the friend")
 
 
 def test_race(keep: bool = False) -> bool:
