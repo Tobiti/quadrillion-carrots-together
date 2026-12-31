@@ -242,7 +242,9 @@ You are recognised by `qcmp-player-id.txt` next to it; keep that file if you mov
   worlds match again (whatever the friend did while cut off is undone).
 - **The host quits or crashes:** with Steam, friends are told the host stopped hosting and can keep playing that
   world on their own until they go back to the main menu (then their own save comes back). Over UDP, friends wait
-  for the host to come back and then rejoin by themselves.
+  for the host to come back and then rejoin by themselves. After a crash the world is as it was last saved. You keep
+  what you picked up since then, and what you used up since then is yours again: a key whose gate is closed again, or
+  carrots you had sold.
 - **Coins:** the host's wallet is the reference; small differences (rounding with huge amounts, a lost message)
   are corrected within a couple of seconds.
 - **Settings mistakes** (unknown role, a UDP port that's taken, a host name that doesn't exist) never stop the

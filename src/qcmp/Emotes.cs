@@ -43,7 +43,6 @@ internal static unsafe class Emotes
         public int Put(int[] fields) => Sync.PutCarrots(fields);
         public int[] Undo(int[] fields) => Sync.UndoCarrots(fields);
         public void Commit() => Sync.CommitInventory();
-        public void SaveDeals() => Sync.SaveDeals();
 
         public void Show(byte player, byte emote) => Emotes.Show(player, emote);
         public void Played(byte player, byte emote, byte other) => Mods.EmotePlayed(player, emote, other);

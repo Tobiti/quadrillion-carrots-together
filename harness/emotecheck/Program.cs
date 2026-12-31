@@ -2,6 +2,8 @@
 //   dotnet run -c Release --project harness/emotecheck
 // The network here does what the real one can do: any delay, everything on its way lost with a connection, a connection
 // replaced without the host noticing. Players crash back to their last saved inventory, lose that file, fill up.
+// Whoever comes back has their own inventory (a host without a copy), or the host's, and the most of both if the host
+// has loaded an older world since.
 using System.Text;
 using System.Text.Json;
 using Qcmp;
@@ -184,9 +186,10 @@ byte[] Msg(int kind, params object[] parts)
 
 // ---------------------------------------------------------------- giving carrots, one case at a time
 
+bool hostsCopy = false;
 void Case(string what, Action<Sim> act, params int[] totals)
 {
-    var s = new Sim(2);
+    var s = new Sim(2, hostsCopy);
     s.Settle();
     act(s);
     s.Finish();
@@ -233,6 +236,19 @@ Case("carrots of a gift that falls through were sold: paid from the next ones", 
 }, 20, 20, 3, 20);
 Case("the host quits in the middle and hosts again", s => { s.All[1].Node.Do(Emote.Give, 2); s.Deliver(1, 0); s.All[0].Node.Do(Emote.Give, 3); s.RestartHost(); }, 20, 20, 20, 20);
 
+Console.WriteLine("whoever comes back gets the host's copy:");
+hostsCopy = true;
+Case("the giver goes before the host hears of it", s => { s.All[1].Node.Do(Emote.Give, 2); s.Reconnect(s.All[1]); }, 20, 20, 20, 20);
+Case("the receiver goes with its answer on the way", s => { s.All[1].Node.Do(Emote.Give, 2); s.Deliver(1, 0); s.Deliver(0, 2); s.Reconnect(s.All[2]); }, 20, 20, 20, 20);
+Case("the receiver crashes right after taking them", s => { s.All[1].Node.Do(Emote.Give, 2); s.Deliver(1, 0); s.Deliver(0, 2); s.Deliver(2, 0); s.Crash(s.All[2], false); }, 20, 10, 30, 20);
+Case("the giver goes before it hears that they arrived", s => { s.All[1].Node.Do(Emote.Give, 2); s.Deliver(1, 0); s.Deliver(0, 2); s.Deliver(2, 0); s.Reconnect(s.All[1]); }, 20, 10, 30, 20);
+Case("the host crashes before the world with the gift is saved: the givers have them again, the receivers keep them", s => { s.SaveWorld(); s.All[1].Node.Do(Emote.Give, 2); s.All[0].Node.Do(Emote.Give, 3); s.Settle(); s.CrashHost(); }, 20, 20, 30, 30);
+Case("the host crashes, the world was saved halfway through the gift: the same", s => { s.All[1].Node.Do(Emote.Give, 2); s.Deliver(1, 0); s.SaveWorld(); s.Settle(); s.CrashHost(); }, 20, 20, 30, 20);
+Case("... and after the receiver took them", s => { s.All[1].Node.Do(Emote.Give, 2); s.Deliver(1, 0); s.Deliver(0, 2); s.Deliver(2, 0); s.SaveWorld(); s.Settle(); s.CrashHost(); }, 20, 10, 30, 20);
+Case("what was picked up after the save stays, whether the world was saved in between or not", s => { s.All[1].Add(5); s.Settle(); s.SaveWorld(); s.All[1].Add(7); s.All[2].Add(7); s.Settle(); s.CrashHost(); }, 20, 32, 27, 20);
+Case("what was sold after the save is back", s => { s.SaveWorld(); s.All[1].Take(5); s.All[1].Commit(); s.Settle(); s.CrashHost(); }, 20, 20, 20, 20);
+Case("what was picked up while cut off is gone: the host's world never heard of it", s => { s.Drop(s.All[1]); s.All[1].Add(7); }, 20, 20, 20, 20);
+
 // ---------------------------------------------------------------- and everything at random
 
 int games = 20_000;
@@ -240,7 +256,8 @@ long gifts = 0, breaks = 0, off = 0, owed = 0;
 for (int seed = 0; seed < games; seed++)
 {
     // Even games: messages about gifts also arrive again, at any later time. Odd ones: carrots are sold meanwhile.
-    var s = new Sim(seed) { Repeats = seed % 2 == 0, Sales = seed % 2 == 1 };
+    // Half of them with the host's copy for whoever comes back, and with hosts that crash back to their last save.
+    var s = new Sim(seed, hostsCopy: seed % 4 >= 2) { Repeats = seed % 2 == 0, Sales = seed % 2 == 1 };
     s.Settle();
     for (int step = 0; step < 120; step++) s.Random();
     s.Finish();
@@ -248,9 +265,12 @@ for (int seed = 0; seed < games; seed++)
     // Who sold carrots of a gift that fell through owes them, until they have some again.
     owed += s.All.Sum(p => p.Owed);
     int total = s.All.Sum(p => p.Total - p.Owed) + s.Sold;
-    // A sale that never reached the host is gone with its coins, like every action in a gap.
-    bool right = total <= s.Expected && total >= s.Expected - s.SalesLost && s.All.All(p => p.Node.Gifts.All(g => g.Is == Gift.State.Owed && p.Total == 0)) && s.All[0].Node.Deals.Count == 0;
-    if (!right && off++ < 12) Console.WriteLine($"     game {seed}: {total} carrots, should be {s.Expected} (-{s.SalesLost}), open gifts {s.All.Sum(p => p.Node.Gifts.Count)}, deals {s.All[0].Node.Deals.Count}");
+    // A sale that never reached the host is gone with its coins, like every action in a gap. With the host's copy it
+    // never happened, nor did a pickup: what everyone has fits the host's world exactly. What a player kept from before the
+    // host's crash counts as picked up anew.
+    var (should, lost) = s.HostsCopy ? (80 + s.All.Sum(p => p.Added), 0) : (s.Expected, s.SalesLost);
+    bool right = total <= should && total >= should - lost && (!s.HostsCopy || s.Sold == s.All.Sum(p => p.SoldOwn)) && s.All.All(p => p.Node.Gifts.All(g => g.Is == Gift.State.Owed && p.Total == 0)) && s.All[0].Node.Deals.Count == 0;
+    if (!right && off++ < 12) Console.WriteLine($"     game {seed}: {total} carrots, should be {should} (-{lost}), open gifts {s.All.Sum(p => p.Node.Gifts.Count)}, deals {s.All[0].Node.Deals.Count}");
 }
 Check(off == 0 && gifts > games && breaks > games, $"{games} random games, {gifts} carrots moved, {breaks} connections, players and hosts cut off: no carrot lost or doubled ({owed} still owed)");
 Console.WriteLine(bad == 0 ? "all good" : $"{bad} FAILED");
@@ -266,7 +286,7 @@ sealed class Player(Sim sim, byte id) : IEmoteGame
     public bool On = true, Loaded = true;
     public object? Conn;            // the client's side of its connection
     public string File = "";        // the inventory with its gifts, as last saved
-    public string Deals = "[]";     // host
+    public int Added, SoldOwn;      // what was ever put into and sold from this inventory
     public int Total => Inv.Sum();
     public readonly List<(int, byte)> Shown = [];
     public readonly List<string> Said = [], Flashed = [];
@@ -303,7 +323,7 @@ sealed class Player(Sim sim, byte id) : IEmoteGame
         return fields[n..];
     }
     public int Owed => Node.Gifts.Where(g => g.Is == Gift.State.Owed).Sum(g => g.Fields.Length);
-    public void Add(int n) { Inv[0] += n; sim.Expected += n; Commit(); }
+    public void Add(int n) { Inv[0] += n; Added += n; sim.Expected += n; Commit(); }
 
     public string Pack()
     {
@@ -313,6 +333,7 @@ sealed class Player(Sim sim, byte id) : IEmoteGame
             w.WriteStartObject();
             w.WriteStartArray("inv"); foreach (var c in Inv) w.WriteNumberValue(c); w.WriteEndArray();
             w.WriteStartArray("gifts"); foreach (var g in Node.Gifts) g.WriteJson(w); w.WriteEndArray();
+            w.WriteNumber("added", Added); w.WriteNumber("sold", SoldOwn);
             w.WriteEndObject();
         }
         return Encoding.UTF8.GetString(ms.ToArray());
@@ -322,14 +343,23 @@ sealed class Player(Sim sim, byte id) : IEmoteGame
         using var doc = JsonDocument.Parse(state);
         Inv = doc.RootElement.GetProperty("inv").EnumerateArray().Select(e => e.GetInt32()).ToArray();
         Node.Gifts = Gift.ListFrom(doc.RootElement, "gifts");
+        (Added, SoldOwn) = (doc.RootElement.GetProperty("added").GetInt32(), doc.RootElement.GetProperty("sold").GetInt32());
     }
-    // The host's own inventory only gets into its world save (Sim.RestartHost).
+    /// <summary>The most of what this player has and what is in their file (WithMoreOf in Players.cs).</summary>
+    public void KeepMoreOf(string file)
+    {
+        using var doc = JsonDocument.Parse(file);
+        var other = doc.RootElement.GetProperty("inv").EnumerateArray().Select(e => e.GetInt32()).ToArray();
+        for (int f = 0; f < Inv.Length; f++)
+            if (other[f] > Inv[f]) { Added += other[f] - Inv[f]; Inv[f] = other[f]; }
+    }
+    // The host's own inventory only gets into its world save (Sim.SaveWorld).
     public void Commit() { if (IsHost) return; File = Pack(); if (Conn != null) sim.Post(id, 0, [Sim.Report, .. Encoding.UTF8.GetBytes(File)]); }
-    public void SaveDeals()
+    public string PackDeals()
     {
         var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms)) { w.WriteStartArray(); foreach (var d in Node.Deals) d.WriteJson(w); w.WriteEndArray(); }
-        Deals = Encoding.UTF8.GetString(ms.ToArray());
+        return Encoding.UTF8.GetString(ms.ToArray());
     }
 
     public void Show(byte player, byte emote) => Shown.Add((player, emote));
@@ -352,13 +382,19 @@ sealed class Sim
     private readonly Random _rnd;
     private readonly Dictionary<(byte from, byte to), Queue<byte[]>> _wire = new();
     private readonly List<(byte from, byte to, byte[] m)> _old = [];
-    private readonly Dictionary<byte, string> _reports = new();
+    private Dictionary<byte, string> _reports = new();
+    private readonly HashSet<byte> _inWorld = [1, 2, 3]; // whose reports are from the world that runs now
+    private (string world, string deals, Dictionary<byte, string> reports, int sold) _saved;
+    public readonly bool HostsCopy;
 
-    public Sim(int seed)
+    public Sim(int seed, bool hostsCopy = false)
     {
         _rnd = new Random(seed);
+        HostsCopy = hostsCopy;
         All = Enumerable.Range(0, 4).Select(i => new Player(this, (byte)i)).ToArray();
         foreach (var p in All) { p.Node = new EmoteNode(p); if (!p.IsHost) { p.File = p.Pack(); Connect(p); } }
+        if (hostsCopy) foreach (var p in All.Skip(1)) _reports[p.MyId] = p.File; // what they came with
+        SaveWorld();
     }
 
     private Queue<byte[]> Wire(byte from, byte to) => _wire.TryGetValue((from, to), out var q) ? q : _wire[(from, to)] = new();
@@ -377,7 +413,20 @@ sealed class Sim
         _old.RemoveAll(o => o.from == client || o.to == client); // nothing of an old connection gets into a new one
     }
 
-    private void Connect(Player p) { p.Conn = new object(); HostSide[p.MyId] = new object(); }
+    private void Connect(Player p)
+    {
+        p.Conn = new object();
+        HostSide[p.MyId] = new object();
+        if (HostsCopy && _reports.ContainsKey(p.MyId)) TakeHostsCopy(p);
+    }
+
+    /// <summary>SendInventoryAssignment and ApplyAssignedInventory in Players.cs, and the report that follows at once.</summary>
+    private void TakeHostsCopy(Player p)
+    {
+        p.Load(_reports[p.MyId]);
+        if (!_inWorld.Contains(p.MyId)) p.KeepMoreOf(p.File);
+        p.Commit();
+    }
 
     /// <summary>The client is gone, and the host has noticed.</summary>
     public void Drop(Player p) { Breaks++; Cut(p.MyId); p.Conn = null; HostSide.Remove(p.MyId); }
@@ -388,22 +437,34 @@ sealed class Sim
     /// <summary>The client's game dies and comes back with its saved inventory, or without that file the host's copy.</summary>
     public void Crash(Player p, bool fileLost)
     {
+        if (HostsCopy) { p.Node = new EmoteNode(p); Reconnect(p); return; }
         Reconnect(p);
         p.Node = new EmoteNode(p);
         p.Load(fileLost && _reports.TryGetValue(p.MyId, out var copy) ? copy : p.File);
     }
 
+    /// <summary>The world, with what everyone has in it and the gifts on their way (OnWorldCaptured in Players.cs).</summary>
+    public void SaveWorld() => _saved = (All[0].Pack(), All[0].PackDeals(), new(_reports), Sold);
+
     /// <summary>The host goes back to its menu (which saves its world), quits, and hosts that world again.</summary>
     public void RestartHost()
     {
+        SaveWorld();
+        All[0].Loaded = false;
+        All[0].Node.Stop();
+        CrashHost();
+    }
+
+    /// <summary>The host's game dies, and hosts the world again as it was last saved.</summary>
+    public void CrashHost()
+    {
         var h = All[0];
-        var world = h.Pack();
-        h.Loaded = false;
         foreach (var p in All.Skip(1)) Drop(p);
-        h.Node.Stop();
         h.Node = new EmoteNode(h);
-        h.Load(world);
-        using (var doc = JsonDocument.Parse(h.Deals)) h.Node.Deals = doc.RootElement.EnumerateArray().Select(Deal.FromJson).ToList();
+        h.Load(_saved.world);
+        (_reports, Sold) = (new(_saved.reports), _saved.sold);
+        _inWorld.Clear();
+        using (var doc = JsonDocument.Parse(_saved.deals)) h.Node.Deals = doc.RootElement.EnumerateArray().Select(Deal.FromJson).ToList();
         h.Loaded = true;
     }
 
@@ -413,13 +474,19 @@ sealed class Sim
         Arrive(from, to, m);
         // Not the client's hello (6) and reports: the reliable channel delivers once, and these describe a moment.
         if (Repeats && m[0] == EmoteNode.Event && m[1] is 3 or 4 or 5 or 22 or 23) _old.Add((from, to, m));
-        // One frame delivers all that has arrived; the reports come right before what they belong to.
+        // One frame delivers all that has arrived; the reports come right before what they belong to. Rarely the datagram
+        // with the rest comes later, or not at all.
+        if (m[0] == Report && HostsCopy && !Sales && _rnd.Next(8) == 0) return true;
         return m[0] != Report || Deliver(from, to);
     }
 
     private void Arrive(byte from, byte to, byte[] m)
     {
-        if (m[0] == Report) _reports[from] = Encoding.UTF8.GetString(m.AsSpan(1));
+        if (m[0] == Report)
+        {
+            _reports[from] = Encoding.UTF8.GetString(m.AsSpan(1));
+            if (_inWorld.Add(from)) _saved.reports[from] = _reports[from]; // what they came with goes with the last save, too
+        }
         else if (m[0] == Sale) Sold += m[1];
         else All[to].Node.Receive(from, m);
     }
@@ -442,9 +509,11 @@ sealed class Sim
             case 11: p.On = !p.On; break;
             case 12 when Repeats && _old.Count > 0: { var (f, t, m) = _old[_rnd.Next(_old.Count)]; Arrive(f, t, m); break; }
             case 13 when Sales && !p.IsHost && p.Loaded && p.Total > 0:
-                { int n = p.Take(1 + _rnd.Next(8)).Length; p.Commit(); if (p.Conn != null) Post(p.MyId, 0, [Sale, (byte)n]); else SalesLost += n; break; }
+                { int n = p.Take(1 + _rnd.Next(8)).Length; p.SoldOwn += n; p.Commit(); if (p.Conn != null) Post(p.MyId, 0, [Sale, (byte)n]); else SalesLost += n; break; }
             case 14 when !p.IsHost && p.Conn == null: Connect(p); break;
             case 15 or 16 or 17: p.Node.Tick(); break;
+            case 18 when HostsCopy: SaveWorld(); break;
+            case 19 when HostsCopy && _rnd.Next(4) == 0: CrashHost(); break;
             default: if (p.IsHost) Deliver(0, (byte)_rnd.Next(1, 4)); else Deliver(p.MyId, 0); break;
         }
     }

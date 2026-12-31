@@ -997,7 +997,8 @@ def _wait(pred, timeout: float = 10.0, interval: float = 0.5):
 
 
 def test_inventory(keep: bool = False) -> bool:
-    """Each player keeps their own carrots/keys: stored in the host's save, restored on rejoin, safe if the host quits."""
+    """Each player keeps their own carrots/keys: stored in the host's save, restored on rejoin, safe if the host quits. A key
+    whose gate is closed again in the world they come back to is there again."""
     ok = True
     qc.kill_all()
     time.sleep(1)
@@ -1045,7 +1046,7 @@ def test_inventory(keep: bool = False) -> bool:
         ok &= _check(ci["player_id"] == pid, "same player id after restarting")
         ok &= _check(sum(ci["carrots_by_field"]) == 4, f"carrots per field restored too: {ci['carrots_by_field']}")
 
-        # 4. The host quits before its copy is up to date: the client's local copy wins on the next join.
+        # 4. The host quits before its copy is up to date: on the next join the client has the most of both copies.
         c.call("add_key", amount=1)
         ok &= _check(bool(_wait(lambda: h.call("players")["players"].get(pid, {}).get("keys") == 3)), "host saw keys=3")
         _kill_proc(hp)
@@ -1053,18 +1054,59 @@ def test_inventory(keep: bool = False) -> bool:
         from pathlib import Path as _P
         sp = _P(path)
         data = _json.loads(sp.read_text())
-        data["players"][pid].update(keys=1, carrots=0, rev=1)  # as if the host died before writing the last changes
+        # As if the host died before writing the last changes: carrots picked up, and a key used.
+        data["players"][pid].update(keys=4, carrots=0, carrots_by_field=[], rev=1)
         sp.write_text(_json.dumps(data))
         _kill_proc(cp)
         hp, h = _start_host(fresh=False)
         cp, c = _start_client()
         ci = _inv(c)
-        ok &= _check(ci["source"] == "local" and ci["carrots"] == 4 and ci["keys"] == 3,
-                     f"client's local copy wins (source={ci['source']} carrots={ci['carrots']} keys={ci['keys']})")
-        stored = _wait(lambda: (p := h.call("players")["players"].get(pid)) and p["keys"] == 3 and p)
+        ok &= _check(ci["source"] == "both" and ci["carrots"] == 4 and ci["keys"] == 4 and sum(ci["carrots_by_field"]) == 4,
+                     f"the client's carrots and the host's keys (source={ci['source']} carrots={ci['carrots']} keys={ci['keys']})")
+        stored = _wait(lambda: (p := h.call("players")["players"].get(pid)) and p["keys"] == 4 and p["carrots"] == 4 and p)
         ok &= _check(bool(stored), f"host's copy repaired from the client: {stored}")
         hi = _inv(h)
         ok &= _check(hi["carrots"] == 5 and hi["keys"] == 3, f"host still has its own carrots=5 keys=3 ({hi['carrots']}/{hi['keys']})")
+
+        # 5. The connection breaks while the client goes on: nothing it does from then on reaches the host's world.
+        def is_open(ctl) -> bool:
+            return gate in _objects(ctl)["gates_unlocked"]
+
+        me = h.call("state")["player"]["pos"]
+        gate = sorted((g for g in h.call("list", kind="gate")["items"] if not g["unlocked"]), key=lambda g: _dist(g["pos"], me))[0]["id"]
+        r0 = c.call("state")["net"]["reconnects"]
+        for ctl in (h, c):
+            _tune(ctl, timeout=4)
+        _tune(c, sim_kbps=100_000, sim_loss=1)
+        c.call("interact", kind="gate", id=gate)
+        time.sleep(1)  # written to the client's own file
+        c.call("collect", field=35, amount=2)
+        time.sleep(0.5)
+        ci = _inv(c)
+        ok &= _check(is_open(c) and ci["keys"] == 3 and not is_open(h), f"cut off, the client opens a gate and picks up carrots (keys={ci['keys']} carrots={ci['carrots']})")
+        c.wait_for(lambda s: s["net"].get("lost"), "client notices", timeout=30)
+        _tune(c, sim_kbps=0, sim_loss=0)
+        c.wait_for(lambda s: _in_gameplay(s) and s["net"]["reconnects"] > r0 and s["net"]["join"]["status"] == "joined", "client is back", timeout=240)
+        time.sleep(1.5)
+        ci = _inv(c)
+        ok &= _check(not is_open(h) and not is_open(c), "the gate is closed again")
+        ok &= _check(ci["source"] == "host" and ci["keys"] == 4 and ci["carrots"] == 4, f"and its key is back (source={ci['source']} keys={ci['keys']} carrots={ci['carrots']})")
+
+        # 6. The host crashes after the gate was opened: its world is the last saved one. The client keeps what it picked up,
+        # and has its key again if the gate is closed.
+        if not SHARED:
+            c.call("interact", kind="gate", id=gate)
+            c.call("collect", field=35, amount=2)
+            ok &= _check(bool(_wait(lambda: is_open(h) and (p := h.call("players")["players"][pid])["keys"] == 3 and p["carrots"] == 6)),
+                         "opened again, the host knows about gate, key and carrots")
+            _kill_proc(hp)
+            _kill_proc(cp)
+            hp, h = _start_host(fresh=False)
+            cp, c = _start_client()
+            ci, opened = _inv(c), is_open(h)
+            ok &= _check(ci["keys"] == (3 if opened else 4) and ci["carrots"] == 6,
+                         f"the key fits the gate after the crash, and the carrots are still there (source={ci['source']} open={opened} keys={ci['keys']} carrots={ci['carrots']})")
+            ok &= _check(is_open(c) == opened, "the same gate for both")
         for tag, proc in (("host", hp), ("client", cp)):
             winshot.capture_png(winshot.main_window(proc.pid), str(qc.RUNS / tag / "inventory.png"))
     except Exception as e:  # noqa: BLE001
