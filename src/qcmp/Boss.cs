@@ -459,7 +459,7 @@ internal static unsafe partial class Sync
     }
 
     /// <summary>What this player's hits knock out falls in the host's game, for everyone.</summary>
-    private static bool SeesLoot(byte player) => Tweaks.BossCarrots && LootSharers.Contains(player);
+    private static bool SeesLoot(byte player) => Tweaks.BossCarrots && _net!.Peers.TryGetValue(player, out var p) && p.SharesLoot;
 
     private static void SendLoot(byte to, Vec3? at, Vec3 dir, int count, float[] how, nint fields)
     {

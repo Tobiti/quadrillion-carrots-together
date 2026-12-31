@@ -34,12 +34,14 @@ internal static unsafe partial class Sync
     }
 
     private static readonly Dictionary<int, LootCarrot> Loot = new();
-    /// <summary>Host: the players who get them.</summary>
-    private static readonly HashSet<byte> LootSharers = new();
+    /// <summary>Host: the managers whose lying carrots have been looked at since the option came on.</summary>
+    private static readonly HashSet<nint> LootNumbered = new();
+    /// <summary>Host: some of those stayed its own, as another player may have had copies.</summary>
+    private static bool _ownLoot;
     /// <summary>The fields of carrots this player picked up too late, to be given back.</summary>
     private static int[] _lootOwed = [];
     private static int _nextLoot = Guard.FirstLoot; // counts down; a former host may have used some of them in this world
-    private static bool _lootNumbered, _lootAsked;
+    private static bool _lootAsked;
     private static float _nextLootLook;
     public static long LootReturned;
 
@@ -73,9 +75,9 @@ internal static unsafe partial class Sync
     private static void ForgetLoot()
     {
         Loot.Clear();
-        LootSharers.Clear();
+        LootNumbered.Clear();
         _lootOwed = [];
-        _lootNumbered = _lootAsked = false;
+        _ownLoot = _lootAsked = false;
     }
 
     /// <summary>A session starts or ends. The carrots keep their ids: they are still in this world, which this player may host next.</summary>
@@ -83,10 +85,13 @@ internal static unsafe partial class Sync
     {
         foreach (var l in Loot.Values) (l.Awaited, l.Target) = (false, null); // nobody says any more where they come to rest
         FlungElsewhere.RemoveWhere(f => f.pid <= Guard.FirstLoot);
-        LootSharers.Clear();
+        LootNumbered.Clear();
         _lootOwed = [];
-        _lootNumbered = _lootAsked = HostSharesLoot = false;
+        _ownLoot = _lootAsked = HostSharesLoot = false;
     }
+
+    /// <summary>Host: the players who get them.</summary>
+    private static List<byte> LootSharers() => _net!.Peers.Values.Where(p => p.SharesLoot).Select(p => p.Id).ToList();
 
     /// <summary>Client, before the host's world is built: without the loose carrots that have no id. The host tells about them.</summary>
     private static void LeaveOutLoot(nint worldSave)
@@ -142,12 +147,14 @@ internal static unsafe partial class Sync
     /// comes on stays the host's own while someone is here who may have a copy of it.</summary>
     private static void NumberLoot()
     {
-        bool all = !_lootNumbered, own = all && _haveWorld.Count > 0;
-        _lootNumbered = true;
+        bool copies = _net!.Peers.Values.Any(p => p.HasWorld);
+        if (_ownLoot && !copies) { LootNumbered.Clear(); _ownLoot = false; }
         var added = new List<int>();
         foreach (var (m, name) in ManagerEntries())
         {
             if (*(byte*)(m + _cmbReadyOff) == 0) continue;
+            bool all = LootNumbered.Add(m), own = all && copies;
+            _ownLoot |= own;
 
             void Number(int* pid, int field, bool moving)
             {
@@ -167,7 +174,7 @@ internal static unsafe partial class Sync
                 for (int i = 0; i < len; i++) Number((int*)ptr + i, PoseAt(chunk, i).Field, false);
             }
         }
-        if (added.Count > 0) ShareLoot(added, LootSharers);
+        if (added.Count > 0) ShareLoot(added, LootSharers());
     }
 
     // ---------------------------------------------------------------- telling
@@ -212,7 +219,7 @@ internal static unsafe partial class Sync
         TellLoot(EvLootTaken, taken, 100, to, (w, t) => { w.Write(t.pid); w.Write(t.field); }, w => w.Write(late));
 
     private static void TellMoved(List<(int pid, Pose pose)> moved) =>
-        TellLoot(EvLootMoved, moved, 24, LootSharers, (w, t) => { w.Write(t.pid); WritePose(w, t.pose); });
+        TellLoot(EvLootMoved, moved, 24, LootSharers(), (w, t) => { w.Write(t.pid); WritePose(w, t.pose); });
 
     // ---------------------------------------------------------------- watching
 
@@ -222,8 +229,7 @@ internal static unsafe partial class Sync
         if (_net is not { } net) return;
         if (net.IsHost)
         {
-            LootSharers.RemoveWhere(id => !net.Peers.ContainsKey(id));
-            if (Tweaks.BossCarrots) NumberLoot(); else _lootNumbered = false;
+            if (Tweaks.BossCarrots) NumberLoot(); else LootNumbered.Clear();
         }
         else if (HostSharesLoot && !_lootAsked && net.Connected && InHostsWorld && _join == JoinState.Idle && !_resync)
         {
@@ -266,7 +272,7 @@ internal static unsafe partial class Sync
         }
         foreach (var (pid, _) in taken) Loot.Remove(pid);
         PlaceLoot(place);
-        TellTaken(taken, false, LootSharers);
+        TellTaken(taken, false, LootSharers());
         TellMoved(moved);
     }
 
@@ -329,7 +335,7 @@ internal static unsafe partial class Sync
         LootLook(); // whatever was picked up here until now was before this
         if (kind == EvLootAsk)
         {
-            LootSharers.Add(origin);
+            if (_net!.Peers.TryGetValue(origin, out var peer)) peer.SharesLoot = true;
             ShareLoot(Loot.Keys, [origin]);
             return true;
         }
@@ -357,7 +363,7 @@ internal static unsafe partial class Sync
             RemoveLoot(taken.Select(t => t.pid).ToHashSet());
             if (_net!.IsHost)
             {
-                TellTaken(taken, false, LootSharers.Where(id => id != origin));
+                TellTaken(taken, false, LootSharers().Where(id => id != origin));
                 TellTaken(tooLate, true, [origin]);
             }
             else if (late) _lootOwed = [.. _lootOwed, .. tooLate.Select(t => t.field)];
@@ -427,7 +433,7 @@ internal static unsafe partial class Sync
         w.WriteNumber("own", own);
         w.WriteNumber("own_flying", ownFlying);
         w.WriteNumber("known", Loot.Count);
-        w.WriteNumber("sharers", LootSharers.Count);
+        w.WriteNumber("sharers", _net == null ? 0 : LootSharers().Count);
         w.WriteBoolean("host_shares", HostSharesLoot);
         w.WriteNumber("returned", LootReturned);
         w.WriteNumber("owed", _lootOwed.Length);

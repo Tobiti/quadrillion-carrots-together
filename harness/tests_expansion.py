@@ -691,6 +691,10 @@ def test_bossjoin(keep: bool = False) -> bool:
 
         c.call("mp_leave")
         time.sleep(2)
+        y = _loot(h)
+        _log(f"the joiner left: {y['own'] + y['own_flying']} are still the host's own, {len(y['shared']) - len(x['shared'])} more for everyone")
+        if y["own"] + y["own_flying"] or len(y["shared"]) <= len(x["shared"]):
+            fail("what stayed the host's own isn't for those who join later, though nobody has copies any more")
         seen, places = set(), []
         for _ in range(25):
             b = c.call("boss")
