@@ -62,7 +62,7 @@ typedef struct QcHostApi {
     int (*remove_hook)(void *target);
     // Version 2:
     // Runs pre(arg number self_arg) and then the original. Any hook can let the original's exception through now; this one
-    // stays because the save redirect uses it and removing it would change this API.
+    // stays because an older qcmp.dll uses it and removing it would change this API.
     int (*hook_before)(void *target, void (*pre)(void *self), int self_arg);
     // Folders (or file name beginnings) nothing in this process may write to, as a double-null-terminated list.
     int (*guard_paths)(const wchar_t *prefixes);
@@ -238,7 +238,7 @@ static int guard_hook(const char *name, void *detour, void **orig) {
     void *t = (void *)GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), name);
     if (!t) return -1;
     int rc = (int)MH_CreateHook(t, detour, orig);
-    return rc ? rc : (int)MH_EnableHook(t);
+    return rc ? rc : (int)MH_QueueEnableHook(t);
 }
 
 static int guard_paths(const wchar_t *prefixes) {
@@ -253,6 +253,7 @@ static int guard_paths(const wchar_t *prefixes) {
         if ((rc = guard_hook("ReplaceFileW", h_ReplaceFileW, (void **)&o_ReplaceFileW))) return rc;
         if ((rc = guard_hook("CopyFileExW", h_CopyFileExW, (void **)&o_CopyFileExW))) return rc;
         if ((rc = guard_hook("CopyFileW", h_CopyFileW, (void **)&o_CopyFileW))) return rc;
+        if ((rc = (int)MH_ApplyQueued())) return rc; // all at once: it stops every thread of the game
         installed = 1;
     }
     int n = 0;

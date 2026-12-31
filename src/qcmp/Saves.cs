@@ -75,18 +75,36 @@ internal static unsafe class Saves
         _primaryOff = Il2Cpp.FieldOffset(_fileRecovery, "_primary");
         _historyOff = Il2Cpp.FieldOffset(_fileRecovery, "_history");
         _hashOff = Il2Cpp.FieldOffset(_fileRecovery, "_expectedHash");
-        // Read returns a tuple: its first argument is where to put it, the object comes second.
-        Before("Read", 1, 1);
-        Before("Write", 1, 0);
-        Before("ArchiveAndReset", 0, 0);
+        _readOrig = Hooks.Install(Il2Cpp.Method(_fileRecovery, "Read", 1),
+            (nint)(delegate* unmanaged<nint, nint, nint, nint, nint>)&ReadHook, "FileRecovery.Read");
+        _writeOrig = Hooks.Install(Il2Cpp.Method(_fileRecovery, "Write", 1),
+            (nint)(delegate* unmanaged<nint, nint, nint, void>)&WriteHook, "FileRecovery.Write");
+        _resetOrig = Hooks.Install(Il2Cpp.Method(_fileRecovery, "ArchiveAndReset", 0),
+            (nint)(delegate* unmanaged<nint, nint, void>)&ResetHook, "FileRecovery.ArchiveAndReset");
     }
 
-    private static void Before(string name, int argc, int selfArg)
+    private static nint _readOrig, _writeOrig, _resetOrig;
+
+    /// <summary>Read returns a tuple: result is where to put it.</summary>
+    [UnmanagedCallersOnly]
+    private static nint ReadHook(nint result, nint self, nint arg, nint method)
     {
-        int rc = Hooks.Api.HookBefore(Il2Cpp.MethodPointer(Il2Cpp.Method(_fileRecovery, name, argc)),
-            (nint)(delegate* unmanaged<nint, void>)&Retarget, selfArg);
-        if (rc != 0) throw new InvalidOperationException($"hook FileRecovery.{name} = {rc}");
-        Log.Info($"hooked FileRecovery.{name}");
+        Retarget(self);
+        return ((delegate* unmanaged<nint, nint, nint, nint, nint>)_readOrig)(result, self, arg, method);
+    }
+
+    [UnmanagedCallersOnly]
+    private static void WriteHook(nint self, nint arg, nint method)
+    {
+        Retarget(self);
+        ((delegate* unmanaged<nint, nint, nint, void>)_writeOrig)(self, arg, method);
+    }
+
+    [UnmanagedCallersOnly]
+    private static void ResetHook(nint self, nint method)
+    {
+        Retarget(self);
+        ((delegate* unmanaged<nint, nint, void>)_resetOrig)(self, method);
     }
 
     /// <summary>Where a path of the game's own goes right now (the same path if it isn't redirected).</summary>
@@ -102,7 +120,6 @@ internal static unsafe class Saves
     }
 
     /// <summary>Runs before FileRecovery reads, writes or resets: from any thread of the game.</summary>
-    [UnmanagedCallersOnly]
     private static void Retarget(nint self)
     {
         try
