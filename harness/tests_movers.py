@@ -343,7 +343,8 @@ def test_robotbox(keep: bool = False) -> bool:
                     ok = False
                 time.sleep(1.5)
             took = h.call("box", id=bid, action="robot")
-            _log(f"robot takes the box ({'in the client\'s hands' if held else 'on the ground'}): {took}")
+            where = "in the client's hands" if held else "on the ground"
+            _log(f"robot takes the box ({where}): {took}")
             time.sleep(1.5)
             if took.get("taken"):
                 b = _boxes(c).get(bid)
