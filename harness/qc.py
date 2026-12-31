@@ -269,7 +269,8 @@ def game_pids() -> list[int]:
 
 
 LAUNCHED = RUNS / "launched-pids.txt"
-SCREEN_PREFS = RUNS / "player-screen-prefs.json"
+# One for all worktrees: another one would take the test windows' values for the player's.
+SCREEN_PREFS = _main_root() / "runs" / "player-screen-prefs.json"
 
 
 def _launched() -> set[int]:
@@ -300,7 +301,10 @@ def kill_all() -> None:
     for pid in game_pids():
         if pid in ours or os.environ.get("QC_FORCE") == "1":
             subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
-    alive = set(game_pids())
+    alive, end = set(game_pids()), time.time() + 10
+    while ours & alive and time.time() < end:  # a closing game may still write its window's size
+        time.sleep(0.3)
+        alive = set(game_pids())
     RUNS.mkdir(exist_ok=True)
     LAUNCHED.write_text(" ".join(str(p) for p in ours & alive))
     if not alive:
