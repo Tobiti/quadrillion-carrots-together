@@ -89,9 +89,10 @@ internal sealed class Config
             if (!string.IsNullOrEmpty(env)) values[key] = env;
         }
         if (values.TryGetValue("role", out var v)) c.Role = v.ToLowerInvariant();
+        void Warn(string what) => c.Warning += (c.Warning.Length > 0 ? "; " : "") + what;
         if (c.Role is not ("off" or "steam" or "host" or "client"))
         {
-            c.Warning = $"unknown role '{c.Role}' in qcmp.ini (use steam, host, client or off): using steam";
+            Warn($"unknown role '{c.Role}' in qcmp.ini (use steam, host, client or off): using steam");
             c.Role = "steam";
         }
         if (values.TryGetValue("host", out v)) c.HostAddress = v;
@@ -99,7 +100,7 @@ internal sealed class Config
         if (values.TryGetValue("password", out v))
         {
             c.Password = v;
-            if (v.Length > Chat.FieldMax) c.Warning += (c.Warning.Length > 0 ? "; " : "") + $"password in qcmp.ini: friends can only type {Chat.FieldMax} characters";
+            if (v.Length > Chat.FieldMax) Warn($"password in qcmp.ini: friends can only type {Chat.FieldMax} characters");
         }
         if (values.TryGetValue("control_port", out v) && int.TryParse(v, out i)) c.ControlPort = i;
         if (values.TryGetValue("name", out v) && v.Length > 0) { c.Name = v; c.NameSet = true; }
@@ -112,7 +113,7 @@ internal sealed class Config
         if (values.TryGetValue("emote_key", out v) && v.Length > 0)
         {
             if (KeyOf(v) is var key && key != 0) c.EmoteKey = key;
-            else c.Warning += (c.Warning.Length > 0 ? "; " : "") + $"emote_key = '{v}' in qcmp.ini isn't a letter, a digit or F1 to F12 (but F10): using {KeyName(c.EmoteKey)}";
+            else Warn($"emote_key = '{v}' in qcmp.ini isn't a letter, a digit or F1 to F12 (but F10): using {KeyName(c.EmoteKey)}");
         }
         if (values.TryGetValue("look", out v)) c.Look = v;
         if (values.TryGetValue("skip_intro", out v)) c.SkipIntro = v is "1" or "on" or "true";
@@ -129,8 +130,8 @@ internal sealed class Config
             var option = Option.All[o];
             if (!values.TryGetValue(option.Key, out v)) continue;
             if (option.TryParse(v, out var number)) c.Options[o] = number;
-            else c.Warning += (c.Warning.Length > 0 ? "; " : "") + $"{option.Key} = '{v}' in qcmp.ini isn't a {(option.Multiplier ? "" : "whole ")}number " +
-                              $"from {Option.Text(option.Min)} to {Option.Text(option.Max)}: using {Option.Text(option.Default)}";
+            else Warn($"{option.Key} = '{v}' in qcmp.ini isn't a {(option.Multiplier ? "" : "whole ")}number " +
+                      $"from {Option.Text(option.Min)} to {Option.Text(option.Max)}: using {Option.Text(option.Default)}");
         }
         return c;
     }
@@ -143,16 +144,18 @@ internal sealed class Config
         : name.Length is 2 or 3 && name[0] is 'F' or 'f' && int.TryParse(name[1..], out int n) && n is >= 1 and <= 12 and not 10 ? 0x6F + n : 0;
 
     /// <summary>The key of a "key = value   # comment" line and where its value is, or null for any other line.
-    /// A comment only starts after whitespace, so paths with # survive.</summary>
+    /// A comment only starts after whitespace, so paths with # survive. Only ASCII is whitespace: SetValues sees the bytes of
+    /// UTF-8 as characters of their own, and has to find the same place.</summary>
     private static (string key, int from, int to)? ParseLine(string line)
     {
         int eq = line.IndexOf('=');
         var key = eq < 0 ? "" : line[..eq].Trim();
         if (key.Length == 0 || key[0] is '#' or ';' or '[') return null;
+        static bool Blank(char c) => c is ' ' or '\t' or '\r';
         int from = eq + 1, to = from;
-        while (to < line.Length && !(line[to] is '#' or ';' && (to == from || char.IsWhiteSpace(line[to - 1])))) to++;
-        while (to > from && char.IsWhiteSpace(line[to - 1])) to--;
-        while (from < to && char.IsWhiteSpace(line[from])) from++;
+        while (to < line.Length && !(line[to] is '#' or ';' && (to == from || Blank(line[to - 1])))) to++;
+        while (to > from && Blank(line[to - 1])) to--;
+        while (from < to && Blank(line[from])) from++;
         return (key, from, to);
     }
 

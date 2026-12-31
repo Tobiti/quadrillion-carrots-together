@@ -11,7 +11,8 @@ from tests_safety import _joined, _mod_log
 
 PORT, PASSWORD = 23456, "Möhre 7!"
 REJECT, PASSWORD_ASKED = 9, 11
-SETS, TYPES, REMOVES, BACK = "Set a password", "Type the password", "Remove a player", "Let removed players back in"
+SETS, CHANGES, TYPES = "Set a password", "Change the password", "Type the password"
+REMOVES, BACK = "Remove a player", "Let removed players back in"
 
 
 class Stranger:
@@ -98,9 +99,13 @@ def test_door(keep: bool = False) -> bool:
         ok &= _check(bool(_wait(lambda: _mp(h).get("panel_open"))), "the host's screen opens")
         h.call("mp_press", label="Host a game")
         ok &= _check(bool(_wait(lambda: SETS in buttons(h))) and "No password" in status(h), f"a password can be set before hosting ({buttons(h)})")
-        _type(hp, h, SETS, PASSWORD)
+        # In UTF-8 the last letter ends with a byte that is a space elsewhere: all of it has to go for the next password.
+        _type(hp, h, SETS, "Voilà")
+        ok &= _check(bool(_wait(lambda: CHANGES in buttons(h))), f"then it can be changed ({buttons(h)})")
+        _type(hp, h, CHANGES, PASSWORD)
         ok &= _check(bool(_wait(lambda: f"Password for your friends: {PASSWORD}" in status(h))), f"the host sees it ({status(h)!r})")
-        ok &= _check(f"password = {PASSWORD}".encode() in ini.read_bytes(), "it is in qcmp.ini for next time")
+        line = next((x.strip() for x in ini.read_bytes().split(b"\n") if x.startswith(b"password")), b"")
+        ok &= _check(line.split(b"  ")[0].rstrip(b" ") == f"password = {PASSWORD}".encode(), f"it is in qcmp.ini for next time ({line})")
         h.call("mp_press", label="Host by IP address")
         h.wait_for(lambda s: (s.get("mp") or {}).get("phase") == "Hosting", "hosting by IP", timeout=10)
         ok &= _check(bool(_wait(lambda: PASSWORD in status(h))), "and while hosting")

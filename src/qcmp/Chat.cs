@@ -164,9 +164,9 @@ internal static unsafe class Chat
         Revision++;
     }
 
-    /// <summary>In a password whatever qcmp.ini can hold, where # and ; start a comment: friends must be able to type one
-    /// that the host wrote there.</summary>
-    private static bool FieldChar(char c) => Field == Box.Password ? !char.IsControl(c) && c is not ('#' or ';')
+    /// <summary>A friend can type any password the host may have. The host's own is written to qcmp.ini, where # and ; can start
+    /// a comment.</summary>
+    private static bool FieldChar(char c) => Field == Box.Password ? !char.IsControl(c) && (c is not ('#' or ';') || Session.Net is { IsHost: false })
         : char.IsAsciiLetterOrDigit(c) || c is '.' or ':' or '-' or '[' or ']';
 
     private static volatile bool _open, _canOpen, _walking; // _walking: also without a session
