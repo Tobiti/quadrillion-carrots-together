@@ -306,8 +306,8 @@ def test_robotcollect(keep: bool = False) -> bool:
                 break
         a, b = _flight(c, at), _flight(h, at)
         hc = h.call("carrots", timeout_ms=15000)
-        _log(f"after the robots: client lying {a['lying']}, host lying {b['lying']} (was {start}); host robot pickups sent "
-             f"{hc.get('robot_pickups_sent')}, Robot.CollectCarrot calls {hc.get('robot_collects')}")
+        _log(f"after the robots: client lying {a['lying']}, host lying {b['lying']} (was {start}); Robot.CollectCarrot calls "
+             f"{hc.get('robot_collects')}")
         ok &= _check(gone, "the host's robots collected the client's dropped carrots")
         ok &= _check(bool(_wait(lambda: _flight(c, at)["lying"] == 0, timeout=10)), "and they're gone for the client too")
     except Exception as e:  # noqa: BLE001

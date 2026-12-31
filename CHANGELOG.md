@@ -34,6 +34,8 @@ most of it is offered to the original as pull requests.
   really lost count as sold.
 - Fixed: a mandragora hit by another player also came up in the games of players far away from it.
 - Fixed: once in a while a carrot that friends had dug up was never dug up in the host's world.
+- Fixed: a carrot a robot caught in the air lay around in the other games for some seconds, and one hit by a second blast
+  could be missing there as long.
 - Fixed: the boss stood still for a player who left the host's world in the middle of a fight. Beaten in mid-jump, it no
   longer stays in the air.
 
@@ -57,7 +59,7 @@ most of it is offered to the original as pull requests.
 ### Smoother
 
 - Looking for the pause menu took 2 to 4 ms of every tenth frame while playing. Now the mod looks only when it may be there.
-- Looking for carrots that lie around, which happens all the time while friends blow up fields, takes a third of the time.
+- Looking for carrots that lie around, which happens all the time while friends blow up fields, takes hardly any time now.
 - The whole mod is compiled for speed now.
 
 ### Less traffic

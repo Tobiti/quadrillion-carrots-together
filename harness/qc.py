@@ -363,10 +363,13 @@ def _pid_alive(pid: int) -> bool:
 
 
 def _keep_awake(on: bool) -> None:
-    """With the screen off Windows gives the games 4 frames a second."""
+    """With the screen off Windows gives the games 4 frames a second. Only input turns it on again."""
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (3 if on else 0))  # ES_CONTINUOUS, _DISPLAY_ and _SYSTEM_REQUIRED
+        if on:
+            for dy in (1, -1):
+                ctypes.windll.user32.mouse_event(1, 0, dy, 0, 0)  # MOUSEEVENTF_MOVE
 
 
 class test_lock:

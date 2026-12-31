@@ -104,4 +104,7 @@ is game-derived and stays out of the repository.
   again), as each game simulates the rolling itself.
 - `Chunk.LooseCount` is right for every carrot that lies around, with an id or without (checked on 8000 of them after
   random rounds): `LooseChunks` skips the chunks that have none, nineteen in twenty. Only the carrot check looks everywhere.
+- Every pickup of a lying carrot, by a robot too, runs `SaveDugUpCarrot` (hooked). Robots also take carrots out of the air:
+  then only `Robot.CollectCarrot(field)` runs, so `RobotAirTick` looks which one is gone.
+- Between a blast and the launch (`WaitingToLaunch`) a carrot is neither in a chunk nor in `_interactableCarrots`.
 - Making a hook live stops all threads of the game, 45 ms each time: at the start they all wait for `Hooks.GoLive`.

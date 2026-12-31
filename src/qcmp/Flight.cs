@@ -45,7 +45,7 @@ internal static unsafe partial class Sync
         // 33,000 such carrots). Each pickup now removes the carrot everywhere.
         _harvestOrig = Hooks.Install(Il2Cpp.Method(_cmbClass, "HarvestCarrot", 4),
             (nint)(delegate* unmanaged<nint, nint, byte, nint, nint, nint, void>)&HarvestHook, "CarrotManagerBurst.HarvestCarrot");
-        // Collector robots gather lying carrots straight out of the chunks (CollectLooseCarrots, inlined into their
+        // Collector robots gather carrots straight out of the chunks and the air (CollectLooseCarrots, inlined into their
         // state code, so not hookable); each one ends in Robot.CollectCarrot(fieldId), which tells us that one did.
         _robotCollectOrig = Hooks.Install(Il2Cpp.Method(_robotClass, "CollectCarrot", 1),
             (nint)(delegate* unmanaged<nint, int, nint, void>)&RobotCollectHook, "Robot.CollectCarrot");
@@ -100,23 +100,21 @@ internal static unsafe partial class Sync
         return sold;
     }
 
-    private static nint _robotCollectOrig, _robotPickupCenter;
-    public static long RobotPickupsSent, RobotCollects;
+    private static nint _robotCollectOrig;
+    public static long RobotCollects;
+    private static bool _robotCollected; // since the last look
+    /// <summary>The carrots in the air at the last look.</summary>
+    private static readonly List<(string manager, int pid)> InTheAir = new();
 
-    /// <summary>Per collector robot this game runs: the lying carrots around it at the last look (id -> where).</summary>
-    private static readonly Dictionary<nint, Dictionary<(string m, int pid), Vec3>> LooseAround = new();
-    private static readonly HashSet<nint> RobotCollected = new();
-    /// <summary>Carrots that lay here and that everyone knows are taken: by another player, or here and told. Not to be sent (again):
-    /// what a robot picks up is noticed by the hooks and again in what lay around it.</summary>
+    /// <summary>Carrots that everyone knows are taken: by another player, or here and told. Not to be sent (again).</summary>
     private static readonly HashSet<(nint manager, int pid)> GoneForAll = new();
-    private static float _nextLooseLook;
     private const float LooseRadius = 9f;
 
     [UnmanagedCallersOnly]
     private static void RobotCollectHook(nint self, int fieldId, nint method)
     {
         ((delegate* unmanaged<nint, int, nint, void>)_robotCollectOrig)(self, fieldId, method);
-        try { RobotCollected.Add(self); RobotCollects++; } catch (Exception e) { Log.Error("Robot.CollectCarrot hook", e); }
+        try { _robotCollected = true; RobotCollects++; } catch (Exception e) { Log.Error("Robot.CollectCarrot hook", e); }
     }
 
     private static Dictionary<(string m, int pid), Vec3> LooseNear(List<(nint m, string name)> managers, Vec3 pos)
@@ -143,35 +141,25 @@ internal static unsafe partial class Sync
         return res;
     }
 
-    /// <summary>Twice a second: carrots a collector robot of ours picked up since the last look (gone from right
-    /// where it works, and it collected some) are taken for everyone else too.</summary>
-    private static void RobotLooseTick(float now)
+    /// <summary>Once per frame. A robot's pickup of a lying carrot is noticed by SaveDugUpHook, but robots also take carrots
+    /// out of the air, and nothing tells which: one of those that were there a frame ago and are nowhere now. Those of
+    /// another player's blast weren't followed, so they stayed in everyone else's world.</summary>
+    private static void RobotAirTick()
     {
-        if (now < _nextLooseLook || _net == null) return;
-        _nextLooseLook = now + 0.5f;
-        if (_robotPickupCenter == 0) _robotPickupCenter = Il2Cpp.Method(_robotClass, "get_CollectorPickupCenter", 0);
-        List<(nint, string)>? managers = null;
-        var seen = new HashSet<nint>();
-        foreach (var p in RobotTable().Values)
-        {
-            var r = Il2Cpp.Target(p.Handle);
-            if (!Unity.Alive(r) || p.Puppeted || *(int*)(r + _robotTypeOff) != 2 || *(byte*)(r + _robotPurchasedOff) == 0) continue;
-            seen.Add(r);
-            managers ??= ManagerEntries();
-            var center = *(Vec3*)Il2Cpp.Unbox(Il2Cpp.Invoke(_robotPickupCenter, r));
-            var cur = LooseNear(managers, center);
-            foreach (var (name, pid) in cur.Keys) GoneForAll.Remove((ManagerByName(name), pid)); // it lies here after all
-            if (RobotCollected.Remove(r) && LooseAround.TryGetValue(r, out var prev))
-                foreach (var ((name, pid), at) in prev)
-                {
-                    if (cur.ContainsKey((name, pid)) || at.DistanceTo(center) > LooseRadius - 1f || GoneForAll.Contains((ManagerByName(name), pid))) continue;
-                    FollowCarrot(name, pid, Follow.Moved); // gone, unless someone only moved it
-                    RobotPickupsSent++;
-                }
-            LooseAround[r] = cur;
-        }
-        foreach (var r in LooseAround.Keys.Where(k => !seen.Contains(k)).ToList()) LooseAround.Remove(r);
-        RobotCollected.IntersectWith(seen);
+        var managers = _net == null ? [] : ManagerEntries();
+        if (_robotCollected)
+            foreach (var (m, name) in managers)
+            {
+                if (!InTheAir.Exists(c => c.manager == name)) continue;
+                var moving = LooseMoving(m);
+                foreach (var c in InTheAir)
+                    if (c.manager == name && !moving.Contains(c.pid)) FollowCarrot(name, c.pid, Follow.Blast); // one that landed: nothing is sent
+            }
+        _robotCollected = false;
+        InTheAir.Clear();
+        foreach (var (m, name) in managers)
+            foreach (var c in MovingCarrots(m))
+                if (Moves(c) && *(int*)(c + _dynPidOff) is >= 0 and var pid) InTheAir.Add((name, pid));
         if (GoneForAll.Count > 4096) GoneForAll.Clear();
         if (FlungElsewhere.Count > 100_000) FlungElsewhere.Clear(); // the first ones landed long ago
     }
@@ -274,8 +262,7 @@ internal static unsafe partial class Sync
     {
         PendingTaken.Clear();
         ForgetCarrotCheck();
-        LooseAround.Clear();
-        RobotCollected.Clear();
+        InTheAir.Clear();
         GoneForAll.Clear();
         FlungElsewhere.Clear();
         ForgetLoot();
@@ -365,7 +352,7 @@ internal static unsafe partial class Sync
     public static void FlightTick()
     {
         float now = Unity.RealTime;
-        RobotLooseTick(now);
+        RobotAirTick();
         FollowTick(now);
         CheckTick(now);
         if (PendingTaken.Count == 0) return;

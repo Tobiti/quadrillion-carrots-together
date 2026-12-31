@@ -401,7 +401,6 @@ internal static unsafe partial class Sync
         w.WriteNumber("lying_taken_missed", LyingTakenMissed);
         w.WriteNumber("lying_taken_pending", PendingTaken.Count);
         w.WriteNumber("blast_pickups_sent", BlastPickupsSent);
-        w.WriteNumber("robot_pickups_sent", RobotPickupsSent);
         w.WriteNumber("robot_collects", RobotCollects);
         w.WriteNumber("harvests_sent", HarvestsSent);
         w.WriteNumber("followed", Followed.Count);
