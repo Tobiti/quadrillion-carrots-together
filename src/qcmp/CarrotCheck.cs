@@ -209,8 +209,8 @@ internal static unsafe partial class Sync
         }
     }
 
-    /// <summary>Lays a dug-up carrot on the ground, as the game does for those in a save.</summary>
-    private static void RestoreLying(nint manager, int pid, Pose pose)
+    /// <summary>Lays a dug-up carrot on the ground, as the game does for those in a save. flies: puts it in the air instead.</summary>
+    private static void RestoreLying(nint manager, int pid, Pose pose, bool flies = false)
     {
         var save = Il2Cpp.New(_dugSaveClass);
         *(int*)(save + _dsPidOff) = pid;
@@ -218,7 +218,7 @@ internal static unsafe partial class Sync
         *(Vec3*)(save + _dsPosOff) = pose.Pos;
         *(Quat*)(save + _dsRotOff) = pose.Rot;
         *(float*)(save + _dsScaleOff) = pose.Scale;
-        *(byte*)(save + _dsInstancedOff) = 1;
+        *(byte*)(save + _dsInstancedOff) = flies ? (byte)0 : (byte)1;
         Il2Cpp.Invoke(_restoreLoose, manager, save, (nint)(&pid));
         RemovedForOthers.Remove((manager, pid));
     }

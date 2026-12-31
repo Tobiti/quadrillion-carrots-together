@@ -413,6 +413,7 @@ internal static unsafe partial class Sync
                 {
                     _joinRequests.Add(origin);
                     _haveWorld.Remove(origin); // it left the one it had
+                    LootSharers.Remove(origin);
                     if (WorldReady()) ReleaseHeldBy(id => id == origin);
                     if (r.BaseStream.Position < r.BaseStream.Length)
                     {

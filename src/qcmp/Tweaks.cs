@@ -10,7 +10,8 @@ namespace Qcmp;
 /// </summary>
 internal static class Tweaks
 {
-    /// <summary>Client to host: empty, "send me your values". Host to clients: one float per gameplay option.</summary>
+    /// <summary>Client to host: empty, "send me your values". Host to clients: one float per gameplay option, then whether the
+    /// boss's carrots are for everyone (1.0.2 doesn't look at that, nor send it).</summary>
     public const byte EvTweaks = 90;
 
     private static float[] _own = Option.Defaults();
@@ -33,6 +34,8 @@ internal static class Tweaks
     public static int MaxPlayers => (int)_own[Option.MaxPlayers];
     /// <summary>In a game this player hosts: from how many players on the boss's health stops growing.</summary>
     public static int BossPlayers => (int)_own[Option.BossPlayers];
+    /// <summary>In a game this player hosts: everyone sees what a hit knocks out of the boss, and can pick it up (Loot.cs).</summary>
+    public static bool BossCarrots => _own[Option.BossCarrots] != 0;
     public static bool NameTags => _own[Option.NameTags] != 0;
     public static bool OwnBody => _own[Option.OwnBody] != 0;
     public static bool ChatOn => _own[Option.Chat] != 0;
@@ -74,6 +77,7 @@ internal static class Tweaks
         {
             w.Write(EvTweaks);
             for (int i = Option.FirstGameplay; i <= Option.LastGameplay; i++) w.Write(_active[i]);
+            w.Write(Sync.SharesLoot);
         }
         return ms.ToArray();
     }
@@ -101,6 +105,7 @@ internal static class Tweaks
             return;
         }
         _host = v;
+        Sync.HostSharesLoot = r.BaseStream.Position < r.BaseStream.Length && r.ReadBoolean();
         Refresh();
     }
 
@@ -119,6 +124,7 @@ internal static class Tweaks
         foreach (var (i, v) in changes) _own[i] = v;
         if (!ChatOn) { Chat.Lines.Clear(); Chat.Revision++; }
         Refresh();
+        if (changes.Any(c => c.option == Option.BossCarrots) && Session.Net is { IsHost: true } net) net.SendEvent(Packet());
         if (save) Save(changes.Select(c => (Option.All[c.option].Key, Option.Text(c.value))));
     }
 

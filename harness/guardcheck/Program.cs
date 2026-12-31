@@ -84,6 +84,11 @@ Message[] events =
     new(84, "CarrotWant", Who.Client, w => w.T("Carrots").S(2).I(81234).I(81235)),
     new(85, "CarrotRestore", Who.Host, w => w.T("Carrots").I(81234).Vec().Rot().F(1.1f).I(3)),
     new(86, "WildCarrotWoke", Who.Anyone, w => w.T(Id).Self().Vec().T("")),
+    new(87, "LootShare", Who.Host, w => w.T("Carrots").S(2).I(-1000).Vec().Rot().F(1.1f).I(7).B(1).Vec().Vec().I(-1001).Vec().Rot().F(1.1f).I(-1).B(0)),
+    new(88, "LootAsk", Who.Client, _ => { }) { Least = 1 },
+    new(89, "LootTaken", Who.Anyone, w => w.B(0).S(2).I(-1000).I(7).I(-1001).I(-1)),
+    new(89, "LootTaken (too late)", Who.Host, w => w.B(1).S(1).I(-1000).I(7)),
+    new(93, "LootMoved", Who.Anyone, w => w.S(2).I(-1000).Vec().Rot().F(1.1f).I(7).I(-5000).Vec().Rot().F(1.1f).I(-1)),
     new(90, "options", Who.Anyone, w => w.Raw(24)) { Least = 1 },
     new(91, "emotes", Who.Anyone, w => w.Raw(24)) { Least = 1 },
     new(92, "messages of mods", Who.Anyone, w => w.Raw(24)) { Least = 1 },
@@ -140,6 +145,7 @@ bool Event(byte from, byte kind, Action<W> body) => Guard.Event(from, new Messag
 Check(!Guard.Event(2, []) && !Guard.Stream(2, []), "an empty message is refused");
 Check(!Event(2, 2, w => w.I(3).I(-5)) && !Event(2, 2, w => w.I(3).I(int.MaxValue)), "carrots sold: not less than one, not enough to overflow");
 Check(!Event(2, 4, w => w.T("Carrots").I(int.MaxValue).I(1).B(0)) && !Event(2, 61, w => w.T("Carrots").I(-1)), "impossible carrot numbers");
+Check(!Event(2, 89, w => w.B(0).S(1).I(81234).I(7)) && !Event(2, 89, w => w.B(0).S(1).I(-1).I(7)) && !Event(2, 89, w => w.B(0).S(1).I(int.MinValue).I(7)), "ids the boss's carrots don't have");
 Check(!Event(2, 60, w => w.T("Carrots").Vec().F(5000).F(2).F(2).F(1).F(1000)) && !Event(2, 73, w => w.Vec().Vec().F(5000).B(1)), "a blast over the whole world");
 Check(!Event(2, 67, w => w.T(Id).Any(float.NaN).B(0)) && !Event(2, 67, w => w.T(Id).Any(-5).B(0)) && Event(2, 67, w => w.T(Id).Any(12).B(0)), "damage that isn't a number or heals");
 Check(!Event(2, 23, w => w.F(1e30f).F(0).F(0)) && !Guard.State(1e30f, 0, 0, 0, 0) && !Guard.State(0, float.NaN, 0, 0, 0) && !Guard.State(0, 0, 0, float.NaN, 0)
