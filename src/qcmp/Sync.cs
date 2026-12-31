@@ -378,6 +378,25 @@ internal static unsafe partial class Sync
                 w.WriteNumber("price_depth", _priceDepth); // 0 again when the hook got to its end
                 return true;
             }
+            case "carrot_bits": // every block of ids with something dug up in it: [dug up, in a chunk, busy], for each manager
+                foreach (var (m, name) in ManagerEntries())
+                    if (ViewOf(m, name) is { } view)
+                    {
+                        w.WriteStartObject(name);
+                        w.WriteStartObject("moving"); // where they are, how fast they fly
+                        foreach (var c in Il2Cpp.ListItems(*(nint*)(m + _cmbInteractableOff)))
+                            if (c != 0) w.WriteVec($"{*(int*)(c + _dynPidOff)}{(*(byte*)(c + _dynCollectedOff) != 0 ? " collected" : "")}", *(Vec3*)(c + _dynPosOff));
+                        w.WriteEndObject();
+                        foreach (var (key, b) in view.Blocks)
+                        {
+                            if (CarrotView.Hash(b) == 0) continue;
+                            w.WriteStartArray(key.ToString());
+                            foreach (var words in new[] { b.Dug, b.InChunk, b.Busy }) w.WriteStringValue(Convert.ToHexString(System.Runtime.InteropServices.MemoryMarshal.AsBytes<ulong>(words)));
+                            w.WriteEndArray();
+                        }
+                        w.WriteEndObject();
+                    }
+                return true;
             case "carrots":
                 if (req.TryGetProperty("near", out var near))
                     WriteCarrots(w, near.ReadVec(), req.TryGetProperty("radius", out var rad) ? rad.GetSingle() : 20f);
