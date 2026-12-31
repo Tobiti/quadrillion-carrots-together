@@ -18,7 +18,7 @@ from ctypes import wintypes
 import qc
 from tests import _dist, _joined, _open_gates, _to_menu, _tune, _world, _world_table
 from tests_emotes import GIVE
-from tests_expansion import _start_three, _things
+from tests_expansion import _loot, _pids, _start_three, _things
 from tests_interactables import _ic
 from tests_movers import _boxes, _creatures, _lifts, _robots
 from tests_safety import _mod_log
@@ -33,7 +33,7 @@ class Player(threading.Thread):
 
     # What they do, and how often of a hundred.
     WEIGHTS = dict(walk=10, pull=11, blast=13, lying=10, new_box=4, carry_box=9, buy_robot=1, carry_robot=5, gate=3, chest=1, upgrade=1, tool=1,
-                   earn=3, emote=3, give=3, chat=1, beacon=1, creature=6, elevator=2, equip=3, once=3, expansion=3, use=3)
+                   earn=3, emote=3, give=3, chat=1, beacon=1, creature=6, elevator=2, equip=3, once=3, expansion=3, use=3, sell=4, boss=3, boss_carrots=3)
 
     def __init__(self, tag: str, ctl, places: list, seed: float):
         super().__init__(daemon=True)
@@ -183,6 +183,24 @@ class Player(threading.Thread):
         i = there and self.r.choice(sorted(there)[:4])
         return i and (kind, i, self.c.call("expansion_hit", kind=kind, id=i).get("ok"))
 
+    def sell(self):
+        """What is in the pocket, at the sell point nearest by."""
+        p = self.nearest([p for p in self.c.call("list2", kind="sellpoint")["items"] if p["unlocked"]])
+        return p and (self.go(p["pos"]), self.c.call("use", kind="sellpoint", id=p["id"]).get("ok"))[1]
+
+    def boss(self):
+        """Goes to it and hits it, the host after waking it up."""
+        b = self.c.call("boss")
+        self.go([b["home"][0] + self.r.uniform(-14, 14), b["home"][1], b["home"][2] + self.r.uniform(-14, 14)])
+        if self.tag == "host" and not b["fighting"] and not b["rewarded"]:
+            self.c.call("boss_wake")
+        return b["phase"], sum(self.c.call("boss_hit", damage=80).get("dealt", 0) for _ in range(self.r.randint(1, 4)))
+
+    def boss_carrots(self):
+        """Picks up or knocks away some of those for everyone."""
+        lie = [s["pid"] for s in _loot(self.c)["shared"] if not s["flies"]]
+        return lie and self.c.call("loot_take", pids=self.r.sample(lie, min(3, len(lie))), knock=self.r.random() < 0.3, timeout_ms=15000).get("taken")
+
     def use(self):
         kind = self.r.choice(["door", "hinge", "coinpile", "sellpoint", "tstone", "cstone"])
         o = self.nearest(self.c.call("list2", kind=kind).get("items") or [])
@@ -199,6 +217,8 @@ def _view(ctl) -> dict:
     v.update({f"{k} {i}": x["state"] for k, all_ in _things(ctl).items() if k in ("raft", "bridge", "target") for i, x in all_.items()})
     v.update({f"box {i}": b["pos"] for i, b in _boxes(ctl).items()})
     v.update({f"robot {i}": True for i, r in _robots(ctl)[0].items() if r["purchased"]})
+    v.update({f"boss carrot {i}": True for i in _pids(ctl)})
+    v["the boss is beaten"] = ctl.call("boss")["rewarded"]
     return v
 
 
@@ -284,11 +304,13 @@ def main(minutes: float, seed: int) -> bool:
             me = h.call("state")["player"]["pos"]
             for ctl in ctls:
                 ctl.call("tweaks", set={"emotes": 1})
+            shared = rnd.random() < 0.7
+            h.call("tweaks", set={"boss_carrots": int(shared)})
             h.call("earn", amount=150_000)
             _open_gates(h)
             gates = sorted(h.call("list", kind="gate")["items"], key=lambda g: _dist(g["pos"], me))
             places = [me, *(g["pos"] for g in gates[:12]), *([me[0] + rnd.uniform(-40, 40), me[1], me[2] + rnd.uniform(-40, 40)] for _ in range(10))]
-            log(f"seed {seed}, {minutes} minutes")
+            log(f"seed {seed}, {minutes} minutes, the boss's carrots {'for everyone' if shared else 'for each player alone'}")
             end = time.time() + minutes * 60
             while time.time() < end:
                 n += 1
