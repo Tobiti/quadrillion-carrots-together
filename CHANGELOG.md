@@ -32,6 +32,7 @@ most of it is offered to the original as pull requests.
 - A field no longer completes itself while many of its carrots still lie around or are carried: only carrots that are
   really lost count as sold.
 - Fixed: a mandragora hit by another player also came up in the games of players far away from it.
+- Fixed: once in a while a carrot that friends had dug up was never dug up in the host's world.
 
 ### Crashes and errors
 
