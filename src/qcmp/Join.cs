@@ -261,7 +261,6 @@ internal static unsafe partial class Sync
 
     private static void HostJoinTick(bool inGameplay)
     {
-        PlayersTick();
         if (_joinRequests.Count > 0 && inGameplay && WorldReady() && _awaitingCapture.Count == 0 && _awaitingFile.Count == 0)
         {
             _awaitingCapture.AddRange(_joinRequests);

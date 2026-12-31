@@ -228,9 +228,10 @@ The carrots your hits knock out of it are yours to pick up; the others don't see
 The coin wallet is shared, but carrots, keys, mandragoras and ultimate points belong to each player. The host
 keeps every friend's inventory in its own save folder (`Game\qcmp-players-<run>.json`, next to `World.bin`), so
 when you rejoin that world you get your own stuff back, not a copy of the host's. A player new to the world starts
-with an empty inventory. Your copy is also kept on your PC (`qcmp-inventory` in the `QCMP` folder, or in
-`QCMP\client-save` when you join by IP), so if the host
-quits or crashes before saving your latest pickups, you get them back the next time you join (the newer copy wins).
+with an empty inventory. What you get back always fits the world you come back to: if your connection breaks, or the host
+crashes and loads an older save, your last pickups are undone together with the world, and a key you spent on a gate is
+yours again if that gate is closed again. Your copy is also kept on your PC (`qcmp-inventory` in the `QCMP` folder, or in
+`QCMP\client-save` when you join by IP), in case the host's file is lost or belongs to another save (then the newer copy wins).
 The bonus of a fountain is for whoever uses it. The lever that replants lost carrots only works while the host plays alone.
 You are recognised by `qcmp-player-id.txt` next to it; keep that file if you move to another PC.
 

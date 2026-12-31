@@ -100,7 +100,7 @@ internal static unsafe partial class Sync
         ForgetLifts();
         ForgetBoss();
         try { HostWorldChanged(); } catch (Exception e) { Log.Error("RegenerateWorld hook", e); }
-        _ownGiftsKnown = false;
+        OnWorldLoading(save);
         try { ((delegate* unmanaged<nint, nint, nint, nint, void>)_regenerateOrig)(managers, fields, save, method); }
         finally { _loadingDepth--; }
     }
