@@ -338,6 +338,10 @@ def test_tweaks(keep: bool = False) -> bool:
                 if isinstance(t, dict) and (not t["available"] or "bypassed_by" in t):
                     _log(f"{name}: {key}: {t}")
         ok &= _check(all(t["available"] for t in _tweaks(h).values() if isinstance(t, dict)), "every option works in this build")
+        for name, ctl in (("host", h), ("client", c)):
+            r = ctl.call("game_error")
+            ok &= _check("NullReference" in r.get("threw", "") and r["price_depth"] == 0,
+                         f"{name}: an error in the game's code lets the hook finish and reaches the game ({r})")
         vanilla = {k: 1 for k in gameplay}
         ok &= reaches(vanilla, "off")
         ok &= earns(h, "host (off)", 10, 10)

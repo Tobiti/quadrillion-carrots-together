@@ -4,6 +4,7 @@
 // Delete this file from the game folder to uninstall the mod.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include "MinHook.h"
@@ -60,15 +61,88 @@ typedef struct QcHostApi {
     int (*disable_hook)(void *target);
     int (*remove_hook)(void *target);
     // Version 2:
-    // Runs pre(arg number self_arg) and then the original. The original may throw a C++ exception through this, which
-    // it can't do through a hook written in C#.
+    // Runs pre(arg number self_arg) and then the original. Any hook can let the original's exception through now; this one
+    // stays because the save redirect uses it and removing it would change this API.
     int (*hook_before)(void *target, void (*pre)(void *self), int self_arg);
     // Folders (or file name beginnings) nothing in this process may write to, as a double-null-terminated list.
     int (*guard_paths)(const wchar_t *prefixes);
     int (*guard_hits)(wchar_t *last, int chars);
 } QcHostApi;
 
-static int create_hook(void *t, void *d, void **o) { return (int)MH_CreateHook(t, d, o); }
+// ---- hooks ----
+// An error in the game's C# code is a C++ exception, which the game catches further out and writes to its log. Our hooks
+// are C# compiled to native code, and that can't let one through: the rest of the hook is skipped with its finally
+// blocks, and .NET goes on believing that the thread is still in the hook, until its next garbage collection crashes or
+// hangs the game. So there is a step (hooks.asm) on both sides of a hook:
+//     the game -> hook_stubs[i] -> run_hook -> the hook -> original_stubs[i] -> run_original -> the original
+// run_original catches the exception and returns 0 to the hook, which goes on to its end as always. Then run_hook throws
+// the same exception again, and the game gets it as it would without the mod.
+// HOOKS, how many there can be, comes from build.cmd.
+typedef struct Call { uint64_t regs[4]; M128A xmm[4]; void *stack; } Call; // regs[0] and xmm[0]: also the result
+C_ASSERT(offsetof(Call, xmm) == 32 && offsetof(Call, stack) == 96 && sizeof(Call) == 112); // the CALL_ numbers in hooks.asm
+typedef struct Run { // a hook that is running
+    struct Run *outer;
+    int thrown;
+    ULONG_PTR exception[4]; // what RaiseException needs to throw it: a magic number, the object, its type, the type's DLL
+    uint64_t object[8];     // on the stack, where the game's garbage collector sees what it points to
+} Run;
+extern const char hook_stubs[HOOKS][16], original_stubs[HOOKS][16];
+void call_with(Call *call, void *function);
+static struct { void *hook, *original; } g_hooks[HOOKS];
+static int g_hook_count;
+static SRWLOCK g_hook_lock = SRWLOCK_INIT;
+static __declspec(thread) Run *t_run;
+
+#define CPP_EXCEPTION 0xE06D7363
+
+// Decides about an exception on its way out of an original: only C++ ones are kept, a crash stays a crash.
+static int keep(EXCEPTION_RECORD *e, Run *run) {
+    ULONG_PTR *info = e->ExceptionInformation;
+    // A "throw;" gets here with the type of what it throws on. Without one there is nothing to throw again.
+    if (!run || e->ExceptionCode != CPP_EXCEPTION || e->NumberParameters != 4 || !info[2]) return EXCEPTION_CONTINUE_SEARCH;
+    if (run->thrown) return EXCEPTION_EXECUTE_HANDLER; // the original would have ended at the first
+    // ThrowInfo.pCatchableTypeArray -> its first type, the one thrown -> CatchableType.sizeOrOffset
+    const int *types = (const int *)(info[3] + ((const int *)info[2])[3]);
+    unsigned size = ((const unsigned *)(info[3] + types[1]))[5];
+    if (size > sizeof run->object) return EXCEPTION_CONTINUE_SEARCH;
+    memcpy(run->object, (void *)info[1], size);
+    memcpy(run->exception, info, sizeof run->exception);
+    run->exception[1] = (ULONG_PTR)run->object;
+    run->thrown = 1;
+    info[2] = 0; // the object has moved: nobody may destroy it here
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+void run_original(Call *call, int i) {
+    Run *run = t_run; // the hook that calls it, mostly this method's own
+    __try { call_with(call, g_hooks[i].original); }
+    __except (keep(GetExceptionInformation()->ExceptionRecord, run)) {
+        call->regs[0] = 0;
+        call->xmm[0].Low = call->xmm[0].High = 0;
+    }
+}
+
+void run_hook(Call *call, int i) {
+    Run run;
+    run.outer = t_run;
+    run.thrown = 0;
+    t_run = &run;
+    __try { call_with(call, g_hooks[i].hook); }
+    __finally { t_run = run.outer; }
+    if (run.thrown) RaiseException(CPP_EXCEPTION, EXCEPTION_NONCONTINUABLE, 4, run.exception);
+}
+
+static int create_hook(void *t, void *d, void **o) {
+    AcquireSRWLockExclusive(&g_hook_lock);
+    int i = g_hook_count, rc = -2;
+    if (i < HOOKS) {
+        g_hooks[i].hook = d;
+        rc = (int)MH_CreateHook(t, (void *)hook_stubs[i], &g_hooks[i].original);
+        if (!rc) { *o = (void *)original_stubs[i]; g_hook_count++; }
+    }
+    ReleaseSRWLockExclusive(&g_hook_lock);
+    return rc;
+}
 static int enable_hook(void *t) { return (int)MH_EnableHook(t); }
 static int disable_hook(void *t) { return (int)MH_DisableHook(t); }
 static int remove_hook(void *t) { return (int)MH_RemoveHook(t); }
@@ -196,7 +270,7 @@ static int guard_hits(wchar_t *last, int chars) {
 }
 
 static QcHostApi g_api = {2, create_hook, enable_hook, disable_hook, remove_hook, hook_before, guard_paths, guard_hits};
-// For harness/names/savecheck only: the same API without the game.
+// For harness/names/savecheck and harness/hookcheck: the same API without the game.
 __declspec(dllexport) void qc_api_test(QcHostApi *out) { MH_Initialize(); *out = g_api; }
 
 static void boot_log(const wchar_t *dir, const char *msg) {

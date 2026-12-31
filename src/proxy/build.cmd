@@ -11,7 +11,10 @@ call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 set ROOT=%~dp0..\..
 set MH=%ROOT%\third_party\minhook
 if not exist "%ROOT%\build\obj" mkdir "%ROOT%\build\obj"
-cl /nologo /O2 /MT /W3 /LD /I"%MH%\include" /Fo"%ROOT%\build\obj\\" ^
-  "%~dp0proxy.c" "%MH%\src\buffer.c" "%MH%\src\hook.c" "%MH%\src\trampoline.c" "%MH%\src\hde\hde64.c" ^
+rem How many hooks there can be, the mods' included.
+set HOOKS=1024
+ml64 /nologo /c /DHOOKS=%HOOKS% /Fo"%ROOT%\build\obj\hooks.obj" "%~dp0hooks.asm" || exit /b 1
+cl /nologo /O2 /MT /W3 /LD /DHOOKS=%HOOKS% /I"%MH%\include" /Fo"%ROOT%\build\obj\\" ^
+  "%~dp0proxy.c" "%ROOT%\build\obj\hooks.obj" "%MH%\src\buffer.c" "%MH%\src\hook.c" "%MH%\src\trampoline.c" "%MH%\src\hde\hde64.c" ^
   /link /DEF:"%~dp0version.def" /OUT:"%ROOT%\build\version.dll" /IMPLIB:"%ROOT%\build\obj\version.lib" user32.lib kernel32.lib || exit /b 1
 echo built %ROOT%\build\version.dll

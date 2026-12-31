@@ -340,6 +340,19 @@ internal static unsafe partial class Sync
                 finally { _applyingRemote = false; }
                 return true;
             }
+            case "game_error":
+            {
+                // An error of the game's own code within one of our hooks: the price of a robot in a world with nothing in it.
+                var world = _worldServiceClass != 0 ? Il2Cpp.New(_worldServiceClass) : 0;
+                if (world == 0) { w.WriteString("error", "no world"); return false; }
+                int type = 0;
+                float factor = 1;
+                try { Il2Cpp.Invoke(Il2Cpp.Method(_worldServiceClass, "GetRobotPurchasePrice", 2), world, (nint)(&type), (nint)(&factor)); }
+                catch (Il2CppException e) { w.WriteString("threw", e.Message); }
+                GC.Collect();
+                w.WriteNumber("price_depth", _priceDepth); // 0 again when the hook got to its end
+                return true;
+            }
             case "carrots":
                 if (req.TryGetProperty("near", out var near))
                     WriteCarrots(w, near.ReadVec(), req.TryGetProperty("radius", out var rad) ? rad.GetSingle() : 20f);

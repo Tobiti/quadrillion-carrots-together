@@ -318,7 +318,7 @@ methods that get and set them, not the fields.
 | `find_method(class, name, argc)` | a method with that many arguments, or NULL. If several have as many, you get one of them and can't choose. Ask the class that declares it, not one derived from it |
 | `field_offset(class, name)` | where a field is in an object, or -1. Not for static fields |
 | `method_pointer(method)` | the method's native code, to call it |
-| `create_hook(method, detour, &original)` | puts `detour` in a method's place |
+| `create_hook(method, detour, &original)` | puts `detour` in a method's place. If the game's method throws, `original` returns 0 and the game gets its exception once your hook returns |
 | `on_frame(callback)` | calls `void callback(void)` once per frame, in the menus too |
 | `is_host()`, `is_connected()` | hosting a multiplayer game; in one, as host or client |
 
