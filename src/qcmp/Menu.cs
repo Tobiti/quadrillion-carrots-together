@@ -66,9 +66,9 @@ internal static unsafe partial class Menu
             };
             // Something the player must see (an accepted invite, a refusal, an error) opens the screen by itself, once.
             var alert = $"{Session.State is Session.Phase.JoiningLobby or Session.Phase.Client}|{Session.PendingLobby}|" +
-                        $"{net?.RejectedBy}|{net?.ModMismatch.Length > 0}|{net?.PasswordWanted == true}|{Session.LastError}";
+                        $"{net?.Refused ?? Net.Refusal.None}|{Session.LastError}";
             // Not while they're turning on the host's mods one by one: that tab says what is left.
-            if (alert != _alert && alert != "False|0||False|False|" && !(ScreenShown && _tab == Tab.Mods)) Open(Tab.Play);
+            if (alert != _alert && alert != "False|0|None|" && !(ScreenShown && _tab == Tab.Mods)) Open(Tab.Play);
             _alert = alert;
             ShowRows();
         }
@@ -147,7 +147,7 @@ internal static unsafe partial class Menu
             if (label.StartsWith("[ON] ")) _rows.Add(new(Kind.Switch, label[5..], OffOn, 1, _ => action()));
             else if (label.StartsWith("[OFF] ")) _rows.Add(new(Kind.Switch, label[6..], OffOn, 0, _ => action()));
             else AddButton(label, action);
-        return Session.Net is { Connected: false, ModMismatch: { Length: > 0 } mismatch } ? $"{mismatch}\n\n{status}" : status;
+        return Session.Net is { Refused: Net.Refusal.OtherMods } net ? $"{net.ModMismatch}\n\n{status}" : status;
     }
 
     // ---------------------------------------------------------------- hosting and joining
@@ -176,10 +176,8 @@ internal static unsafe partial class Menu
         {
             status = net == null ? (Session.LastError.Length > 0 ? Session.LastError : Tr("Multiplayer is off (role = off in QCMP\\qcmp.ini)."))
                 : net.IsHost ? Trf($"Hosting over UDP. {Players(net)}")
-                : net.PasswordWanted ? AskPassword(net, items)
-                : net.RemovedByHost ? Tr("The host removed you from the game.")
-                : !net.Connected ? (net.RejectedBy.Length > 0 ? Mismatch(net, Tr("The host"))
-                    : net.Lost ? Tr("Lost the host. Reconnecting over UDP...") : Tr("Looking for the host over UDP..."))
+                : WhyNot(net, Tr("The host"), items) is { } why ? why
+                : !net.Connected ? (net.Lost ? Tr("Lost the host. Reconnecting over UDP...") : Tr("Looking for the host over UDP..."))
                 : Sync.JoinStatus == "rejoining" ? Tr("Reconnected: reloading the host's world...")
                 : Trf($"Connected over UDP. {Players(net)}");
         }
@@ -216,8 +214,8 @@ internal static unsafe partial class Menu
                 items.Add((Tr("Cancel"), Session.Leave));
                 break;
             case Session.Phase.Client:
-                status = !net!.Connected ? (net.RejectedBy.Length > 0 ? Mismatch(net, Session.HostName)
-                    : Session.LastError.Length > 0 ? Session.LastError : Trf($"Connecting to {Session.HostName}..."))
+                status = WhyNot(net!, Session.HostName, items) is { } refused ? refused
+                    : !net!.Connected ? (Session.LastError.Length > 0 ? Session.LastError : Trf($"Connecting to {Session.HostName}..."))
                     : Sync.JoinStatus switch
                     {
                         "joined" or "idle" when !inMenu => Trf($"Playing in {Session.HostName}'s world. {Players(net)}"),
@@ -277,11 +275,19 @@ internal static unsafe partial class Menu
             : Tr("No password: whoever has your address and the mod can come in.");
     }
 
-    /// <summary>In front of a host that wants a password.</summary>
-    private static string AskPassword(Net net, List<(string label, Action action)> items)
+    /// <summary>Why the host doesn't let us in, and what can be done about it; null: it does, or hasn't answered yet.</summary>
+    private static string? WhyNot(Net net, string host, List<(string label, Action action)> items)
     {
-        items.Add(PasswordRow(Tr("Type the password")));
-        return (net.PasswordWrong ? Tr("That's not the password.") + "\n" : "") + Tr("The host set a password. Click the line below, type it and press Enter.");
+        if (net.Refused is Net.Refusal.Password or Net.Refusal.WrongPassword) items.Add(PasswordRow(Tr("Type the password")));
+        return net.Refused switch
+        {
+            Net.Refusal.Password => Tr("The host set a password. Click the line below, type it and press Enter."),
+            Net.Refusal.WrongPassword => Tr("That's not the password.") + "\n" + Tr("The host set a password. Click the line below, type it and press Enter."),
+            Net.Refusal.Removed => Tr("The host removed you from the game."),
+            Net.Refusal.OtherMods => net.ModMismatch,
+            Net.Refusal.OtherVersion => Session.OtherVersion(host, net.RejectedBy),
+            _ => null,
+        };
     }
 
     private static void Back()
@@ -306,12 +312,10 @@ internal static unsafe partial class Menu
                        Trf($"Over the internet they type your public IP, and your router must forward UDP port {Session.Port} to this PC.") +
                        (inMenu ? "\n" + Tr("Start or continue a game: friends join your world.") : "");
             }
-            string wanted = net.PasswordWanted ? AskPassword(net, items) : "";
+            var refused = WhyNot(net, Session.HostName, items);
             items.Add((Tr("Leave"), Session.Leave));
-            if (net.PasswordWanted) return wanted;
-            if (!net.Connected && net.ModMismatch.Length > 0) return net.ModMismatch;
-            if (Session.LastError.Length > 0 && !net.Connected) return Session.LastError;
-            return !net.Connected ? (net.RejectedBy.Length > 0 ? Mismatch(net, Session.HostName) : Trf($"Connecting to {Session.HostName}..."))
+            if (refused != null) return refused;
+            return !net.Connected ? (Session.LastError.Length > 0 ? Session.LastError : Trf($"Connecting to {Session.HostName}..."))
                 : Sync.JoinStatus switch
                 {
                     "joined" or "idle" when !inMenu => Trf($"Playing in {Session.HostName}'s world. {Players(net)}"),
@@ -353,8 +357,6 @@ internal static unsafe partial class Menu
         }
     }
 
-    private static string Mismatch(Net net, string host) => net.ModMismatch.Length > 0 ? net.ModMismatch :
-        Session.OtherVersion(host, net.RejectedBy);
 
     private static string Players(Net net)
     {
