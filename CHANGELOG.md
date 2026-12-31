@@ -54,6 +54,12 @@ most of it is offered to the original as pull requests.
 - The game no longer stands still for some seconds at the start while the mod sets itself up (5.6 s here, now under half a
   second).
 
+### Smoother
+
+- Looking for the pause menu took 2 to 4 ms of every tenth frame while playing. Now the mod looks only when it may be there.
+- Looking for carrots that lie around, which happens all the time while friends blow up fields, takes a third of the time.
+- The whole mod is compiled for speed now, not for a small file.
+
 ### Less traffic
 
 - Robots that stand still need far less upload.
