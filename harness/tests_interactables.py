@@ -74,10 +74,14 @@ def test_interactables(keep: bool = False) -> bool:
             ok &= bool(hd) and _ic_converge(h, c, "hinge", "hinged door opened by client")
 
         # Coin pile: client takes it; the pile goes for both and the wallet stays shared.
+        coins0 = _world(h)["coins"]
         pile, _ = _use_first(c, "client", "coinpile", me, lambda i, s: s.get("collected"), want=lambda i: not i["collected"])
         ok &= bool(pile) and _ic_converge(h, c, "coinpile", "coin pile taken by client")
-        time.sleep(3)  # coins fly into the wallet
+        time.sleep(3)  # long enough for the host's total, which takes back what the host never heard of
         ok &= _converge(h, c, lambda w: w.get("coins"), "coins after the coin pile", timeout=10)
+        if _world(h)["coins"] <= coins0:
+            _log("FAIL: the client's coin pile paid nothing into the shared wallet")
+            ok = False
 
         # Sell point: host buys one (sell points in locked zones can't be bought: open the nearest gate first).
         h.call("earn", amount=200_000)  # not more: float coins lose cents above ~1e6
