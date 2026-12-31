@@ -56,6 +56,8 @@ the emotes that mods bring. `test modemotes` plays those with two players: the w
 `test worlds` has the host change worlds under a friend and a friend start one of their own while waiting, `test handover`
 has players leave with a robot and a box in their hands, and `test alone` goes on without the host.
 `harness\modcheck\check.cmd <dotnet.exe>` checks the mod loader without the game.
+`dotnet run -c Release --project harness/linkcheck` checks the connection without the game: events over a network that loses and
+reorders packets, how late they are, who knows whom after joining.
 `dotnet run -c Release --project harness/guardcheck [World.bin ...]` checks what the mod lets through from other PCs, without the
 game: a new event or stream needs a rule in `Guard.cs` and an example in the check, or everyone refuses it. `WorldCheck.cs` looks
 through the host's world before the game loads it; if a game update adds a new kind of class to the save, it has to be allowed there.

@@ -66,6 +66,24 @@ foreach (var (every, ms, loss, most) in new[] { (100, 60, 0.05, 400), (10, 20, 0
     Check(ready.Count == events && widest == 256 && many.Resends == 1, "a full window of the smallest events, one batch late: only that one is resent");
 }
 
+// Whole sessions (Session.cs).
+{
+    bool Known(Net g, int me) => g.Connected && g.Peers.Count == 3 && Enumerable.Range(0, 4).All(i => i == me || g.Peers.TryGetValue((byte)i, out var p) && p.Name == "name" + i);
+    string Names(Net g) => string.Join(", ", g.Peers.Values.Select(p => $"{p.Id} {p.Name}"));
+
+    // The host is the first to have an id, the friends get theirs in the order they knock.
+    var s = new Session(3) { Delay = (_, type) => type == MsgType.Welcome ? 30 : 0 };
+    s.Run(1000);
+    Check(s.Games.Skip(1).All(g => Known(g, g.MyId)), "names that overtake the Welcome: nobody sees themselves as another player: " + Names(s.Games[3]));
+
+    long until = Qcmp.Environment.TickCount64 + 1500;
+    s = new Session(3) { Lose = (to, type) => type == MsgType.Name && Qcmp.Environment.TickCount64 < until };
+    s.Run(8000);
+    Check(s.Games.Skip(1).All(g => Known(g, g.MyId)), "names that got lost come again: " + Names(s.Games[3]));
+
+
+}
+
 Console.WriteLine();
 Console.WriteLine("host to 7 players, 30-byte events                    old                      new");
 foreach (var (loss, jitter) in new[] { (0.0, 0), (0.05, 40) })
@@ -245,7 +263,3 @@ sealed class NewEnd : End
     public override long Resends => _l.Resends;
 }
 
-namespace Qcmp
-{
-    internal enum MsgType : byte { Event = 6 } // as in Net.cs
-}

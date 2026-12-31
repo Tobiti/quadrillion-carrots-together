@@ -272,6 +272,7 @@ internal sealed class Net : IDisposable
             {
                 Broadcast(LookPacket(0, _lookSent), except: null);
                 foreach (var p in Peers.Values) if (p.Look is { } worn) Broadcast(LookPacket(p.Id, worn), except: p);
+                if (++_looksSent % 5 == 0) SendNames(); // one that got lost would be missing for good
             }
             else Send(_hostEp, LookPacket(MyId, _lookSent));
         }
@@ -289,7 +290,15 @@ internal sealed class Net : IDisposable
             LoseHost("lost the host (nothing heard for " + TimeoutMs / 1000 + " s), re-handshaking");
     }
 
-    private long _lastStateFromHostMs, _lookSentMs;
+    /// <summary>Host: tells everyone the names of everyone.</summary>
+    private void SendNames()
+    {
+        Broadcast(Build(MsgType.Name, w => { w.Write((byte)0); w.Write(_name); }), except: null);
+        foreach (var p in Peers.Values)
+            Broadcast(Build(MsgType.Name, w => { w.Write(p.Id); w.Write(p.Name); }), except: null);
+    }
+
+    private long _lastStateFromHostMs, _lookSentMs, _looksSent;
     private Look _lookSent;
 
     private static byte[] LookPacket(byte id, Look look) => Build(MsgType.Look, w => { w.Write(id); w.Write(Wardrobe.Bytes(look)); });
@@ -442,10 +451,7 @@ internal sealed class Net : IDisposable
                 }
                 peer.LastHeardMs = NowMs;
                 Send(ep, Build(MsgType.Welcome, w => { w.Write(peer.Id); w.Write(SessionId); w.Write(Mod.Version); }));
-                // Tell everyone the names of everyone (cheap, reliable enough by repetition on join).
-                Broadcast(Build(MsgType.Name, w => { w.Write((byte)0); w.Write(_name); }), except: null);
-                foreach (var p in Peers.Values)
-                    Broadcast(Build(MsgType.Name, w => { w.Write(p.Id); w.Write(p.Name); }), except: null);
+                SendNames();
                 break;
             }
             case MsgType.Welcome when !IsHost:
@@ -467,6 +473,7 @@ internal sealed class Net : IDisposable
                 Log.Info($"net: connected to host as player {id}" + (reconnect ? newSession ? " (the host restarted)" : " (reconnected)" : ""));
                 _hostLink = new ReliableLink(); // fresh session
                 MyId = id;
+                Peers.Remove(id); // our own name got here before the Welcome
                 HostSession = session;
                 HostLeft = Lost = false;
                 _lastStateFromHostMs = NowMs;
@@ -515,7 +522,7 @@ internal sealed class Net : IDisposable
             {
                 var id = r.ReadByte();
                 var name = CleanName(r.ReadString());
-                if (id != MyId) GetOrAdd(id).Name = name;
+                if (id == 0 || id != MyId) GetOrAdd(id).Name = name; // before the Welcome MyId is 0 too
                 break;
             }
             case MsgType.State:
