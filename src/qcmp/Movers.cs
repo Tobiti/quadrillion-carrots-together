@@ -109,9 +109,13 @@ internal static unsafe partial class Sync
 
     private static string RobotId(nint r) => Il2Cpp.ReadString(*(nint*)(r + _robotSaveIdOff)) ?? "";
 
+    /// <summary>Until then someone is still loading the world, or has just come in: what rests is sent as often as ever.</summary>
+    private static float _newcomerUntil;
+
     /// <summary>Once per frame in gameplay.</summary>
     public static void MoversTick(float dt)
     {
+        if (_net != null && _net.Peers.Values.Any(p => (p.Last.Flags & (byte)Mod.StateFlags.InGame) == 0)) _newcomerUntil = Unity.RealTime + 3f;
         FlightTick();
         BoxTick(dt);
         bool busy = WorldBusy(); // asked once for all of them: none of these ticks loads a world
