@@ -81,7 +81,46 @@ internal static unsafe partial class Mods
         }
     }
 
-    /// <summary>A marker left behind means the game died while loading that mod: turn it off. False = load nothing now.</summary>
+    private static FileStream? _marker; // held open, so that another copy of the game doesn't take it for a crash
+    private static string _marked = "";
+
+    /// <summary>Notes which mods the next start turns off if the game dies now (CheckMarker). None: all went well.</summary>
+    private static void Mark(params IEnumerable<Zip> mods)
+    {
+        var text = string.Join('\n', mods.Select(z => $"{z.Sha} {z.Name} {z.Version}"));
+        if (text == _marked) return;
+        _marked = text;
+        if (text.Length == 0)
+        {
+            if (_marker == null) return; // it couldn't be made
+            _marker.Dispose();
+            _marker = null;
+            File.Delete(Marker);
+            return;
+        }
+        bool first = _marker == null;
+        _marker ??= new FileStream(Marker, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 0);
+        _marker.SetLength(0);
+        _marker.Write(Encoding.UTF8.GetBytes(text));
+        if (first) _marker.Flush(true); // that takes a moment, and without it only a crash of the whole PC loses it
+    }
+
+    /// <summary>
+    /// Content is about to put this file of a mod in the game, or (null) to use what it has put in: until Tried, a crash
+    /// turns off the mod that brought it, or all that bring any.
+    /// </summary>
+    internal static void Trying(object? file) =>
+        MarkIfPossible(Loaded.Where(z => _packs[z.Sha] is { Count: > 0 } p && (file == null || p.Has(file))));
+
+    internal static void Tried() => MarkIfPossible([]);
+
+    private static void MarkIfPossible(IEnumerable<Zip> mods)
+    {
+        try { Mark(mods); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // another copy of the game has it, say: go on without
+    }
+
+    /// <summary>A marker left behind means the game died while loading these mods: turn them off. False = load nothing now.</summary>
     private static bool CheckMarker()
     {
         if (!File.Exists(Marker)) return true;
@@ -94,10 +133,10 @@ internal static unsafe partial class Mods
             Log.Warn("mods: " + _message);
             return false;
         }
-        int space = text.IndexOf(' ');
-        _crashed = space > 0 ? text[(space + 1)..] : Tr("A mod");
+        var mods = text.Split('\n').Select(line => line.Split(' ', 2)).Where(m => m.Length == 2).ToList(); // SHA-256, then the name
+        _crashed = mods.Count > 0 ? string.Join(", ", mods.Select(m => m[1])) : Tr("A mod");
         Log.Warn($"mods: the game stopped while loading {_crashed}: turned off");
-        if (space > 0) _enabled.Remove(text[..space]);
+        foreach (var m in mods) _enabled.Remove(m[0]);
         if (Save()) File.Delete(Marker);
         return true;
     }
@@ -132,22 +171,20 @@ internal static unsafe partial class Mods
         try
         {
             if (!_packs.ContainsKey(z.Sha)) _packs[z.Sha] = ReadContent(z);
-            if (!z.Code)
+            if (!z.Code) // no marker yet: so far its files are only read. Content puts them in the game (Trying)
             {
                 Loaded.Add(z);
                 Log.Info($"mods: {z.Name} {z.Version} loaded ({z.File}, {z.Sha}, no code)");
                 return;
             }
             using var hold = Extract(z); // held open: nobody can swap the file between the check and the load
-            var marker = new FileStream(Marker, FileMode.Create, FileAccess.Write, FileShare.None);
             try
             {
-                marker.Write(Encoding.UTF8.GetBytes($"{z.Sha} {z.Name} {z.Version}"));
-                marker.Flush(true);
+                Mark(z);
                 Log.Info($"mods: loading {z.Name} {z.Version} ({z.File}, {z.Sha})");
                 Start(hold.Name, z);
             }
-            finally { marker.Dispose(); File.Delete(Marker); } // doesn't run if the mod takes the game down
+            finally { Mark(); } // doesn't run if the mod takes the game down
             Loaded.Add(z);
             Log.Info($"mods: {z.Name} {z.Version} loaded");
         }

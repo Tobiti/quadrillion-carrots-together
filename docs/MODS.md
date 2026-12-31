@@ -44,8 +44,9 @@ measure that you can drive the game's own classes yourself.
 - Mods can only be changed in the main menu, and only while nobody is connected. In a game the tab just lists the ones
   in use, so they stay the same for everyone.
 - A new mod is off until you turn it on. If its zip changes in any way, it goes back to off.
-- If the game crashes while loading a mod, that mod is off at the next start and the tab names it. A mod that crashes the
-  game later, while you play, isn't caught: turn it off, or delete its zip if you can't get that far.
+- If the game crashes while loading a mod, or while putting its pictures, models and sounds in the game, that mod is off
+  at the next start and the tab names it. A mod that crashes the game later, while you play, isn't caught: turn it off, or
+  delete its zip if you can't get that far.
 - `role = off` in `qcmp.ini` switches off everything, mods too.
 
 **Only turn on mods you trust.** A mod with a DLL is a program: it can do anything you can do on your PC, read and delete
