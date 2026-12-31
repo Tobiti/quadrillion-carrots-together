@@ -363,7 +363,7 @@ internal static unsafe class Steam
         return rc == 1; // k_EResultOK
     }
 
-    public static int Receive(List<(ulong from, byte[] data)> into, int max = 64)
+    public static int Receive(List<(ulong from, byte[] data)> into, int max)
     {
         nint* msgs = stackalloc nint[max];
         int n = _receiveMessages(_msgs, 0, msgs, max);
@@ -399,6 +399,10 @@ internal sealed class SteamTransport : ITransport
 {
     private readonly List<(ulong from, byte[] data)> _rx = new();
     private int _rxIndex;
+    private bool _more;     // the last look didn't get all that was there
+    private long _pumpedAt;
+    /// <summary>How long the messages of one frame may take before the rest waits for the next frame.</summary>
+    private const double FrameMs = 4;
     /// <summary>Host: who may open a session (lobby members). Null = accept nobody unasked (clients).</summary>
     public Func<ulong, bool>? Allow;
 
@@ -428,13 +432,22 @@ internal sealed class SteamTransport : ITransport
                 _waiting.Remove(who);
             }
         }
-        _rx.Clear();
-        _rxIndex = 0;
-        Steam.Receive(_rx);
+        _pumpedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        Fetch(64);
     }
 
+    private void Fetch(int max)
+    {
+        _rx.Clear();
+        _rxIndex = 0;
+        _more = Steam.Receive(_rx, max) == max;
+    }
+
+    /// <summary>64 messages a frame, and more if there are any and they are dealt with quickly. With many players and few frames
+    /// a second 64 aren't enough: the rest would arrive later and later until Steam drops it. A flood can't hold up the frame.</summary>
     public bool TryReceive(out ulong from, out byte[] data)
     {
+        if (_rxIndex == _rx.Count && _more && System.Diagnostics.Stopwatch.GetElapsedTime(_pumpedAt).TotalMilliseconds < FrameMs) Fetch(16);
         if (_rxIndex < _rx.Count) { (from, data) = _rx[_rxIndex++]; return true; }
         from = 0; data = [];
         return false;
