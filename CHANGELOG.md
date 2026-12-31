@@ -49,6 +49,11 @@ most of it is offered to the original as pull requests.
 - Fixed: keyboard and mouse could stay off after an error in the chat or the menu.
 - Fixed: the emote wheel could stay open, or miss a press, after switching windows with the key held.
 
+### Faster start
+
+- The game no longer stands still for some seconds at the start while the mod sets itself up (5.6 s here, now under half a
+  second).
+
 ### Less traffic
 
 - Robots that stand still need far less upload.
