@@ -16,8 +16,11 @@ internal sealed class Session
     public Session(int friends)
     {
         _inbox = Enumerable.Range(0, friends + 1).Select(_ => new Queue<(ulong, byte[])>()).ToArray();
-        Games = Enumerable.Range(0, friends + 1).Select(i => new Net(new Wire(this, i), i == 0, 1, "name" + i)).ToArray();
+        Games = Enumerable.Range(0, friends + 1).Select(Start).ToArray();
     }
+
+    /// <summary>Game i as it is right after its start. In Games[i] it takes the place of one that crashed.</summary>
+    public Net Start(int i) => new(new Wire(this, i), i == 0, 1, "name" + i);
 
     public void Run(int ms)
     {

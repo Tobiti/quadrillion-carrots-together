@@ -275,7 +275,9 @@ internal sealed class Net : IDisposable
             {
                 Broadcast(LookPacket(0, _lookSent), except: null);
                 foreach (var p in Peers.Values) if (p.Look is { } worn) Broadcast(LookPacket(p.Id, worn), except: p);
-                if (++_looksSent % 5 == 0) SendNames(); // one that got lost would be missing for good
+                // One that got lost would be missing for good. One name each time, not all of them in one frame.
+                var next = Peers.Values.ElementAtOrDefault(_looksSent++ % (Peers.Count + 1) - 1);
+                SendName(next?.Id ?? 0, next?.Name ?? _name);
             }
             else Send(_hostEp, LookPacket(MyId, _lookSent));
         }
@@ -296,12 +298,14 @@ internal sealed class Net : IDisposable
     /// <summary>Host: tells everyone the names of everyone.</summary>
     private void SendNames()
     {
-        Broadcast(Build(MsgType.Name, w => { w.Write((byte)0); w.Write(_name); }), except: null);
-        foreach (var p in Peers.Values)
-            Broadcast(Build(MsgType.Name, w => { w.Write(p.Id); w.Write(p.Name); }), except: null);
+        SendName(0, _name);
+        foreach (var p in Peers.Values) SendName(p.Id, p.Name);
     }
 
-    private long _lastStateFromHostMs, _lookSentMs, _looksSent;
+    private void SendName(byte id, string name) => Broadcast(Build(MsgType.Name, w => { w.Write(id); w.Write(name); }), except: null);
+
+    private long _lastStateFromHostMs, _lookSentMs;
+    private int _looksSent;
     private Look _lookSent;
 
     private static byte[] LookPacket(byte id, Look look) => Build(MsgType.Look, w => { w.Write(id); w.Write(Wardrobe.Bytes(look)); });
