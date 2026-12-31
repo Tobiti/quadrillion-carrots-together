@@ -286,7 +286,7 @@ internal static unsafe partial class Menu
     // ---------------------------------------------------------------- building
 
     private static IEnumerable<nint> Components(nint go, bool children) =>
-        Il2Cpp.ArrayItems(Probe.GetComponents(go, _componentType, recursive: children)).Where(c => c != 0);
+        Il2Cpp.HeldItems(Probe.GetComponents(go, _componentType, recursive: children)).Where(c => c != 0);
 
     private static nint Component(nint go, string kind, bool children = false) =>
         Components(go, children).FirstOrDefault(c => Il2Cpp.ClassName(Il2Cpp.ObjectClass(c)) == kind) is var c && c != 0 ? c
@@ -305,7 +305,7 @@ internal static unsafe partial class Menu
         byte stay = 0;
         var copy = Il2Cpp.Invoke(_instantiate, 0, go, Unity.GameObjectTransform(Il2Cpp.Target(_workshop)), (nint)(&stay));
         Il2Cpp.Invoke(_setName, copy, Il2Cpp.NewString(name));
-        foreach (var c in Components(copy, true).ToList())
+        foreach (var c in Components(copy, true))
             if (GameLogic.Contains(Il2Cpp.ClassName(Il2Cpp.ObjectClass(c)))) Il2Cpp.Invoke(_destroyNow, 0, c);
         return copy;
     }
@@ -314,7 +314,7 @@ internal static unsafe partial class Menu
     private static nint OwnText(nint label)
     {
         var go = Unity.ComponentGameObject(label);
-        foreach (var c in Components(go, false).ToList())
+        foreach (var c in Components(go, false))
             if (Il2Cpp.ClassName(Il2Cpp.ObjectClass(c)) == "LocalizeStringEvent") Il2Cpp.Invoke(_destroyNow, 0, c);
         return Component(go, "TextMeshProUGUI");
     }

@@ -22,7 +22,9 @@ internal sealed unsafe class AvatarModel(int layer)
     private static readonly string[] Limbs = ["LegL", "LegR", "ArmL", "ArmR"];
     private nint[] _pieces = []; // gchandles of game objects, 0 = never shown yet; they live as long as the body
 
+    /// <summary>Transforms; good until the next Build, or Destroy.</summary>
     public readonly Dictionary<string, nint> Joints = new();
+    private readonly List<nint> _held = new(); // a gchandle of each, as the garbage collector doesn't look in there
     public float Height => _animal.Height;
     /// <summary>How high above the neck a hand on the head lies.</summary>
     public float Crown { get; private set; }
@@ -34,12 +36,12 @@ internal sealed unsafe class AvatarModel(int layer)
     {
         if (_data == null) Init();
         _animal = _data!.Animals[look.Model];
-        Joints.Clear();
         Forget();
         _pieces = new nint[_animal.Pieces.Length];
         foreach (var (name, parent, at) in _animal.Joints)
         {
             var t = Joints[name] = Unity.GameObjectTransform(Unity.NewGameObject(name));
+            _held.Add(Il2Cpp.Pin(t));
             Unity.SetParent(t, parent == "" ? root : Joints[parent], false);
             Unity.SetLocalPosition(t, at);
         }
@@ -114,8 +116,10 @@ internal sealed unsafe class AvatarModel(int layer)
 
     private void Forget()
     {
-        foreach (var handle in _pieces) Il2Cpp.Free(handle);
+        foreach (var handle in _pieces.Concat(_held)) Il2Cpp.Free(handle);
         _pieces = [];
+        _held.Clear();
+        Joints.Clear();
     }
 
     /// <summary>What the game objects don't take with them.</summary>

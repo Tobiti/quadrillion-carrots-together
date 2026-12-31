@@ -12,6 +12,10 @@ internal sealed unsafe partial class RemoteAvatar
     private const string Core = "UnityEngine.CoreModule";
 
     private nint _rootHandle;
+    // The game's garbage collector doesn't look in here, and drops a Transform's managed object when nothing it sees uses
+    // it. So _kept has a gchandle of each of these, or _model for the joints of an animal. It never moves an object: the
+    // pointers stay good without asking the handle every frame.
+    private readonly List<nint> _kept = new();
     private nint _root, _body, _head, _armL, _armR, _legL, _legR, _view, _torso, _grip, _tail;
     private nint _earL, _earR, _skirt, _openEyes, _happyEyes, _sadEyes; // only the animals have these; _skirt: some
     private nint _toolHandle; // gchandle of the cloned tool holder
@@ -40,9 +44,16 @@ internal sealed unsafe partial class RemoteAvatar
         return Il2Cpp.Target(cache);
     }
 
-    private static nint Pivot(string name, nint parent, Vec3 local)
+    /// <summary>For a pointer that is used for as long as this avatar is there.</summary>
+    private nint Keep(nint obj)
     {
-        var t = Unity.GameObjectTransform(Unity.NewGameObject(name));
+        _kept.Add(Il2Cpp.Pin(obj));
+        return obj;
+    }
+
+    private nint Pivot(string name, nint parent, Vec3 local)
+    {
+        var t = Keep(Unity.GameObjectTransform(Unity.NewGameObject(name)));
         Unity.SetParent(t, parent, false);
         Unity.SetLocalPosition(t, local);
         return t;
@@ -116,7 +127,8 @@ internal sealed unsafe partial class RemoteAvatar
     public static RemoteAvatar Make(byte id, Look look, int layer)
     {
         var rootGo = Unity.NewGameObject(layer == 0 ? $"QCMP_Player_{id}" : "QCMP_Preview");
-        var a = new RemoteAvatar { _rootHandle = Il2Cpp.Pin(rootGo), _root = Unity.GameObjectTransform(rootGo), _id = id, _layer = layer, Look = look.Clamp() };
+        var a = new RemoteAvatar { _rootHandle = Il2Cpp.Pin(rootGo), _id = id, _layer = layer, Look = look.Clamp() };
+        a._root = a.Keep(Unity.GameObjectTransform(rootGo));
         a.BuildBody();
         return a;
     }
@@ -180,7 +192,7 @@ internal sealed unsafe partial class RemoteAvatar
             Part(Unity.Primitive.Capsule, "Leg", leg, new Vec3(0, -0.42f, 0), new Vec3(0.2f, 0.43f, 0.2f), pants);
             Part(Unity.Primitive.Cube, "Shoe", leg, new Vec3(0, -0.82f, 0.05f), new Vec3(0.18f, 0.08f, 0.3f), dark);
         }
-        a._torso = Part(Unity.Primitive.Capsule, "Torso", a._body, new Vec3(0, 1.2f, 0), new Vec3(0.5f, 0.38f, 0.32f), shirt);
+        a._torso = Keep(Part(Unity.Primitive.Capsule, "Torso", a._body, new Vec3(0, 1.2f, 0), new Vec3(0.5f, 0.38f, 0.32f), shirt));
         a._armL = Pivot("ArmL", a._body, new Vec3(-0.31f, 1.46f, 0));
         a._armR = Pivot("ArmR", a._body, new Vec3(0.31f, 1.46f, 0));
         foreach (var arm in new[] { a._armL, a._armR })
@@ -221,6 +233,8 @@ internal sealed unsafe partial class RemoteAvatar
         Il2Cpp.Free(_rootHandle);
         Il2Cpp.Free(_toolHandle);
         _rootHandle = _toolHandle = 0;
+        foreach (var handle in _kept) Il2Cpp.Free(handle);
+        _kept.Clear();
     }
 
     // ---------------------------------------------------------------- name above the head
@@ -254,11 +268,11 @@ internal sealed unsafe partial class RemoteAvatar
         if (_tagBroken) return;
         if (_tmp3dClass == 0) InitTag();
         var go = Unity.NewGameObject("NameTag");
-        _tag = Unity.GameObjectTransform(go);
-        Unity.SetParent(_tag, _root, false);
-        Unity.SetLocalPosition(_tag, new Vec3(0, TagHeight, 0));
+        var t = Unity.GameObjectTransform(go);
+        Unity.SetParent(t, _root, false);
+        Unity.SetLocalPosition(t, new Vec3(0, TagHeight, 0));
         var tmp = Unity.AddComponent(go, _tmp3dClass);
-        _tag = Unity.GameObjectTransform(go); // TextMeshPro swaps in a RectTransform
+        _tag = Keep(Unity.GameObjectTransform(go)); // TextMeshPro swaps in a RectTransform
         var font = Menu.TextFont();
         if (font != 0) Il2Cpp.Invoke(_tmpSetFont, tmp, font);
         float size = 2.4f;    // about a quarter of a metre tall
@@ -271,7 +285,7 @@ internal sealed unsafe partial class RemoteAvatar
         Il2Cpp.Invoke(_tmpSetStyle, tmp, (nint)(&bold));
         try { float outline = 0.25f; Il2Cpp.Invoke(_tmpSetOutline, tmp, (nint)(&outline)); } // dark rim: readable on sky and grass
         catch (Exception e) { Log.Error("avatar name tag outline", e); }
-        _tagText = tmp;
+        _tagText = Keep(tmp);
     }
 
     /// <summary>Every frame after Update: shows the player's name in their colour, turned to face our camera.</summary>
@@ -309,7 +323,7 @@ internal sealed unsafe partial class RemoteAvatar
     // ---------------------------------------------------------------- tool copy
 
     private static nint _toolSelectorClass, _selectorAll, _toolGetType, _meshRendererClass, _meshFilterClass, _smrClass,
-        _rendererClass, _getSharedMaterials, _setSharedMaterials, _mfGetMesh, _mfSetMesh, _smrGetMesh, _getComponentsInternal;
+        _rendererClass, _getSharedMaterials, _setSharedMaterials, _mfGetMesh, _mfSetMesh, _smrGetMesh;
 
     private static void InitTools()
     {
@@ -326,15 +340,10 @@ internal sealed unsafe partial class RemoteAvatar
         _mfGetMesh = Il2Cpp.Method(_meshFilterClass, "get_sharedMesh", 0);
         _mfSetMesh = Il2Cpp.Method(_meshFilterClass, "set_sharedMesh", 1);
         _smrGetMesh = Il2Cpp.Method(_smrClass, "get_sharedMesh", 0);
-        _getComponentsInternal = Il2Cpp.Method(Il2Cpp.Class(Core, "UnityEngine", "GameObject"), "GetComponentsInternal", 6);
     }
 
-    private static List<nint> ComponentsInChildren(nint go, nint klass)
-    {
-        byte no = 0, yes = 1;
-        return Il2Cpp.ArrayItems(Il2Cpp.Invoke(_getComponentsInternal, go, Il2Cpp.TypeObject(klass),
-            (nint)(&no), (nint)(&yes), (nint)(&yes), (nint)(&no), 0));
-    }
+    private static IEnumerable<nint> ComponentsInChildren(nint go, nint klass) =>
+        Il2Cpp.HeldItems(Probe.GetComponents(go, Il2Cpp.TypeObject(klass), recursive: true));
 
     /// <summary>
     /// Copy the meshes of the local player's tool of this type (renderers only, no game scripts), keeping their
@@ -400,7 +409,6 @@ internal sealed unsafe partial class RemoteAvatar
         // orientation: the hand node cancels the arm's raise so the tool points where the player looks.
         if (ToolParts > 0)
         {
-            var parts = new List<nint>();
             int n = Il2Cpp.UnboxValue<int>(Il2Cpp.Invoke(Il2Cpp.Method(Il2Cpp.Class(Core, "UnityEngine", "Transform"), "get_childCount", 0), holder));
             var getChild = Il2Cpp.Method(Il2Cpp.Class(Core, "UnityEngine", "Transform"), "GetChild", 1);
             var getLocal = Il2Cpp.Method(Il2Cpp.Class(Core, "UnityEngine", "Transform"), "get_localPosition", 0);
@@ -409,11 +417,12 @@ internal sealed unsafe partial class RemoteAvatar
             {
                 var ct = Il2Cpp.Invoke(getChild, holder, (nint)(&i));
                 var lp = Il2Cpp.UnboxValue<Vec3>(Il2Cpp.Invoke(getLocal, ct));
-                parts.Add(ct); cx += lp.X; cy += lp.Y; cz += lp.Z;
+                cx += lp.X; cy += lp.Y; cz += lp.Z;
             }
             cx /= n; cy /= n; cz /= n;
-            foreach (var ct in parts)
+            for (int i = 0; i < n; i++)
             {
+                var ct = Il2Cpp.Invoke(getChild, holder, (nint)(&i));
                 var lp = Il2Cpp.UnboxValue<Vec3>(Il2Cpp.Invoke(getLocal, ct));
                 Unity.SetLocalPosition(ct, new Vec3(lp.X - cx, lp.Y - cy, lp.Z - cz + 0.15f));
             }

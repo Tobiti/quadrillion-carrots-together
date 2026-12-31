@@ -8,6 +8,7 @@ import time
 import qc
 import winshot
 from tests import HOST_CTRL, _check, _log, _new_game, _stand_up, _peer, start_pair
+from tests_safety import _mod_log
 
 
 def test_probe(keep: bool = False) -> bool:
@@ -123,6 +124,18 @@ def test_avatar(keep: bool = False) -> bool:
             ok &= during(lambda: winshot.hold_mouse(hwnd_h, 2.0), lambda: expect("use", f"using tool {tool}", 1.4))
             shot(f"tool{tool}_use")
             time.sleep(1.0)
+
+        # The game's garbage collector leaves everything alone that the figure is made of. If not, moving it fails or crashes
+        # as soon as something else has the memory.
+        errors = lambda: [line for line in _mod_log("client").splitlines() if "[ERR ]" in line]
+        before = errors()
+        for tool in (1, 2, 1):
+            ok &= _check(c.call("gc").get("ok"), "the client collects garbage")
+            h.call("equip", tool=tool)
+            time.sleep(1.5)
+        ok &= during(walk, lambda: expect("walk", "walking after that", 1.0))
+        ok &= _check(errors() == before, f"and nothing went wrong: {errors()[len(before):][:3]}")
+        shot("after_gc")
         winshot.focus(hwnd_c)
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e}")

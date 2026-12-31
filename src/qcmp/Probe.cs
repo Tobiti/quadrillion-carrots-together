@@ -40,10 +40,10 @@ internal static unsafe class Probe
     }
 
     /// <summary>Every loaded object of a class, also inactive ones and assets.</summary>
-    public static List<nint> AllLoaded(nint klass)
+    public static IEnumerable<nint> AllLoaded(nint klass)
     {
         Init();
-        return Il2Cpp.ArrayItems(Il2Cpp.Invoke(_findAllOfType, 0, Il2Cpp.TypeObject(klass)));
+        return Il2Cpp.HeldItems(Il2Cpp.Invoke(_findAllOfType, 0, Il2Cpp.TypeObject(klass)));
     }
 
     public static nint GetComponents(nint go, nint type, bool recursive = false)
@@ -54,7 +54,7 @@ internal static unsafe class Probe
     }
 
     private static List<string> ComponentNames(nint go) =>
-        Il2Cpp.ArrayItems(GetComponents(go, _componentType))
+        Il2Cpp.HeldItems(GetComponents(go, _componentType))
             .Select(c => c == 0 ? "null" : Il2Cpp.ClassName(Il2Cpp.ObjectClass(c))).ToList();
 
     private static void Tree(Utf8JsonWriter w, nint t, int depth, int maxDepth)
@@ -98,7 +98,7 @@ internal static unsafe class Probe
             var data = Il2Cpp.New(dataClass);
             Il2Cpp.Invoke(Il2Cpp.Method(dataClass, ".ctor", 1), data, system);
             if (dir >= 0) Il2Cpp.Invoke(Il2Cpp.Method(dataClass, "set_moveDir", 1), data, (nint)(&dir));
-            foreach (var c in Il2Cpp.ArrayItems(GetComponents(go, _componentType)))
+            foreach (var c in Il2Cpp.HeldItems(GetComponents(go, _componentType)))
             {
                 nint method;
                 try { method = Il2Cpp.Method(Il2Cpp.ObjectClass(c), handler, 1); }
@@ -110,7 +110,7 @@ internal static unsafe class Probe
         w.WriteString("selected", go == 0 ? "" : Path(Unity.GameObjectTransform(go)));
         if (go == 0) return;
         var selectable = Il2Cpp.Class(ui, "UnityEngine.UI", "Selectable");
-        foreach (var c in Il2Cpp.ArrayItems(GetComponents(go, _componentType)))
+        foreach (var c in Il2Cpp.HeldItems(GetComponents(go, _componentType)))
         {
             if (!Il2Cpp.IsSubclass(Il2Cpp.ObjectClass(c), selectable)) continue;
             foreach (var side in (string[])["Up", "Down"])
@@ -128,7 +128,7 @@ internal static unsafe class Probe
         var go = Il2Cpp.Invoke(_getGameObject, t);
         var line = new System.Text.StringBuilder(new string(' ', depth) + Name(t));
         if (Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_activeSelf, go)) == 0) line.Append(" (off)");
-        foreach (var c in Il2Cpp.ArrayItems(GetComponents(go, _componentType)))
+        foreach (var c in Il2Cpp.HeldItems(GetComponents(go, _componentType)))
         {
             if (c == 0) continue;
             var k = Il2Cpp.ObjectClass(c);
@@ -182,6 +182,11 @@ internal static unsafe class Probe
             else Il2Cpp.Invoke(Il2Cpp.Method(manager, "Back", 0), 0);
             return true;
         }
+        if (cmd == "gc") // {"cmd":"gc"}: the game's garbage collector, all of it at once
+        {
+            ((delegate* unmanaged<int, void>)Il2Cpp.Export("il2cpp_gc_collect"))(0);
+            return true;
+        }
         if (cmd == "ui_input") { UiInput(req.GetProperty("do").GetString()!, w); return true; }
         if (cmd != "scan") return false;
         Init();
@@ -190,7 +195,7 @@ internal static unsafe class Probe
             // Open now, or else its prefab.
             var screenClass = Il2Cpp.ClassByFullName(ui.GetString()!);
             var screen = Unity.FindAny(screenClass);
-            if (screen == 0) screen = Il2Cpp.ArrayItems(Il2Cpp.Invoke(_findAllOfType, 0, Il2Cpp.TypeObject(screenClass))).FirstOrDefault();
+            if (screen == 0) screen = AllLoaded(screenClass).FirstOrDefault();
             if (screen == 0) { w.WriteString("error", "that screen isn't loaded"); return true; }
             var top = Unity.ComponentTransform(screen);
             w.WriteString("path", Path(top));
@@ -206,7 +211,7 @@ internal static unsafe class Probe
                 var full = tn.GetString()!;
                 var klass = Il2Cpp.ClassByFullName(full);
                 w.WriteStartArray(full);
-                foreach (var o in Il2Cpp.ArrayItems(Il2Cpp.Invoke(_findAllOfType, 0, Il2Cpp.TypeObject(klass))))
+                foreach (var o in AllLoaded(klass))
                 {
                     try
                     {

@@ -219,7 +219,7 @@ internal static unsafe partial class Menu
         var t = Unity.GameObjectTransform(line);
         SayTr(OwnText(Child(t, "Label")), "Emotes");
         // Its button is what gets selected, not the line; and it shows our key, not the map's.
-        foreach (var c in Components(line, false).ToList())
+        foreach (var c in Components(line, false))
             if (Il2Cpp.ClassName(Il2Cpp.ObjectClass(c)) is "SelectableAnimator" or "SelectableAudio" or "AutoScrollChild") Il2Cpp.Invoke(_destroyNow, 0, c);
         Il2Cpp.Invoke(_destroyNow, 0, Component(line, "Selectable"));
         var place = Child(t, "Content");
