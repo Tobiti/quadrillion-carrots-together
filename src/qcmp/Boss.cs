@@ -51,7 +51,7 @@ internal static unsafe partial class Sync
     private static Quat _bossRot;
     private static Vec3? _bossLook;
     private static int _bossPlayers = 1;
-    private static byte? _bossHitBy;
+    private static byte? _bossHitBy; // host: whose hit it is, if what it knocks out falls in that player's game
 
     private static double _hitSum;
     private static Vec3? _hitPoint;
@@ -421,7 +421,7 @@ internal static unsafe partial class Sync
         var (wasAt, wasRemote) = (PlayerSeemsAt, _applyingRemote);
         var p = MaybeVec3.Of(point);
         PlayerSeemsAt = hitter.pos;
-        _bossHitBy = origin;
+        _bossHitBy = SeesLoot(origin) ? null : origin;
         _applyingRemote = false; // what comes of it (the field's count) is the host's news, for everyone
         try
         {
@@ -447,14 +447,14 @@ internal static unsafe partial class Sync
     [UnmanagedCallersOnly]
     private static void SpillFromHook(nint self, nint from, Vec3* dir, int count, float a, float b, float c, float d, float e, nint fields, nint method)
     {
-        if (_bossHitBy is { } to && !SeesLoot(to)) SendLoot(to, null, *dir, count, [a, b, c, d, e], fields);
+        if (_bossHitBy is { } to) SendLoot(to, null, *dir, count, [a, b, c, d, e], fields);
         else ((delegate* unmanaged<nint, nint, Vec3*, int, float, float, float, float, float, nint, nint, void>)_spillFromOrig)(self, from, dir, count, a, b, c, d, e, fields, method);
     }
 
     [UnmanagedCallersOnly]
     private static void SpillAtHook(nint self, Vec3* at, Vec3* dir, int count, float a, float b, float c, nint fields, nint method)
     {
-        if (_bossHitBy is { } to && !SeesLoot(to)) SendLoot(to, *at, *dir, count, [a, b, c], fields);
+        if (_bossHitBy is { } to) SendLoot(to, *at, *dir, count, [a, b, c], fields);
         else ((delegate* unmanaged<nint, Vec3*, Vec3*, int, float, float, float, nint, nint, void>)_spillAtOrig)(self, at, dir, count, a, b, c, fields, method);
     }
 

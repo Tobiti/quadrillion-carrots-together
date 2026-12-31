@@ -302,11 +302,9 @@ internal static unsafe partial class Sync
         try
         {
             Il2Cpp.Invoke(_saveDugUpCarrot, manager, (nint)(&pid), (nint)(&noField));
-            Il2Cpp.Invoke(_removeAt, chunk, (nint)(&index));
+            RemoveFromChunk(chunk, index);
         }
         finally { _applyingRemote = was; }
-        *(byte*)(chunk + _chunkRenderDirtyOff) = 1;
-        *(byte*)(chunk + _chunkSaveDirtyOff) = 1;
         RemovedForOthers.Add((manager, pid));
     }
 

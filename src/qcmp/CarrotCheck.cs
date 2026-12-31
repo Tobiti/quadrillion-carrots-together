@@ -15,13 +15,17 @@ internal static unsafe partial class Sync
     private const byte StreamCarrots = 6;
 
     private static nint _restoreLoose, _dugSaveClass;
-    private static int _dynCollectedOff, _chunkRotationOff, _chunkScaleOff, _chunkFieldIdOff, _bitsetChunksOff, _bitsetCountOff, _bitsetWordsOff;
+    private static int _dynCollectedOff, _dynPosOff, _dynRotOff, _dynScaleOff, _dynFieldOff, _chunkRotationOff, _chunkScaleOff, _chunkFieldIdOff, _bitsetChunksOff, _bitsetCountOff, _bitsetWordsOff;
     private static int _dsPidOff, _dsFieldOff, _dsPosOff, _dsRotOff, _dsScaleOff, _dsInstancedOff;
     public static long CarrotsMovedSent, CarrotsMovedApplied, CheckGhosts, CheckMissing, CheckDug, CheckHostDug, CheckRestored;
 
     private static void InitCarrotCheck()
     {
         _dynCollectedOff = Il2Cpp.FieldOffset(_dynCarrotClass, "IsCollected");
+        _dynPosOff = Il2Cpp.FieldOffset(_dynCarrotClass, "_position");
+        _dynRotOff = Il2Cpp.FieldOffset(_dynCarrotClass, "Rotation");
+        _dynScaleOff = Il2Cpp.FieldOffset(_dynCarrotClass, "Scale");
+        _dynFieldOff = Il2Cpp.FieldOffset(_dynCarrotClass, "FieldId");
         _chunkRotationOff = Il2Cpp.FieldOffset(_chunkClass, "Rotation");
         _chunkScaleOff = Il2Cpp.FieldOffset(_chunkClass, "Scale");
         _chunkFieldIdOff = Il2Cpp.FieldOffset(_chunkClass, "FieldId");
@@ -68,12 +72,17 @@ internal static unsafe partial class Sync
         Followed[(name, pid)] = (kind, field, Unity.RealTime + FollowSeconds);
     }
 
+    /// <summary>The game's own list of the carrots that move, some of which are gone already (Moves).</summary>
+    private static ReadOnlySpan<nint> MovingCarrots(nint manager) => Il2Cpp.ListSpan(*(nint*)(manager + _cmbInteractableOff));
+
+    private static bool Moves(nint carrot) => carrot != 0 && *(byte*)(carrot + _dynCollectedOff) == 0;
+
     /// <summary>Ids of the carrots that aren't in a chunk but are in the world: flying, sliding, being raked or lifted.</summary>
     private static HashSet<int> LooseMoving(nint manager)
     {
         var res = new HashSet<int>();
-        foreach (var c in Il2Cpp.ListItems(*(nint*)(manager + _cmbInteractableOff)))
-            if (c != 0 && *(byte*)(c + _dynCollectedOff) == 0 && *(int*)(c + _dynPidOff) is >= 0 and var pid) res.Add(pid);
+        foreach (var c in MovingCarrots(manager))
+            if (Moves(c) && *(int*)(c + _dynPidOff) is >= 0 and var pid) res.Add(pid);
         return res;
     }
 
@@ -96,6 +105,15 @@ internal static unsafe partial class Sync
         }
         return res;
     }
+
+    /// <summary>Where a carrot is that moves (MovingCarrots); PoseAt: that lies in a chunk.</summary>
+    private static Pose PoseOf(nint moving) => new()
+    {
+        Pos = *(Vec3*)(moving + _dynPosOff),
+        Rot = *(Quat*)(moving + _dynRotOff),
+        Scale = *(float*)(moving + _dynScaleOff),
+        Field = *(int*)(moving + _dynFieldOff),
+    };
 
     private static Pose PoseAt(nint chunk, int index)
     {

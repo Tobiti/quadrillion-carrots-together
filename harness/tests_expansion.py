@@ -324,14 +324,13 @@ def test_trio(keep: bool = False) -> bool:
             pick = sorted(lie[0])[n * 2:n * 2 + 2]
             who.call("set_inv", carrots=0)
             who.call("loot_take", pids=pick, timeout_ms=15000)
-            gone = until(lambda: not any({s["pid"] for s in _loot(ctl)["shared"]} & set(pick) for ctl in ctls), 5)
-            check(gone and who.call("state")["world"]["carrots"] == len(pick), f"{tag} picks up {len(pick)} of them: gone for all three")
+            check(_gone(pick, *ctls) and who.call("state")["world"]["carrots"] == len(pick), f"{tag} picks up {len(pick)} of them: gone for all three")
     except Exception as e:  # noqa: BLE001
         check(False, repr(e))
     finally:
         if not keep:
             qc.kill_all()
-        ini.write_bytes(before)  # boss_carrots as well
+        ini.write_bytes(before)
     _log("PASS" if ok else "FAIL")
     return ok
 
@@ -473,16 +472,24 @@ def _loot(ctl) -> dict:
     return ctl.call("loot", timeout_ms=15000)
 
 
-def _landed(*ctls, timeout: float = 25) -> list[dict]:
+def _pids(ctl) -> set[int]:
+    """The boss's shared carrots in this game."""
+    return {s["pid"] for s in _loot(ctl)["shared"]}
+
+
+def _gone(pids, *ctls) -> bool:
+    """These shared carrots are gone in all of these games, at once or a little later."""
+    return bool(tests._wait(lambda: not any(_pids(ctl) & set(pids) for ctl in ctls), 5, 0.1))
+
+
+def _landed(*ctls) -> list[dict]:
     """Each game's shared carrots (id -> place), once none flies anywhere and all have the same ones."""
     def look():
         got = [_loot(ctl) for ctl in ctls]
         ids = [{s["pid"] for s in g["shared"]} for g in got]
-        return got if all(i == ids[0] for i in ids) and not any(s["flies"] for g in got for s in g["shared"]) and not any(g["own_flying"] for g in got) else None
-    got = tests._wait(look, timeout, 0.5)
-    if not got:
+        return all(i == ids[0] for i in ids) and not any(s["flies"] for g in got for s in g["shared"]) and not any(g["own_flying"] for g in got)
+    if not tests._wait(look, 25, 0.5):
         _log(f"still flying or not the same: {[(len(g['shared']), sum(s['flies'] for s in g['shared']), g['own_flying']) for g in map(_loot, ctls)]}")
-        got = [_loot(ctl) for ctl in ctls]
     time.sleep(0.6)  # where they came to rest has been told by then
     return [{s["pid"]: s["pos"] for s in _loot(ctl)["shared"]} for ctl in ctls]
 
@@ -500,11 +507,11 @@ def test_bossloot(keep: bool = False) -> bool:
     hp, cp, h, c = start_pair()
     carried = lambda ctl: ctl.call("state")["world"]["carrots"]
 
-    def hits(ctl, n=6):
+    def hits(ctl):
         """Knocks carrots out of the boss. Returns how many its field counts for it."""
         tests._wait(lambda: h.call("boss")["phase"] == "Fighting", 40)
         before = h.call("boss")["field_pulled"]
-        dealt = sum(ctl.call("boss_hit", damage=150).get("dealt", 0) for _ in range(n))
+        dealt = sum(ctl.call("boss_hit", damage=150).get("dealt", 0) for _ in range(6))
         time.sleep(1)
         after = h.call("boss")["field_pulled"]
         _log(f"{dealt:.0f} dealt, its field counts {after - before} more")
@@ -538,10 +545,10 @@ def test_bossloot(keep: bool = False) -> bool:
         check(tests._wait(lambda: _loot(h)["sharers"] == 1 and _loot(c)["host_shares"], 5, 0.2), "on: the client asks for them")
         own = _loot(c)["own"]
         for who, tag in ((c, "client"), (h, "host")):
-            before = {s["pid"] for s in _loot(h)["shared"]}
+            before = _pids(h)
             pulled = hits(who)
             time.sleep(1.5)
-            a, b = ({s["pid"] for s in _loot(ctl)["shared"]} - before for ctl in (h, c))
+            a, b = (_pids(ctl) - before for ctl in (h, c))
             check(a and len(a ^ b) <= len(a) // 10, f"on, the {tag} hits: {len(a)} new ones on the host, {len(b)} on the client (field: {pulled})")
         check(_loot(c)["own"] <= own, "on: none fell for the client alone")
 
@@ -557,9 +564,7 @@ def test_bossloot(keep: bool = False) -> bool:
             pick = sorted(_landed(who)[0])[:3]
             n, m = carried(who), carried(other)
             who.call("loot_take", pids=pick, timeout_ms=15000)
-            tests._wait(lambda: not {s["pid"] for s in _loot(other)["shared"]} & set(pick), 5, 0.1)
-            left = [{s["pid"] for s in _loot(ctl)["shared"]} & set(pick) for ctl in (who, other)]
-            check(not left[0] and not left[1], f"the {tag} picks up {len(pick)}: {len(left[1])} still there for the other")
+            check(_gone(pick, who, other), f"the {tag} picks up {len(pick)}: {len(_pids(other) & set(pick))} still there for the other")
             check(carried(who) == n + 3 and carried(other) == m, f"the {tag} carries {carried(who) - n} more, the other {carried(other) - m} more")
 
         # Both grab the same ones, with the messages on their way for a while.
@@ -579,7 +584,7 @@ def test_bossloot(keep: bool = False) -> bool:
         got = (carried(h) - n, carried(c) - m)
         check([g["taken"] for g in grabbed] == [5, 5] and both == (5, 5), f"both grab the same 5 at once: they have {both} more at first")
         check(sum(got) == 5 and _loot(c)["returned"] - returned == 5 and not _loot(c)["owed"], f"then {got}, the client gave {_loot(c)['returned'] - returned} back")
-        check(not any({s["pid"] for s in _loot(ctl)["shared"]} & set(pick) for ctl in (h, c)), "they are gone for both")
+        check(_gone(pick, h, c), "they are gone for both")
 
         # Only knocked away: it lies there for both, and can still be picked up.
         for who, tag in ((c, "client"), (h, "host")):
@@ -600,7 +605,7 @@ def test_bossloot(keep: bool = False) -> bool:
         h.call("tweaks", set={"boss_carrots": 0})
         pick = sorted(_landed(h, c)[0])[:2]
         c.call("loot_take", pids=pick, timeout_ms=15000)
-        check(tests._wait(lambda: not {s["pid"] for s in _loot(h)["shared"]} & set(pick), 5, 0.1), "off again: one the client picks up still goes for the host")
+        check(_gone(pick, h), "off again: one the client picks up still goes for the host")
     except Exception as e:  # noqa: BLE001
         check(False, repr(e))
     finally:
@@ -672,7 +677,7 @@ def test_bossjoin(keep: bool = False) -> bool:
             fail("the joiner doesn't have the host's carrots of the boss, each once")
         n, pick = h.call("state")["world"]["carrots"], sorted(a)[:2]
         c.call("loot_take", pids=pick, timeout_ms=15000)
-        if not tests._wait(lambda: not {s["pid"] for s in _loot(h)["shared"]} & set(pick), 5, 0.1) or h.call("state")["world"]["carrots"] != n:
+        if not _gone(pick, h) or h.call("state")["world"]["carrots"] != n:
             fail("what the joiner picks up is still there for the host")
 
         # What fell before the host shared them may lie in the joiner's world as well: it stays the host's own.
@@ -680,7 +685,7 @@ def test_bossjoin(keep: bool = False) -> bool:
         tests._wait(lambda: h.call("boss")["phase"] == "Fighting", 40)
         h.call("boss_hit", damage=150)
         time.sleep(2)
-        before = {s["pid"] for s in _loot(h)["shared"]}
+        before = _pids(h)
         h.call("tweaks", set={"boss_carrots": 1})
         time.sleep(1)
         x = _loot(h)
