@@ -113,8 +113,40 @@ def test_race(keep: bool = False) -> bool:
     return bool(ok)
 
 
+def _take_over(hp, h, cp) -> bool:
+    """The client left four carrots and two keys behind: the host takes them over in the Multiplayer screen, and the client
+    starts with nothing when it is back."""
+    from tests import _inv, _kill_proc, _mp
+    take = "Take over an absent player's things"
+
+    def buttons() -> list[str]:
+        return _mp(h).get("panel_buttons") or []
+
+    had = _inv(h)
+    winshot.key(winshot.main_window(hp.pid), 0x1B)  # Escape: the pause menu
+    ok = _check(bool(_wait(lambda: take in buttons())), f"what the client had is on offer ({buttons()})")
+    h.call("mp_button", label=take)  # opens the screen: the list is only there while that is
+    ok &= _check(bool(_wait(lambda: _mp(h).get("panel_open"))), "the screen opens")
+    h.call("mp_press", label=take)
+    line = _wait(lambda: next((b for b in buttons() if "Carrots: 4, Keys: 2" in b), None))
+    ok &= _check(bool(line), f"the list says what there is ({buttons()})")
+    time.sleep(1)
+    winshot.capture_png(winshot.main_window(hp.pid), str(qc.RUNS / "host" / "absent.png"))
+    h.call("mp_press", label=line)
+    i = _inv(h)
+    of35 = lambda inv: dict(enumerate(inv["carrots_by_field"])).get(35, 0)  # empty until the first carrot
+    ok &= _check((i["carrots"], i["keys"]) == (had["carrots"] + 4, had["keys"] + 2) and of35(i) == of35(had) + 4,
+                 f"the host has them (carrots {had['carrots']} -> {i['carrots']}, keys {had['keys']} -> {i['keys']})")
+    ok &= _check(bool(_wait(lambda: _mp(h).get("panel_open") and not {take, line} & set(buttons()))), f"nothing is left to take over ({buttons()})")
+    _kill_proc(cp)
+    i = _inv(_start_client()[1])  # its own file still has everything: the host's empty copy counts
+    return ok & _check(i["source"] == "host" and i["carrots"] == 0 and i["keys"] == 0,
+                       f"the client is back with nothing (source={i['source']} carrots={i['carrots']} keys={i['keys']})")
+
+
 def test_handover(keep: bool = False) -> bool:
-    """Boxes and robots in the hands of a player who goes away, and a robot lifted by two at once."""
+    """Boxes and robots in the hands of a player who goes away, what that player had, and a robot lifted by two at once."""
+    from tests import _inv, _mp
     ok = True
     try:
         hp, h = _start_host(fresh=True)
@@ -159,6 +191,11 @@ def test_handover(keep: bool = False) -> bool:
         at = c.call("state")["player"]["pos"]
         bid = c.call("spawn_box", pos=[at[0] + 2, at[1] + 1.5, at[2] + 2], amount=9)["id"]
         ok &= _check(bool(_wait(lambda: bid in _boxes(h), 5)), f"the client's box {bid:#x} is there for the host")
+        c.call("collect", field=35, amount=4)
+        c.call("add_key", amount=2)
+        pid = _inv(c)["player_id"]
+        ok &= _check(bool(_wait(lambda: (p := h.call("players")["players"].get(pid)) and (p["carrots"], p["keys"]) == (4, 2), 5)), "the host knows what the client has")
+        ok &= _check(not any("absent" in b for b in _mp(h).get("panel_buttons") or []), "nobody is absent")
         c.call("tune", auto_join=False)
         _to_menu(c, "client")
         c.call("mp_leave")
@@ -175,6 +212,9 @@ def test_handover(keep: bool = False) -> bool:
         h.call("box", id=bid, action="drop")
         time.sleep(1)
         ok &= _check(h.call("box", id=bid, action="sell").get("sold") is True, "and sell it")
+
+        # 3. What the client had in its pockets.
+        ok &= _take_over(hp, h, cp)
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e!r}")
         ok = False

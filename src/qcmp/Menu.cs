@@ -16,7 +16,7 @@ internal static unsafe partial class Menu
     private static readonly Unity.Color Dark = new(0.224f, 0.365f, 0.247f); // the game's text on light backgrounds
 
     private enum Tab { Play, Character, Difficulty, Options, Mods }
-    private enum View { Main, HostChoice, Join } // steps of the Play tab
+    private enum View { Main, HostChoice, Join, Absent } // steps of the Play tab
     private enum Kind { Button, Switch, Choice }
 
     /// <summary>A line of a tab. A Switch has two choices (off, on).</summary>
@@ -155,7 +155,15 @@ internal static unsafe partial class Menu
     {
         var items = new List<(string label, Action action)>();
         string status;
-        if (!Session.SteamMode)
+        var absent = inMenu ? [] : Sync.Absent();
+        if (_view == View.Absent && absent.Count == 0) _view = View.Main;
+        if (_view == View.Absent)
+        {
+            status = Tr("These players aren't here. Choose one, and what they have in this world is yours. If they come back, they start with an empty inventory.");
+            foreach (var (id, name, things) in absent) items.Add(($"{name} ({things})", () => Sync.TakeOver(id)));
+            items.Add((Tr("Back"), Back));
+        }
+        else if (!Session.SteamMode)
         {
             status = net == null ? (Session.LastError.Length > 0 ? Session.LastError : Tr("Multiplayer is off (role = off in QCMP\\qcmp.ini)."))
                 : net.IsHost ? Trf($"Hosting over UDP. {Players(net)}")
@@ -214,6 +222,7 @@ internal static unsafe partial class Menu
                 status = "";
                 break;
         }
+        if (absent.Count > 0 && _view == View.Main) items.Add((Tr("Take over an absent player's things"), () => _view = View.Absent));
 
         if (net != null && !net.IsHost && net.Connected && net.HostVersion != Mod.Version)
             status += "\n" + Trf($"The host has mod version {(net.HostVersion.Length > 0 ? net.HostVersion : "< 1.0")}, you have {Mod.Version}.");

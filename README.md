@@ -234,6 +234,9 @@ quits or crashes before saving your latest pickups, you get them back the next t
 The bonus of a fountain is for whoever uses it. The lever that replants lost carrots only works while the host plays alone.
 You are recognised by `qcmp-player-id.txt` next to it; keep that file if you move to another PC.
 
+If someone doesn't come back, the host can have their things: in the world, open the Multiplayer screen, choose **Take over
+an absent player's things** and then the player. Should they return after all, they start with an empty inventory.
+
 ## When something goes wrong
 
 - **Lost connection:** after 15 seconds without hearing from each other (`timeout` in `qcmp.ini`), the game
