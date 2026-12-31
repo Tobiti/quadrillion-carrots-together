@@ -16,6 +16,7 @@ c QuadrillionCarrots.AchievementService QuadrillionCarrots.bd
 c QuadrillionCarrots.StateService QuadrillionCarrots.bj
 c QuadrillionCarrots.Haptics.IHapticService QuadrillionCarrots.Haptics.cr
 c QuadrillionCarrots.CutscenePlayback QuadrillionCarrots.bv
+c QuadrillionCarrots.CutsceneSkipInput QuadrillionCarrots.w
 c QuadrillionCarrots.IInteractable QuadrillionCarrots.bo
 c QuadrillionCarrots.StatInt QuadrillionCarrots.cj
 c QuadrillionCarrots.StatIntMax QuadrillionCarrots.ck
@@ -742,6 +743,7 @@ m QuadrillionCarrots.ci SetExact cqp System.Single
 m QuadrillionCarrots.ci GetValueString cqn
 m QuadrillionCarrots.cj GetValueString cqn
 m QuadrillionCarrots.ck GetValueString cqn
+m QuadrillionCarrots.w IsBlocked zz
 m QuadrillionCarrots.bj get_IsTransitioning bqa
 m QuadrillionCarrots.bj LoadDefaultState bqb
 m QuadrillionCarrots.bj RunCommandLineBenchmarksAsync bqc System.Int32

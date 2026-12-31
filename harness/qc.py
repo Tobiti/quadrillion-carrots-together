@@ -236,6 +236,7 @@ def launch(role: str, ctrl: int, tag: str, width: int = 960, height: int = 540, 
         "QCMP_TAG": tag,
         "QCMP_NAME": tag,
         "QCMP_LANG": "en",  # the tests look for the English texts, whatever the game's language is
+        "QCMP_SKIP_INTRO": "1",  # 20 s of every new game
         "QCMP_LOG_DIR": str(run_dir),
         "QCMP_WINDOW": f"{width}x{height}",
         "QCMP_SAVE_DIR": str(run_dir / "saves"),

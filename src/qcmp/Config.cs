@@ -63,6 +63,7 @@ internal sealed class Config
     public bool SaveDirSet;               // save_dir given: every save file goes there (else only the world, for clients)
     public bool AutoJoin = true;          // client: load the host's world from the main menu
     public int WindowWidth, WindowHeight; // force windowed mode at this size (testing), 0 = leave alone
+    public bool SkipIntro;                // a new game starts without its intro
     public int TimeoutSec = 15;           // silence after which another player (or the host) counts as gone
     public float[] Options = Option.Defaults(); // the panel's Options, in the order of Option.All
     public int EmoteKey = 'B';          // the key that opens the emote wheel, as a virtual-key code
@@ -79,7 +80,7 @@ internal sealed class Config
             foreach (var line in File.ReadAllLines(ini))
                 if (ParseLine(line) is var (key, from, to)) values[key] = line[from..to];
         }
-        foreach (var key in new[] { "role", "host", "port", "control_port", "name", "send_rate", "tag", "window", "save_dir", "join", "timeout", "save_all", "emote_key", "look" }
+        foreach (var key in new[] { "role", "host", "port", "control_port", "name", "send_rate", "tag", "window", "save_dir", "join", "timeout", "save_all", "emote_key", "look", "skip_intro" }
                      .Concat(Option.All.Select(o => o.Key)))
         {
             var env = Environment.GetEnvironmentVariable("QCMP_" + key.ToUpperInvariant());
@@ -107,6 +108,7 @@ internal sealed class Config
             else c.Warning += (c.Warning.Length > 0 ? "; " : "") + $"emote_key = '{v}' in qcmp.ini isn't a letter, a digit or F1 to F12 (but F10): using {KeyName(c.EmoteKey)}";
         }
         if (values.TryGetValue("look", out v)) c.Look = v;
+        if (values.TryGetValue("skip_intro", out v)) c.SkipIntro = v is "1" or "on" or "true";
         if (values.TryGetValue("join", out v)) c.AutoJoin = v is not ("0" or "off" or "false");
         // A client's world comes from the host, so keep it away from the player's own single-player save.
         if (c.SaveDir.Length == 0 && c.Role == "client") c.SaveDir = Path.Combine(dir, "client-save");

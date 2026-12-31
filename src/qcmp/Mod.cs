@@ -157,6 +157,11 @@ public static unsafe class Mod
             Sync.Init();
 
             if (_cfg.ControlPort > 0) _control = new Control(_cfg.ControlPort, HandleCommand);
+            if (_cfg.SkipIntro)
+            {
+                try { Intro.Init(); }
+                catch (Exception e) { Log.Error("the intro can't be skipped", e); }
+            }
             if (_cfg.Role != "off")
             {
                 Tweaks.Init(_cfg, Path.Combine(_modDir, "qcmp.ini"));
@@ -248,7 +253,7 @@ public static unsafe class Mod
     }
 
     private static readonly HashSet<string> Logged = new();
-    private static void LogOnce(string where, Exception e)
+    internal static void LogOnce(string where, Exception e)
     {
         if (Logged.Add(where + e.Message)) Log.Error(where, e);
     }
