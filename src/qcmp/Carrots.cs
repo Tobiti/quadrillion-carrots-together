@@ -157,14 +157,11 @@ internal static unsafe partial class Sync
     /// the chunk of the last one found: carrots dug one after another mostly come from the same place.</summary>
     private static (nint chunk, int index) FindCarrot(nint manager, int pid)
     {
-        var list = *(nint*)(manager + _cmbChunkListOff);
-        if (list == 0) return (0, -1);
-        var items = *(nint*)(list + 0x10); // as Il2Cpp.ListItems, without the copy
-        int size = *(int*)(list + 0x18);
-        for (int n = 0; n < size; n++)
+        var chunks = Il2Cpp.ListSpan(*(nint*)(manager + _cmbChunkListOff));
+        for (int n = 0; n < chunks.Length; n++)
         {
-            int c = (_lastChunkFound + n) % size;
-            var chunk = *(nint*)(items + 0x20 + c * 8);
+            int c = (_lastChunkFound + n) % chunks.Length;
+            var chunk = chunks[c];
             var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
             int index = new ReadOnlySpan<int>((void*)ptr, len).IndexOf(pid);
             if (index < 0) continue;
@@ -172,6 +169,14 @@ internal static unsafe partial class Sync
             return (chunk, index);
         }
         return (0, -1);
+    }
+
+    /// <summary>Takes a carrot off the ground, as if it had never been there. The last one of the chunk moves to its place.</summary>
+    private static void RemoveFromChunk(nint chunk, int index)
+    {
+        Il2Cpp.Invoke(_removeAt, chunk, (nint)(&index));
+        *(byte*)(chunk + _chunkRenderDirtyOff) = 1;
+        *(byte*)(chunk + _chunkSaveDirtyOff) = 1;
     }
 
     /// <summary>NativeList&lt;int&gt; field: pointer to UnsafeList&lt;int&gt; { int* Ptr; int Length; ... }.</summary>
@@ -280,9 +285,7 @@ internal static unsafe partial class Sync
                 CarrotsDroppedApplied++;
                 return; // RemoveCarrotAt ran SaveDugUpCarrot itself
             }
-            Il2Cpp.Invoke(_removeAt, chunk, (nint)(&index));
-            *(byte*)(chunk + _chunkRenderDirtyOff) = 1;
-            *(byte*)(chunk + _chunkSaveDirtyOff) = 1;
+            RemoveFromChunk(chunk, index);
             CarrotsRemovedRemotely++;
         }
         else CarrotsNotFound++;

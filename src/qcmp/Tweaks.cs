@@ -17,6 +17,7 @@ internal static class Tweaks
     private static float[] _own = Option.Defaults();
     private static float[]? _host;                      // client: what the host sent
     private static float[] _active = Vanilla();
+    private static byte[] _sent = [];                   // host: what a player was told last
     private static string _ini = "";
     private static (Net? net, int connection) _asked;
 
@@ -31,6 +32,8 @@ internal static class Tweaks
     public static float Own(int option) => _own[option];
     /// <summary>In a host's game: its values, or null until they arrive.</summary>
     public static float[]? FromHost => _host;
+    /// <summary>In a host's game: the boss's carrots are for everyone there (Loot.cs).</summary>
+    public static bool HostSharesLoot { get; private set; }
     public static int MaxPlayers => (int)_own[Option.MaxPlayers];
     /// <summary>In a game this player hosts: from how many players on the boss's health stops growing.</summary>
     public static int BossPlayers => (int)_own[Option.BossPlayers];
@@ -55,18 +58,18 @@ internal static class Tweaks
     {
         var net = Session.Net;
         bool client = net is { IsHost: false };
-        if (!client) _host = null;
+        if (!client) (_host, HostSharesLoot) = (null, false);
         Net.ClientLimit = MaxPlayers - 1;
         var now = Vanilla();
         for (int i = Option.FirstGameplay; i <= Option.LastGameplay; i++)
             if (Problem[i].Length == 0)
                 now[i] = client ? _host?[i] ?? 1 : _own[Option.Tweaks] != 0 ? _own[i] : 1;
-        if (now.AsSpan().SequenceEqual(_active)) return;
-        bool robots = now[Option.RobotSpeed] != _active[Option.RobotSpeed];
+        bool changed = !now.AsSpan().SequenceEqual(_active), robots = now[Option.RobotSpeed] != _active[Option.RobotSpeed];
         _active = now;
-        Log.Info($"options: {(client ? "the host's" : "own")} values in force: " + string.Join(", ",
-            Enumerable.Range(Option.FirstGameplay, Option.LastGameplay).Select(i => $"{Option.All[i].Key}={Option.Text(now[i])}")));
-        if (net is { IsHost: true }) net.SendEvent(Packet());
+        if (changed)
+            Log.Info($"options: {(client ? "the host's" : "own")} values in force: " + string.Join(", ",
+                Enumerable.Range(Option.FirstGameplay, Option.LastGameplay).Select(i => $"{Option.All[i].Key}={Option.Text(now[i])}")));
+        if (net is { IsHost: true } && Packet() is var packet && !packet.AsSpan().SequenceEqual(_sent)) net.SendEvent(_sent = packet);
         if (robots) Sync.ReapplyRobotSpeed();
     }
 
@@ -94,7 +97,7 @@ internal static class Tweaks
     public static void Receive(byte origin, BinaryReader r)
     {
         if (Session.Net is not { } net) return;
-        if (net.IsHost) { net.SendEventTo(origin, Packet()); return; }
+        if (net.IsHost) { net.SendEventTo(origin, _sent = Packet()); return; }
         if (origin != 0) return;
         var v = Vanilla();
         for (int i = Option.FirstGameplay; i <= Option.LastGameplay; i++)
@@ -105,7 +108,7 @@ internal static class Tweaks
             return;
         }
         _host = v;
-        Sync.HostSharesLoot = r.BaseStream.Position < r.BaseStream.Length && r.ReadBoolean();
+        HostSharesLoot = r.BaseStream.Position < r.BaseStream.Length && r.ReadBoolean();
         Refresh();
     }
 
@@ -124,7 +127,6 @@ internal static class Tweaks
         foreach (var (i, v) in changes) _own[i] = v;
         if (!ChatOn) { Chat.Lines.Clear(); Chat.Revision++; }
         Refresh();
-        if (changes.Any(c => c.option == Option.BossCarrots) && Session.Net is { IsHost: true } net) net.SendEvent(Packet());
         if (save) Save(changes.Select(c => (Option.All[c.option].Key, Option.Text(c.value))));
     }
 

@@ -34,35 +34,31 @@ internal static unsafe partial class Sync
     }
 
     private static readonly Dictionary<int, LootCarrot> Loot = new();
-    /// <summary>Host: the players who get them.</summary>
-    private static readonly HashSet<byte> LootSharers = new();
+    /// <summary>Host: the managers whose lying carrots have been looked at since the option came on.</summary>
+    private static readonly HashSet<nint> LootNumbered = new();
+    /// <summary>Host: some of those stayed its own, as another player may have had copies.</summary>
+    private static bool _ownLoot;
     /// <summary>The fields of carrots this player picked up too late, to be given back.</summary>
     private static int[] _lootOwed = [];
     private static int _nextLoot = Guard.FirstLoot; // counts down; a former host may have used some of them in this world
-    private static bool _lootNumbered, _lootAsked;
+    private static bool _lootAsked;
     private static float _nextLootLook;
+    private static int _lootLookFrame;
     public static long LootReturned;
 
-    /// <summary>Client: the host shares them (Tweaks.cs).</summary>
-    public static bool HostSharesLoot;
     /// <summary>Host: there are shared ones, or will be.</summary>
     public static bool SharesLoot => Tweaks.BossCarrots || Loot.Count > 0;
 
     private static nint _removeDynamic;
-    private static int _cmbReadyOff, _chunkLooseOff, _dynPosOff, _dynVelocityOff, _dynSpinOff, _dynRotOff, _dynScaleOff, _dynFieldOff,
-        _wsaveManagersOff, _msaveDroppedOff, _msavePendingOff;
+    private static int _cmbReadyOff, _chunkLooseOff, _dynVelocityOff, _dynSpinOff, _wsaveManagersOff, _msaveDroppedOff, _msavePendingOff;
 
     private static void InitLoot()
     {
         _removeDynamic = Il2Cpp.Method(_cmbClass, "RemoveDynamicCarrot", 1);
         _cmbReadyOff = Il2Cpp.FieldOffset(_cmbClass, "_isReady");
         _chunkLooseOff = Il2Cpp.FieldOffset(_chunkClass, "<LooseCount>k__BackingField");
-        _dynPosOff = Il2Cpp.FieldOffset(_dynCarrotClass, "_position");
         _dynVelocityOff = Il2Cpp.FieldOffset(_dynCarrotClass, "Velocity");
         _dynSpinOff = Il2Cpp.FieldOffset(_dynCarrotClass, "AngularVelocity");
-        _dynRotOff = Il2Cpp.FieldOffset(_dynCarrotClass, "Rotation");
-        _dynScaleOff = Il2Cpp.FieldOffset(_dynCarrotClass, "Scale");
-        _dynFieldOff = Il2Cpp.FieldOffset(_dynCarrotClass, "FieldId");
         _wsaveManagersOff = Il2Cpp.FieldOffset(_worldSaveClass, "CarrotManagers");
         var save = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "CarrotManagerSave");
         _msaveDroppedOff = Il2Cpp.FieldOffset(save, "DroppedCarrots");
@@ -73,9 +69,9 @@ internal static unsafe partial class Sync
     private static void ForgetLoot()
     {
         Loot.Clear();
-        LootSharers.Clear();
+        LootNumbered.Clear();
         _lootOwed = [];
-        _lootNumbered = _lootAsked = false;
+        _ownLoot = _lootAsked = false;
     }
 
     /// <summary>A session starts or ends. The carrots keep their ids: they are still in this world, which this player may host next.</summary>
@@ -83,35 +79,26 @@ internal static unsafe partial class Sync
     {
         foreach (var l in Loot.Values) (l.Awaited, l.Target) = (false, null); // nobody says any more where they come to rest
         FlungElsewhere.RemoveWhere(f => f.pid <= Guard.FirstLoot);
-        LootSharers.Clear();
+        LootNumbered.Clear();
         _lootOwed = [];
-        _lootNumbered = _lootAsked = HostSharesLoot = false;
+        _ownLoot = _lootAsked = false;
     }
+
+    /// <summary>Host: the players who get them.</summary>
+    private static List<byte> LootSharers() => _net!.Peers.Values.Where(p => p.SharesLoot).Select(p => p.Id).ToList();
 
     /// <summary>Client, before the host's world is built: without the loose carrots that have no id. The host tells about them.</summary>
     private static void LeaveOutLoot(nint worldSave)
     {
-        if (worldSave == 0 || !HostSharesLoot || !_loadsHosts || _net is not { IsHost: false }) return;
-        var managers = *(nint*)(worldSave + _wsaveManagersOff);
-        var entries = managers == 0 ? 0 : *(nint*)(managers + 0x18); // Dictionary: entries 0x18, count 0x20
-        if (entries == 0) return;
+        if (worldSave == 0 || !Tweaks.HostSharesLoot || !_loadsHosts || _net is not { IsHost: false }) return;
         int left = 0;
-        for (int i = 0; i < *(int*)(managers + 0x20); i++)
-        {
-            var e = entries + 0x20 + i * 24; // Entry: hashCode 0, next 4, key 8, value 16
-            var save = *(int*)(e + 4) < -1 ? 0 : *(nint*)(e + 16);
-            if (save == 0) continue;
+        foreach (var (_, save) in DictEntries(*(nint*)(worldSave + _wsaveManagersOff)))
             foreach (int off in new[] { _msaveDroppedOff, _msavePendingOff })
                 if (*(nint*)(save + off) is not 0 and var list) { left += *(int*)(list + 0x18); *(int*)(list + 0x18) = 0; }
-        }
         Log.Info($"loot: left out {left} loose carrots of the host's world: it shares them");
     }
 
     // ---------------------------------------------------------------- finding them
-
-    /// <summary>A carrot of the game's list of moving ones that is still in the world.</summary>
-    private static IEnumerable<nint> MovingCarrots(nint manager) =>
-        Il2Cpp.ListItems(*(nint*)(manager + _cmbInteractableOff)).Where(c => c != 0 && *(byte*)(c + _dynCollectedOff) == 0);
 
     private static IEnumerable<nint> LooseChunks(nint manager) =>
         Il2Cpp.ListItems(*(nint*)(manager + _cmbChunkListOff)).Where(c => *(int*)(c + _chunkLooseOff) > 0);
@@ -127,7 +114,7 @@ internal static unsafe partial class Sync
             if (*(byte*)(m + _cmbReadyOff) == 0) continue;
             ready.Add(name);
             foreach (var c in MovingCarrots(m))
-                if (*(int*)(c + _dynPidOff) is <= Guard.FirstLoot and var pid) flying[pid] = c;
+                if (Moves(c) && *(int*)(c + _dynPidOff) is <= Guard.FirstLoot and var pid) flying[pid] = c;
             foreach (var chunk in LooseChunks(m))
             {
                 var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
@@ -142,24 +129,29 @@ internal static unsafe partial class Sync
     /// comes on stays the host's own while someone is here who may have a copy of it.</summary>
     private static void NumberLoot()
     {
-        bool all = !_lootNumbered, own = all && _haveWorld.Count > 0;
-        _lootNumbered = true;
-        var added = new List<int>();
+        bool copies = _net!.Peers.Values.Any(p => p.HasWorld);
+        if (_ownLoot && !copies) { LootNumbered.Clear(); _ownLoot = false; }
+        List<int>? added = null; // rarely anything: this runs every frame
         foreach (var (m, name) in ManagerEntries())
         {
             if (*(byte*)(m + _cmbReadyOff) == 0) continue;
+            bool all = LootNumbered.Add(m), own = all && copies;
+            _ownLoot |= own;
 
             void Number(int* pid, int field, bool moving)
             {
-                if (*pid >= 0 || !(*pid == -1 || all) || Loot.ContainsKey(*pid)) return;
-                while (Loot.ContainsKey(_nextLoot)) _nextLoot--;
-                if (*pid > Guard.FirstLoot) *pid = own ? OwnLoot : _nextLoot--;
-                if (*pid > Guard.FirstLoot) return;
+                if (*pid >= 0 || !all && *pid != -1 || Loot.ContainsKey(*pid)) return;
+                if (*pid > Guard.FirstLoot)
+                {
+                    if (own) { *pid = OwnLoot; return; }
+                    while (Loot.ContainsKey(_nextLoot)) _nextLoot--;
+                    *pid = _nextLoot--;
+                }
                 Loot[*pid] = new LootCarrot { Manager = name, Field = field, Moving = moving };
-                added.Add(*pid);
+                (added ??= []).Add(*pid);
             }
 
-            foreach (var c in MovingCarrots(m)) Number((int*)(c + _dynPidOff), *(int*)(c + _dynFieldOff), true);
+            foreach (var c in MovingCarrots(m)) if (Moves(c)) Number((int*)(c + _dynPidOff), *(int*)(c + _dynFieldOff), true);
             if (!all) continue;
             foreach (var chunk in LooseChunks(m))
             {
@@ -167,7 +159,7 @@ internal static unsafe partial class Sync
                 for (int i = 0; i < len; i++) Number((int*)ptr + i, PoseAt(chunk, i).Field, false);
             }
         }
-        if (added.Count > 0) ShareLoot(added, LootSharers);
+        if (added != null) ShareLoot(added, LootSharers());
     }
 
     // ---------------------------------------------------------------- telling
@@ -197,9 +189,7 @@ internal static unsafe partial class Sync
             {
                 w.Write(pid);
                 bool flies = flying.TryGetValue(pid, out var c);
-                WritePose(w, flies
-                    ? new Pose { Pos = *(Vec3*)(c + _dynPosOff), Rot = *(Quat*)(c + _dynRotOff), Scale = *(float*)(c + _dynScaleOff), Field = *(int*)(c + _dynFieldOff) }
-                    : PoseAt(lying[pid].chunk, lying[pid].index));
+                WritePose(w, flies ? PoseOf(c) : PoseAt(lying[pid].chunk, lying[pid].index));
                 w.Write(flies);
                 if (!flies) return;
                 WriteVec(w, *(Vec3*)(c + _dynVelocityOff));
@@ -212,20 +202,17 @@ internal static unsafe partial class Sync
         TellLoot(EvLootTaken, taken, 100, to, (w, t) => { w.Write(t.pid); w.Write(t.field); }, w => w.Write(late));
 
     private static void TellMoved(List<(int pid, Pose pose)> moved) =>
-        TellLoot(EvLootMoved, moved, 24, LootSharers, (w, t) => { w.Write(t.pid); WritePose(w, t.pose); });
+        TellLoot(EvLootMoved, moved, 24, LootSharers(), (w, t) => { w.Write(t.pid); WritePose(w, t.pose); });
 
     // ---------------------------------------------------------------- watching
 
     /// <summary>Once per frame in gameplay, not while a world loads.</summary>
     private static void LootTick()
     {
-        if (_net is not { } net) return;
-        if (net.IsHost)
-        {
-            LootSharers.RemoveWhere(id => !net.Peers.ContainsKey(id));
-            if (Tweaks.BossCarrots) NumberLoot(); else _lootNumbered = false;
-        }
-        else if (HostSharesLoot && !_lootAsked && net.Connected && InHostsWorld && _join == JoinState.Idle && !_resync)
+        if (!Tweaks.BossCarrots) LootNumbered.Clear(); // on again, what lies there by then gets its look
+        if (_net is not { } net || !SharesLoot && !Tweaks.HostSharesLoot && _lootOwed.Length == 0) return;
+        if (net.IsHost && Tweaks.BossCarrots) NumberLoot();
+        else if (Tweaks.HostSharesLoot && !_lootAsked && CanCheck())
         {
             _lootAsked = true;
             net.SendEvent([(byte)EvLootAsk]);
@@ -242,6 +229,7 @@ internal static unsafe partial class Sync
     /// <summary>What became of the shared carrots in this game since the last look: picked up, or lying somewhere else.</summary>
     private static void LootLook()
     {
+        _lootLookFrame = Unity.FrameCount;
         if (Loot.Count == 0) return;
         var (ready, flying, lying) = FindLoot();
         var taken = new List<(int, int)>();
@@ -265,8 +253,8 @@ internal static unsafe partial class Sync
             else if (ready.Contains(l.Manager)) taken.Add((pid, l.Field));
         }
         foreach (var (pid, _) in taken) Loot.Remove(pid);
-        PlaceLoot(place);
-        TellTaken(taken, false, LootSharers);
+        PlaceLoot(place, lying);
+        TellTaken(taken, false, LootSharers());
         TellMoved(moved);
     }
 
@@ -276,10 +264,9 @@ internal static unsafe partial class Sync
         if (pid <= Guard.FirstLoot && Loot.TryGetValue(pid, out var l)) l.Moving = true;
     }
 
-    private static void PlaceLoot(List<(int pid, Pose pose)> place)
+    /// <summary>Moves lying ones, and takes those off the list that aren't there or are there already.</summary>
+    private static void PlaceLoot(List<(int pid, Pose pose)> place, Dictionary<int, (nint chunk, int index)> lying)
     {
-        if (place.Count == 0) return;
-        var lying = FindLoot().lying;
         place.RemoveAll(p => !lying.TryGetValue(p.pid, out var at) || PoseAt(at.chunk, at.index).Pos.DistanceTo(p.pose.Pos) < LootSamePlace);
         RemoveLoot(place.Select(p => p.pid).ToHashSet());
         foreach (var (pid, pose) in place)
@@ -288,20 +275,30 @@ internal static unsafe partial class Sync
 
     private static void RemoveLoot(HashSet<int> pids)
     {
-        if (pids.Count == 0) return;
-        foreach (var m in Managers())
+        int left = pids.Count;
+        foreach (var (m, _) in ManagerEntries())
         {
-            foreach (var c in MovingCarrots(m).ToList())
-                if (pids.Contains(*(int*)(c + _dynPidOff))) Il2Cpp.Invoke(_removeDynamic, m, c);
+            if (left == 0) return;
+            // Both from the end: whatever moves when one goes has been looked at.
+            var moving = MovingCarrots(m);
+            for (int i = moving.Length - 1; i >= 0 && left > 0; i--)
+            {
+                var c = moving[i];
+                if (!Moves(c) || *(int*)(c + _dynPidOff) is not (<= Guard.FirstLoot and var pid) || !pids.Contains(pid)) continue;
+                Il2Cpp.Invoke(_removeDynamic, m, c);
+                left--;
+            }
             foreach (var chunk in LooseChunks(m))
-                for (int i = NativeIntList(chunk, _chunkPersistentIdOff).len - 1; i >= 0; i--)
+            {
+                if (left == 0) return;
+                var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
+                for (int i = len - 1; i >= 0 && left > 0; i--)
                 {
-                    if (!pids.Contains(ChunkPid(chunk, i))) continue;
-                    int index = i; // the last one moves here
-                    Il2Cpp.Invoke(_removeAt, chunk, (nint)(&index));
-                    *(byte*)(chunk + _chunkRenderDirtyOff) = 1;
-                    *(byte*)(chunk + _chunkSaveDirtyOff) = 1;
+                    if (((int*)ptr)[i] is not (<= Guard.FirstLoot and var pid) || !pids.Contains(pid)) continue;
+                    RemoveFromChunk(chunk, i);
+                    left--;
                 }
+            }
         }
     }
 
@@ -314,67 +311,72 @@ internal static unsafe partial class Sync
         RestoreLying(m, pid, pose, flies);
         if (!flies) return;
         FlungElsewhere.Add((m, pid)); // it can hit a sell point in both games: the host's sells it
-        foreach (var c in MovingCarrots(m))
-        {
-            if (*(int*)(c + _dynPidOff) != pid) continue;
-            *(Vec3*)(c + _dynVelocityOff) = velocity;
-            *(Vec3*)(c + _dynSpinOff) = spin;
-        }
+        var moving = MovingCarrots(m);
+        int i = moving.Length - 1; // it's the newest
+        while (i >= 0 && (moving[i] == 0 || *(int*)(moving[i] + _dynPidOff) != pid)) i--;
+        if (i < 0) return;
+        *(Vec3*)(moving[i] + _dynVelocityOff) = velocity;
+        *(Vec3*)(moving[i] + _dynSpinOff) = spin;
     }
 
     private static bool ApplyLootEvent(byte origin, Ev kind, BinaryReader r)
     {
         if (kind is not (EvLootShare or EvLootAsk or EvLootTaken or EvLootMoved)) return false;
         if (!Mod.InGameplay || WorldBusy()) return true; // on its way out of this world
-        LootLook(); // whatever was picked up here until now was before this
-        if (kind == EvLootAsk)
+        // Whatever was picked up here until now was before this. Between two messages of the same frame nobody picks up anything.
+        if (_lootLookFrame != Unity.FrameCount) LootLook();
+        switch (kind)
         {
-            LootSharers.Add(origin);
-            ShareLoot(Loot.Keys, [origin]);
-            return true;
-        }
-        if (kind == EvLootShare)
-        {
-            var name = r.ReadString();
-            for (int n = r.ReadUInt16(); n > 0; n--)
+            case EvLootAsk:
+                if (_net!.Peers.TryGetValue(origin, out var peer)) peer.SharesLoot = true;
+                ShareLoot(Loot.Keys, [origin]);
+                break;
+            case EvLootShare:
             {
-                int pid = r.ReadInt32();
-                var pose = ReadPose(r);
-                bool flies = r.ReadBoolean();
-                AddLoot(name, pid, pose, flies, flies ? ReadVec(r) : default, flies ? ReadVec(r) : default);
+                var name = r.ReadString();
+                for (int n = r.ReadUInt16(); n > 0; n--)
+                {
+                    int pid = r.ReadInt32();
+                    var pose = ReadPose(r);
+                    bool flies = r.ReadBoolean();
+                    AddLoot(name, pid, pose, flies, flies ? ReadVec(r) : default, flies ? ReadVec(r) : default);
+                }
+                break;
             }
-            return true;
-        }
-        if (kind == EvLootTaken)
-        {
-            bool late = r.ReadBoolean();
-            List<(int pid, int field)> taken = [], tooLate = [];
-            for (int n = r.ReadUInt16(); n > 0; n--)
+            case EvLootTaken:
             {
-                (int pid, int field) t = (r.ReadInt32(), r.ReadInt32());
-                (!late && Loot.Remove(t.pid) ? taken : tooLate).Add(t);
-            }
-            RemoveLoot(taken.Select(t => t.pid).ToHashSet());
-            if (_net!.IsHost)
-            {
-                TellTaken(taken, false, LootSharers.Where(id => id != origin));
+                bool late = r.ReadBoolean();
+                var told = new List<(int pid, int field)>();
+                for (int n = r.ReadUInt16(); n > 0; n--) told.Add((r.ReadInt32(), r.ReadInt32()));
+                if (late) // from the host: someone else was first
+                {
+                    _lootOwed = [.. _lootOwed, .. told.Select(t => t.field)];
+                    break;
+                }
+                List<(int pid, int field)> taken = [], tooLate = [];
+                foreach (var t in told) (Loot.Remove(t.pid) ? taken : tooLate).Add(t);
+                RemoveLoot(taken.Select(t => t.pid).ToHashSet());
+                if (!_net!.IsHost) break; // too late: gone here as well, the host has heard of that and answers
+                TellTaken(taken, false, LootSharers().Where(id => id != origin));
                 TellTaken(tooLate, true, [origin]);
+                break;
             }
-            else if (late) _lootOwed = [.. _lootOwed, .. tooLate.Select(t => t.field)];
-            // Not late, but gone here as well: the host has heard of that and answers.
-            return true;
+            case EvLootMoved:
+            {
+                var place = new List<(int, Pose)>();
+                for (int n = r.ReadUInt16(); n > 0; n--)
+                {
+                    int pid = r.ReadInt32();
+                    var pose = ReadPose(r);
+                    if (!Loot.TryGetValue(pid, out var l)) continue;
+                    if (l.Awaited) l.Target = pose;
+                    else if (!l.Moving) place.Add((pid, pose)); // else someone knocked it away here: this game says where it ends up
+                }
+                if (place.Count > 0) PlaceLoot(place, FindLoot().lying);
+                if (_net!.IsHost) TellMoved(place); // to who sent it as well: of two who moved the same one, all end up with the later place
+                break;
+            }
         }
-        var place = new List<(int, Pose)>();
-        for (int n = r.ReadUInt16(); n > 0; n--)
-        {
-            int pid = r.ReadInt32();
-            var pose = ReadPose(r);
-            if (!Loot.TryGetValue(pid, out var l)) continue;
-            if (l.Awaited) l.Target = pose;
-            else if (!l.Moving) place.Add((pid, pose)); // else someone knocked it away here: this game says where it ends up
-        }
-        PlaceLoot(place);
-        if (_net!.IsHost) TellMoved(place); // to who sent it as well: of two who moved the same one, all end up with the later place
         return true;
     }
 
@@ -408,16 +410,14 @@ internal static unsafe partial class Sync
             w.WriteStartObject();
             w.WriteNumber("pid", pid);
             w.WriteBoolean("flies", flying.TryGetValue(pid, out var c));
-            var pose = c != 0 ? new Pose { Pos = *(Vec3*)(c + _dynPosOff), Field = *(int*)(c + _dynFieldOff) } : PoseAt(lying[pid].chunk, lying[pid].index);
-            w.WriteVec("pos", pose.Pos);
-            w.WriteNumber("field", pose.Field);
+            w.WriteVec("pos", (c != 0 ? PoseOf(c) : PoseAt(lying[pid].chunk, lying[pid].index)).Pos);
             w.WriteEndObject();
         }
         w.WriteEndArray();
         int own = 0, ownFlying = 0;
         foreach (var m in Managers())
         {
-            ownFlying += MovingCarrots(m).Count(c => *(int*)(c + _dynPidOff) is < 0 and > Guard.FirstLoot);
+            foreach (var c in MovingCarrots(m)) if (Moves(c) && *(int*)(c + _dynPidOff) is < 0 and > Guard.FirstLoot) ownFlying++;
             foreach (var chunk in LooseChunks(m))
             {
                 var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
@@ -427,8 +427,8 @@ internal static unsafe partial class Sync
         w.WriteNumber("own", own);
         w.WriteNumber("own_flying", ownFlying);
         w.WriteNumber("known", Loot.Count);
-        w.WriteNumber("sharers", LootSharers.Count);
-        w.WriteBoolean("host_shares", HostSharesLoot);
+        w.WriteNumber("sharers", _net == null ? 0 : LootSharers().Count);
+        w.WriteBoolean("host_shares", Tweaks.HostSharesLoot);
         w.WriteNumber("returned", LootReturned);
         w.WriteNumber("owed", _lootOwed.Length);
         return true;

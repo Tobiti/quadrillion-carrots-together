@@ -85,20 +85,15 @@ internal static unsafe partial class Sync
     /// <summary>Client: what the host sent isn't a world this game should load. Session leaves then.</summary>
     internal static bool WorldRefused => JoinStatus == "refused";
 
-    /// <summary>Host: the players who have this world.</summary>
-    private static readonly HashSet<byte> _haveWorld = new();
-
     /// <summary>Host: another world is being loaded here, or the lever for lost carrots changed this one (Lever.cs). Those who
     /// were in the old one connect again and get the new one.</summary>
     private static void HostWorldChanged()
     {
         if (_net is not { IsHost: true } net) return;
         foreach (var id in _awaitingCapture) _joinRequests.Add(id);
-        _haveWorld.UnionWith(_awaitingFile);
+        foreach (var id in net.Peers.Values.Where(p => p.HasWorld).Select(p => p.Id).Union(_awaitingFile).ToList()) net.Drop(id);
         _awaitingCapture.Clear();
         _awaitingFile.Clear();
-        foreach (var id in _haveWorld) net.Drop(id);
-        _haveWorld.Clear();
     }
 
     private static bool WorldReady()
@@ -366,7 +361,7 @@ internal static unsafe partial class Sync
             }
             _net!.SendEventTo(id, Packet(Ev.WorldDone, w => { w.Write(data.Length); w.Write(Fnv(data)); }));
             SendInventoryAssignment(id);
-            _haveWorld.Add(id);
+            if (_net.Peers.TryGetValue(id, out var peer)) peer.HasWorld = true;
             WorldsSent++;
             Log.Info($"join: sending the world to player {id}: {raw.Length} bytes, {data.Length} compressed " +
                      $"({(data.Length + ChunkSize - 1) / ChunkSize} packets, paced)");
@@ -412,8 +407,7 @@ internal static unsafe partial class Sync
                 if (_net!.IsHost)
                 {
                     _joinRequests.Add(origin);
-                    _haveWorld.Remove(origin); // it left the one it had
-                    LootSharers.Remove(origin);
+                    if (_net.Peers.TryGetValue(origin, out var peer)) peer.HasWorld = peer.SharesLoot = false; // it left the one it had
                     if (WorldReady()) ReleaseHeldBy(id => id == origin);
                     if (r.BaseStream.Position < r.BaseStream.Length)
                     {
