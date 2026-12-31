@@ -332,13 +332,17 @@ internal static unsafe partial class Sync
                 }
                 return true;
             }
+            case "carrots_out":
+                WriteCarrotsOut(w);
+                return true;
             case "lever": // this player pulls the lever for lost carrots; "back": how many carrots and mandragoras it put back
             {
                 var lever = FindAll(_replantLeverClass).FirstOrDefault();
                 if (lever == 0) { w.WriteString("error", "no lever for lost carrots"); return false; }
-                _leverPlanted = 0;
+                _leverPlanted = -1;
                 InteractAsPlayer(_leverInteract, lever);
-                w.WriteNumber("back", _leverPlanted);
+                w.WriteBoolean("worked", _leverPlanted >= 0); // not for a friend, nor too soon after the last time
+                w.WriteNumber("back", Math.Max(0, _leverPlanted));
                 return true;
             }
             case "objective_report": // {"condition":0,"amount":2}: as when this player picks carrots
