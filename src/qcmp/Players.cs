@@ -635,6 +635,7 @@ internal static unsafe partial class Sync
                 {
                     p.Carrots = c.GetInt32();
                     // Keep the per-field breakdown consistent: put the difference on the first field.
+                    if (p.Carrots == 0) Array.Clear(p.ByField);
                     if (p.ByField.Length > 0) p.ByField[0] = Math.Max(0, p.ByField[0] + p.Carrots - p.ByField.Sum());
                 }
                 if (req.TryGetProperty("keys", out var k)) p.Keys = k.GetInt32();
