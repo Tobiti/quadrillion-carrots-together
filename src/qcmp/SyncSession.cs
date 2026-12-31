@@ -53,6 +53,8 @@ internal static unsafe partial class Sync
         foreach (var nb in NetBoxes.Values)
         {
             var box = Il2Cpp.Target(nb.Handle);
+            // In the hands of a robot in the other game: here no robot has it, so it would stay out of sight for good.
+            ApplyBoxFlags(nb, box, 0);
             if (Unity.Alive(box) && *(byte*)(box + _boxCarriedOff) == 0) SetKinematic(box, false);
             Il2Cpp.Free(nb.Handle);
         }

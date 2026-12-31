@@ -549,6 +549,7 @@ internal static unsafe partial class Sync
             w.WriteEndObject();
         }
         w.WriteEndArray();
+        w.WriteNumber("boxes_hidden", WorldBoxes().Count(b => !Flag(_goActiveSelf, Unity.ComponentGameObject(b))));
         w.WriteNumber("boxes_spawned_remotely", BoxesSpawnedRemotely);
         w.WriteNumber("box_poses_applied", BoxPosesApplied);
         w.WriteNumber("box_sales_blocked", BoxSalesBlocked);
