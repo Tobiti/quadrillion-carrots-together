@@ -283,9 +283,12 @@ internal static unsafe partial class Sync
                 if (before >= 0 && inv != 0 && LocalCarrotCount() > before)
                     SetStatInt(*(nint*)(inv + _invCarrotsOff), before);
                 CarrotsDroppedApplied++;
-                return; // RemoveCarrotAt ran SaveDugUpCarrot itself
+                if (IsCollected(manager, pid)) return; // RemoveCarrotAt ran SaveDugUpCarrot itself
+                // Now and then the game doesn't dig it up. For the one who did it is out of the ground, so here too.
+                (chunk, index) = FindCarrot(manager, pid);
+                Log.Info($"carrot {pid}: not knocked out here, {(chunk != 0 ? "still in the ground" : "in no chunk any more")}");
             }
-            RemoveFromChunk(chunk, index);
+            if (chunk != 0) RemoveFromChunk(chunk, index);
             CarrotsRemovedRemotely++;
         }
         else CarrotsNotFound++;
