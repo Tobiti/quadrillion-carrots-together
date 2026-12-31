@@ -34,6 +34,8 @@ most of it is offered to the original as pull requests.
   really lost count as sold.
 - Fixed: a mandragora hit by another player also came up in the games of players far away from it.
 - Fixed: once in a while a carrot that friends had dug up was never dug up in the host's world.
+- Fixed: the boss stood still for a player who left the host's world in the middle of a fight. Beaten in mid-jump, it no
+  longer stays in the air.
 
 ### Crashes and errors
 
