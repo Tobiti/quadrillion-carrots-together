@@ -568,11 +568,20 @@ internal static unsafe partial class Sync
             case "spawn_box":
             {
                 // {"cmd":"spawn_box","pos":[x,y,z],"amount":10}: through the game's own spawn (as a full inventory does).
+                // "fields":{"35":4} instead of the amount: carrots of these fields.
                 var world = Il2Cpp.Invoke(_gameGetWorld, 0);
                 var p = req.GetProperty("pos").ReadVec();
                 var q = new Quat(0, 0, 0, 1);
                 int amount = req.TryGetProperty("amount", out var a) ? a.GetInt32() : 10;
-                var box = Il2Cpp.Invoke(Il2Cpp.Method(_worldServiceClass, "SpawnCarrotBox", 4), world, (nint)(&p), (nint)(&q), (nint)(&amount), 0);
+                nint fields = 0;
+                if (req.TryGetProperty("fields", out var of))
+                {
+                    var counts = Il2Cpp.IntArray(Il2Cpp.Invoke(_cargoByField, world))!; // one for every field
+                    Array.Clear(counts);
+                    foreach (var f in of.EnumerateObject()) counts[int.Parse(f.Name)] = f.Value.GetInt32();
+                    (amount, fields) = (counts.Sum(), IntArray(counts));
+                }
+                var box = Il2Cpp.Invoke(Il2Cpp.Method(_worldServiceClass, "SpawnCarrotBox", 4), world, (nint)(&p), (nint)(&q), (nint)(&amount), fields);
                 w.WriteNumber("id", box != 0 && BoxByPtr.TryGetValue(box, out var nb) ? nb.Id : -1);
                 return true;
             }

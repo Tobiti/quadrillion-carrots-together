@@ -163,6 +163,30 @@ def test_expansion(keep: bool = False) -> bool:
     return ok
 
 
+def _start_three(prefix: str):
+    """A host and two friends who joined its world by IP, in small windows: (tag, process, control) of each. Whoever calls
+    this puts qcmp.ini back afterwards."""
+    env = {"QCMP_PORT": "23456", "QCMP_TIMEOUT": "8"}
+    games = []
+    for n, tag in enumerate(("host", "first", "second")):
+        shutil.rmtree(qc.RUNS / f"{prefix}-{tag}", ignore_errors=True)
+        proc = qc.launch("steam", tests.HOST_CTRL + n, f"{prefix}-{tag}", width=480, height=270, extra_env=env)
+        games.append((tag, proc, qc.Ctl(tests.HOST_CTRL + n).connect(120)))
+        games[n][2].wait_for(lambda s: s.get("scene") == "Menu", f"{tag} main menu", timeout=120)
+    h = games[0][2]
+    time.sleep(2)
+    h.call("mp_host_ip")
+    tests._new_game(h, "host")
+    tests._stand_up("host", None, h)  # a friend who joins stands: for them that objective is done
+    for tag, _, ctl in games[1:]:
+        ctl.call("mp_join_ip", address="127.0.0.1")
+        ctl.wait_for(lambda s: (s.get("net") or {}).get("join", {}).get("status") == "joined" and tests._in_gameplay(s), f"{tag} joined", timeout=120)
+    for _, _, ctl in games:
+        ctl.wait_for(lambda s: sum(p["in_game"] for p in s["net"]["peers"]) == 2, "sees the two others", timeout=30)
+    time.sleep(3)
+    return games
+
+
 def test_trio(keep: bool = False) -> bool:
     """Three players, two of them joined by IP into the host's world in small windows. Each in turn wakes a mandragora and an
     exploding carrot and takes, opens and does things: the two others, close but not in its field, get the same."""
@@ -185,27 +209,10 @@ def test_trio(keep: bool = False) -> bool:
     ini = qc.GAME_DIR / "QCMP" / "qcmp.ini"
     before = ini.read_bytes()
     qc.kill_all()
-    env = {"QCMP_PORT": "23456", "QCMP_TIMEOUT": "8"}
-    tags = ("host", "first", "second")
     try:
-        ctls = []
-        for n, tag in enumerate(tags):
-            shutil.rmtree(qc.RUNS / f"trio-{tag}", ignore_errors=True)
-            qc.launch("steam", tests.HOST_CTRL + n, f"trio-{tag}", width=480, height=270, extra_env=env)
-            ctls.append(qc.Ctl(tests.HOST_CTRL + n).connect(120))
-            ctls[n].wait_for(lambda s: s.get("scene") == "Menu", f"{tag} main menu", timeout=120)
+        players = [(tag, ctl) for tag, _, ctl in _start_three("trio")]
+        ctls = [ctl for _, ctl in players]
         h = ctls[0]
-        time.sleep(2)
-        h.call("mp_host_ip")
-        tests._new_game(h, "host")
-        tests._stand_up("host", None, h)  # a friend who joins stands: for them that objective is done
-        for tag, ctl in list(zip(tags, ctls))[1:]:
-            ctl.call("mp_join_ip", address="127.0.0.1")
-            ctl.wait_for(lambda s: (s.get("net") or {}).get("join", {}).get("status") == "joined" and tests._in_gameplay(s), f"{tag} joined", timeout=120)
-        for ctl in ctls:
-            ctl.wait_for(lambda s: sum(p["in_game"] for p in s["net"]["peers"]) == 2, "sees the two others", timeout=30)
-        time.sleep(3)
-        players = list(zip(tags, ctls))
 
         x = [_things(ctl)["wild"] for ctl in ctls]
         off = [i for i, v in x[0].items() if not v["removed"] and any(i not in o or _dist(v["place"], o[i]["place"]) > 1 for o in x[1:])]

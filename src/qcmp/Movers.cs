@@ -300,6 +300,15 @@ internal static unsafe partial class Sync
                 w.WriteString("state", StateName(*(nint*)(r + _robotMachineOff)));
                 return true;
             }
+            case "robot_load": // {"id":"<SaveId>","field":35,"amount":4}: the robot picks up carrots of that field
+            {
+                var id = req.GetProperty("id").GetString();
+                var r = FindAll(_robotClass).FirstOrDefault(x => RobotId(x) == id);
+                if (r == 0) { w.WriteString("error", $"no robot '{id}'"); return false; }
+                int field = req.GetProperty("field").GetInt32();
+                for (int i = req.GetProperty("amount").GetInt32(); i > 0; i--) Il2Cpp.Invoke(Il2Cpp.Method(_robotClass, "CollectCarrot", 1), r, (nint)(&field));
+                return true;
+            }
             case "robot_still":
             {
                 // {"cmd":"robot_still","id":"<SaveId>","on":true}: the host's robot stands still where it is, until "on":false.
