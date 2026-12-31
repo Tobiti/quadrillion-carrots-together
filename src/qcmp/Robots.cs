@@ -249,11 +249,12 @@ internal static unsafe partial class Sync
         return h;
     }
 
-    /// <summary>Robots by a hash of their save id, rebuilt when a robot was destroyed (scene change).</summary>
+    /// <summary>Robots by a hash of their save id, rebuilt when a robot was destroyed (scene change). Not before the world is
+    /// loaded: robots that come with the save, not with the scene, would be missing for good.</summary>
     private static Dictionary<uint, Puppet> RobotTable()
     {
         bool stale = RobotsByKey.Count == 0 || RobotsByKey.Values.Any(p => !Unity.Alive(Il2Cpp.Target(p.Handle)));
-        if (stale && Unity.RealTime >= _nextRobotIndex)
+        if (stale && Unity.RealTime >= _nextRobotIndex && !WorldBusy())
         {
             _nextRobotIndex = Unity.RealTime + 2f;
             foreach (var p in RobotsByKey.Values) Il2Cpp.Free(p.Handle);
