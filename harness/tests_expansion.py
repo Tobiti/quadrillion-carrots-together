@@ -262,20 +262,22 @@ def test_trio(keep: bool = False) -> bool:
             check(got == [int(on and ctl is who) for ctl in ctls], f"the jump scare is for the {tag} alone: {got} (the game has it turned {'on' if on else 'off'})")
 
             if who is not h:  # the host runs it, wherever it is itself
-                i, at = spawns[n * 3 + 1]["id"], spawns[n * 3 + 1]["pos"]
                 t, away = next(p for p in others if p[1] is not h)
-                far = next(s["pos"] for s in spawns if _dist(s["pos"], at) > 200)
-                away.call("teleport", pos=[far[0], far[1] + 1.5, far[2]])
-                for x, z in ((5, 0), (-5, 0), (0, 5), (0, -5)):  # it only comes up for a player in its field, and may lie at the edge
+                # It only comes up for a player in its field, and may lie at the edge. Now and then one doesn't: the next.
+                for spawn, x, z in [(s, x, z) for s in spawns[n * 3 + 1:n * 3 + 3] for x, z in ((5, 0), (-5, 0), (0, 5), (0, -5))]:
+                    i, at, up = spawn["id"], spawn["pos"], 0
+                    far = next(s["pos"] for s in spawns if _dist(s["pos"], at) > 200)
+                    away.call("teleport", pos=[far[0], far[1] + 1.5, far[2]])
                     who.call("teleport", pos=[at[0] + x, at[1] + 1.5, at[2] + z])
-                    apart, up = until(lambda: i in _creatures(who) and i not in _creatures(away), 8), 0
+                    apart = until(lambda: i in _creatures(who) and i not in _creatures(away), 6)
                     if apart:
                         break
+                    _log(f"  {i[-6:]}: there for the {tag} {i in _creatures(who)}, for the {t} {i in _creatures(away)}")
                 for _ in range(10 if apart else 0):
                     who.call("creature", id=i, action="hit", damage=0.1, lethal=False)
                     time.sleep(0.1)
                     up += i in _creatures(away)
-                check(apart and not up, f"a mandragora hit by the {tag} doesn't come up for the {t}, who is far away: {up} of 10 times")
+                check(apart and not up, f"a mandragora hit by the {tag} doesn't come up for the {t}, who is far away: {f'{up} of 10 times' if apart else 'none came up for the ' + tag + ' alone'}")
 
             i, at = wild[n * 5]
             who.call("teleport", pos=[at[0] + 14, at[1] + 2, at[2]])
