@@ -171,9 +171,10 @@ def _start_three(prefix: str):
     games = []
     for n, tag in enumerate(("host", "first", "second")):
         shutil.rmtree(qc.RUNS / f"{prefix}-{tag}", ignore_errors=True)
-        proc = qc.launch("steam", tests.HOST_CTRL + n, f"{prefix}-{tag}", width=480, height=270, extra_env=env)
-        games.append((tag, proc, qc.Ctl(tests.HOST_CTRL + n).connect(120)))
-        games[n][2].wait_for(lambda s: s.get("scene") == "Menu", f"{tag} main menu", timeout=120)
+        games.append((tag, qc.launch("steam", tests.HOST_CTRL + n, f"{prefix}-{tag}", width=480, height=270, extra_env=env), qc.Ctl(tests.HOST_CTRL + n)))
+        time.sleep(2)
+    for tag, _, ctl in games:
+        ctl.connect(120).wait_for(lambda s: s.get("scene") == "Menu", f"{tag} main menu", timeout=120)
     h = games[0][2]
     time.sleep(2)
     h.call("mp_host_ip")

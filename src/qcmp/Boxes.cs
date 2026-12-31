@@ -97,23 +97,7 @@ internal static unsafe partial class Sync
         Il2Cpp.Invoke(_rbSetKinematic, rb, (nint)(&v));
     }
 
-    private static int[] ByField(nint box)
-    {
-        var arr = Il2Cpp.Invoke(_boxGetByField, box);
-        if (arr == 0) return [];
-        long n = *(long*)(arr + 0x18);
-        var res = new int[n];
-        for (long i = 0; i < n; i++) res[i] = *(int*)(arr + 0x20 + i * 4);
-        return res;
-    }
-
-    private static nint IntArray(int[] values)
-    {
-        var newArray = (delegate* unmanaged<nint, nuint, nint>)Il2Cpp.Export("il2cpp_array_new");
-        var arr = newArray(Il2Cpp.Class("mscorlib", "System", "Int32"), (nuint)values.Length);
-        for (int i = 0; i < values.Length; i++) *(int*)(arr + 0x20 + i * 4) = values[i];
-        return arr;
-    }
+    private static int[] ByField(nint box) => Il2Cpp.IntArray(Il2Cpp.Invoke(_boxGetByField, box)) ?? [];
 
     private static void WriteInts(BinaryWriter w, int[] v) { w.Write((ushort)v.Length); foreach (var x in v) w.Write(x); }
     private static int[] ReadInts(BinaryReader r) { var v = new int[r.ReadUInt16()]; for (int i = 0; i < v.Length; i++) v[i] = r.ReadInt32(); return v; }
@@ -330,7 +314,7 @@ internal static unsafe partial class Sync
                 var noMotion = stackalloc byte[256]; // an empty DropMotion?
                 new Span<byte>(noMotion, 256).Clear();
                 _applyingBox = true;
-                try { box = Il2Cpp.Invoke(_spawnBoxAt, world, (nint)(&p), (nint)(&q), (nint)(&amount), fields.Length > 0 ? IntArray(fields) : 0, (nint)noMotion); }
+                try { box = Il2Cpp.Invoke(_spawnBoxAt, world, (nint)(&p), (nint)(&q), (nint)(&amount), fields.Length > 0 ? Il2Cpp.NewIntArray(fields) : 0, (nint)noMotion); }
                 finally { _applyingBox = false; }
                 if (box == 0) { Log.Warn($"box {id:X}: spawn failed"); return true; }
                 var nb = Register(box, id, (byte)(id >> 24));
@@ -377,7 +361,7 @@ internal static unsafe partial class Sync
                     SetKinematic(box, true);
                     ApplyBoxFlags(nb, box, flags);
                     if (*(int*)(box + _boxAmountOff) != amount)
-                        Il2Cpp.Invoke(_boxSetCarrots, box, (nint)(&amount), fields.Length > 0 ? IntArray(fields) : 0);
+                        Il2Cpp.Invoke(_boxSetCarrots, box, (nint)(&amount), fields.Length > 0 ? Il2Cpp.NewIntArray(fields) : 0);
                 }
                 return true;
             }
@@ -579,7 +563,7 @@ internal static unsafe partial class Sync
                     var counts = Il2Cpp.IntArray(Il2Cpp.Invoke(_cargoByField, world))!; // one for every field
                     Array.Clear(counts);
                     foreach (var f in of.EnumerateObject()) counts[int.Parse(f.Name)] = f.Value.GetInt32();
-                    (amount, fields) = (counts.Sum(), IntArray(counts));
+                    (amount, fields) = (counts.Sum(), Il2Cpp.NewIntArray(counts));
                 }
                 var box = Il2Cpp.Invoke(Il2Cpp.Method(_worldServiceClass, "SpawnCarrotBox", 4), world, (nint)(&p), (nint)(&q), (nint)(&amount), fields);
                 w.WriteNumber("id", box != 0 && BoxByPtr.TryGetValue(box, out var nb) ? nb.Id : -1);

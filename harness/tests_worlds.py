@@ -159,6 +159,27 @@ def _take_half(ctl) -> dict:
     return {f: n // 2 for f, n in had.items() if n > 1}
 
 
+def _all_landed(*ctls) -> None:
+    """Waits until no carrot flies any more."""
+    time.sleep(1)  # a blast launches them one after the other
+    _wait(lambda: not any(m["flying"] for ctl in ctls for m in ctl.call("carrots", timeout_ms=15000)["managers"]), 10)
+
+
+def _buy_robot(h) -> str:
+    """The host opens some gates and buys the nearest robot that works in the fields. Returns its id."""
+    me = h.call("state")["player"]["pos"]
+    h.call("add_key", amount=30)
+    for g in sorted(h.call("list", kind="gate")["items"], key=lambda g: _dist(g["pos"], me))[:6]:
+        h.call("interact", kind="gate", id=g["id"])
+        time.sleep(0.2)
+    h.call("earn", amount=500_000)
+    time.sleep(1)
+    free = [r for r in _robots(h)[0].values() if not r["purchased"] and r.get("type") != 2]
+    rid = min(free, key=lambda r: _dist(r["pos"], me))["id"]
+    h.call("robot_call", id=rid, method="Interact")
+    return rid
+
+
 def test_lever(keep: bool = False) -> bool:
     """The host pulls the lever for lost carrots while two friends play along: with a robot and a box in their hands, and
     with gifts on their way. All that is planted is what no player has, and in the end each carrot is there once."""
@@ -210,18 +231,10 @@ def test_lever(keep: bool = False) -> bool:
             return good
 
         # 1. The first friend holds a robot, the second a box. In both are carrots, as in the bags, and some lie around.
-        h.call("add_key", amount=30)
-        for g in sorted(h.call("list", kind="gate")["items"], key=lambda g: _dist(g["pos"], [x, y, z]))[:6]:
-            h.call("interact", kind="gate", id=g["id"])
-            time.sleep(0.2)
-        h.call("earn", amount=500_000)
-        time.sleep(1)
-        free = [r for r in _robots(h)[0].values() if not r["purchased"] and r.get("type") != 2]
-        rid = min(free, key=lambda r: _dist(r["pos"], [x, y, z]))["id"]
-        h.call("robot_call", id=rid, method="Interact")
+        rid = _buy_robot(h)
         for ctl in friends:
             _blast_into_bag(ctl, spots)
-        time.sleep(8)  # the rest lands
+        _all_landed(*ctls)
         robot_has, box_has = [_take_half(ctl) for ctl in friends]
         for f, n in robot_has.items():
             h.call("robot_load", id=rid, field=f, amount=n)
@@ -267,7 +280,7 @@ def test_lever(keep: bool = False) -> bool:
             ctl.call("tweaks", set={"emotes": 1})
         a.call("teleport", pos=[x, y + 0.5, z])
         _blast_into_bag(h, spots)
-        time.sleep(8)
+        _all_landed(*ctls)
         ok &= _check(bool(_wait(lambda: all(_em(ctl)["ready"] for ctl in ctls), 20)), "gifts are possible")
         meet(h, 1.5, a), meet(b, -1.5, a)
         time.sleep(2)
@@ -287,7 +300,7 @@ def test_lever(keep: bool = False) -> bool:
             loose = h.call("pull_drop", pos=[x, y, z], radius=20, count=3, timeout_ms=30000)["pulled"]
             ok &= _check(bool(_wait(lambda: all(_em(ctl)["ready"] for ctl in ctls), 20)), "gifts are possible")
             meet(b, 1.5, a)
-            time.sleep(5)  # those three land
+            _all_landed(*ctls)
             have, mine, theirs, to = players_have(), _inv(a)["carrots"], _inv(b)["carrots"], net(b)["my_id"]
             ok &= _check(loose == 3 and mine > 0 and all_there(), f"{loose} carrots lie around, the first has {mine}, the second {theirs}")
             slow.call("tune", sim_kbps=10_000, sim_delay_ms=3000)
@@ -390,16 +403,7 @@ def test_handover(keep: bool = False) -> bool:
     try:
         hp, h = _start_host(fresh=True)
         cp, c = _start_client()
-        me = h.call("state")["player"]["pos"]
-        h.call("add_key", amount=30)
-        for g in sorted(h.call("list", kind="gate")["items"], key=lambda g: _dist(g["pos"], me))[:6]:
-            h.call("interact", kind="gate", id=g["id"])
-            time.sleep(0.2)
-        h.call("earn", amount=500_000)
-        free = sorted((r for r in _robots(h)[0].values() if not r["purchased"] and r.get("type") != 2), key=lambda r: _dist(r["pos"], me))
-        rid = free[0]["id"]
-        time.sleep(1)
-        h.call("robot_call", id=rid, method="Interact")
+        rid = _buy_robot(h)
         ok &= _check(bool(_wait(lambda: _robots(c)[1]["robots_puppeted"] > 0, 15)), "the client follows the host's robot")
 
         def beside(ctl):

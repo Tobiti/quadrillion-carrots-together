@@ -108,6 +108,7 @@ internal static unsafe partial class Sync
     }
 
     private static string RobotId(nint r) => Il2Cpp.ReadString(*(nint*)(r + _robotSaveIdOff)) ?? "";
+    private static nint FindRobot(string? id) => FindAll(_robotClass).FirstOrDefault(r => RobotId(r) == id);
 
     /// <summary>Until then someone is still loading the world, or has just come in: what rests is sent as often as ever.</summary>
     private static float _newcomerUntil;
@@ -278,7 +279,7 @@ internal static unsafe partial class Sync
                     return true;
                 }
                 var rid = req.GetProperty("id").GetString();
-                var bot = FindAll(_robotClass).FirstOrDefault(x => RobotId(x) == rid);
+                var bot = FindRobot(rid);
                 if (bot == 0) { w.WriteString("error", $"no robot '{rid}'"); return false; }
                 var ok = Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(Il2Cpp.Method(_inventoryClass, "TryCarryRobot", 1), inv, bot)) != 0;
                 w.WriteBoolean("picked", ok);
@@ -290,7 +291,7 @@ internal static unsafe partial class Sync
                 // {"cmd":"robot_call","id":"<SaveId>","method":"Purchase"}: parameterless Robot method, as the game would call it.
                 // "Interact" is the local player pressing E on the robot (how players really buy one: pays and buys).
                 var id = req.GetProperty("id").GetString();
-                var r = FindAll(_robotClass).FirstOrDefault(x => RobotId(x) == id);
+                var r = FindRobot(id);
                 if (r == 0) { w.WriteString("error", $"no robot '{id}'"); return false; }
                 var name = req.GetProperty("method").GetString()!;
                 nint res = 0;
@@ -304,7 +305,7 @@ internal static unsafe partial class Sync
             case "robot_load": // {"id":"<SaveId>","field":35,"amount":4}: the robot picks up carrots of that field
             {
                 var id = req.GetProperty("id").GetString();
-                var r = FindAll(_robotClass).FirstOrDefault(x => RobotId(x) == id);
+                var r = FindRobot(id);
                 if (r == 0) { w.WriteString("error", $"no robot '{id}'"); return false; }
                 int field = req.GetProperty("field").GetInt32();
                 for (int i = req.GetProperty("amount").GetInt32(); i > 0; i--) Il2Cpp.Invoke(Il2Cpp.Method(_robotClass, "CollectCarrot", 1), r, (nint)(&field));
