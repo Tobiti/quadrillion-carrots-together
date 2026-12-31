@@ -244,14 +244,18 @@ def test_trio(keep: bool = False) -> bool:
             who.call("creature", id=i, action="hit", damage=1, lethal=False)
             for _, ctl in others:  # past 100 m the game lets go of it, and it may run away from them
                 ctl.call("teleport", pos=[at[0] + x * 0.6, at[1] + 20, at[2] + z * 0.6])
-            same = {t: 0 for t, _ in others}
+            same, unlike = {t: 0 for t, _ in others}, []
             for _ in range(6):
                 time.sleep(0.6)
                 a = _creatures(who).get(i)
                 for t, ctl in others:
                     b = _creatures(ctl).get(i)
-                    same[t] += bool(a and b and not a["sleeping"] and not b["sleeping"] and a["anim"] == b["anim"] and _dist(a["pos"], b["pos"]) < 4)
-            check(min(same.values()) >= 4, f"a mandragora woken by the {tag} runs for the others too: {same} of 6 (out there before: {out})")
+                    if a and b and not a["sleeping"] and not b["sleeping"] and a["anim"] == b["anim"] and _dist(a["pos"], b["pos"]) < 4:
+                        same[t] += 1
+                    else:
+                        me = ctl.call("state")["player"]["pos"]
+                        unlike.append(f"{t} {_dist(me, a['pos']) if a else -1:.0f} m from it: " + " / ".join(f"{v['anim']}{' asleep' * v['sleeping']} {v['pos']}" if v else "none" for v in (a, b)))
+            check(min(same.values()) >= 4, f"a mandragora woken by the {tag} runs for the others too: {same} of 6 (out there before: {out}) {'; '.join(unlike)}")
 
             got = [b - a for a, b in zip(had, scares())]
             on = who.call("entities", timeout_ms=15000)["screamer_on"]
