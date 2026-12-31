@@ -79,7 +79,7 @@ internal static unsafe partial class Sync
         var inWorld = OtherPlayers();
         // The copy with the higher revision counts. A player's own goes up by one with every change, far behind the time in ms.
         foreach (var p in inWorld)
-            if (_joinPlayerIds.TryGetValue(p.id, out var player) && _players.TryGetValue(player, out var inv))
+            if (_net!.Peers.TryGetValue(p.id, out var peer) && InvOf(peer) is { } inv)
                 inv.Rev = Math.Max(inv.Rev + 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         HostWorldChanged();
         Log.Info($"lever: {_leverPlanted} carrots and mandragoras are back; {inWorld.Count} player(s) load the world again");

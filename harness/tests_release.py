@@ -12,7 +12,8 @@ import time
 import qc
 import winshot
 from tests import (HOST_CTRL, CLIENT_CTRL, _log, _peer, start_pair, _dist, _world, _check, _wait,
-                   _start_host, _start_client, _in_gameplay)
+                   _start_host, _start_client, _open_gates)
+from tests_safety import _mod_log
 
 
 def _finish(ok, keep):
@@ -259,10 +260,7 @@ def test_robotcollect(keep: bool = False) -> bool:
         # Collector robots (type 2) gather lying carrots in the unlocked fields of their work zone (the zone where
         # they stand when bought). Open some gates, buy collectors, and drop carrots in a field of a buyer's zone.
         me = h.call("state")["player"]["pos"]
-        h.call("add_key", amount=30)
-        for g in sorted(h.call("list", kind="gate")["items"], key=lambda g: _dist(g["pos"], me))[:6]:
-            h.call("interact", kind="gate", id=g["id"])
-            time.sleep(0.3)
+        _open_gates(h)
         robots = [r for r in h.call("entities", timeout_ms=15000)["robots"] if r["id"] and not r["purchased"]]
         collectors = sorted((r for r in robots if r["type"] == 2), key=lambda r: _dist(r["pos"], me))[:4]
         for r in collectors:
@@ -308,8 +306,8 @@ def test_robotcollect(keep: bool = False) -> bool:
                 break
         a, b = _flight(c, at), _flight(h, at)
         hc = h.call("carrots", timeout_ms=15000)
-        _log(f"after the robots: client lying {a['lying']}, host lying {b['lying']} (was {start}); host robot pickups sent "
-             f"{hc.get('robot_pickups_sent')}, Robot.CollectCarrot calls {hc.get('robot_collects')}")
+        _log(f"after the robots: client lying {a['lying']}, host lying {b['lying']} (was {start}); Robot.CollectCarrot calls "
+             f"{hc.get('robot_collects')}")
         ok &= _check(gone, "the host's robots collected the client's dropped carrots")
         ok &= _check(bool(_wait(lambda: _flight(c, at)["lying"] == 0, timeout=10)), "and they're gone for the client too")
     except Exception as e:  # noqa: BLE001
@@ -338,9 +336,7 @@ def test_bigjoin(keep: bool = False) -> bool:
         _log(f"client joined in {took:.0f} s (incl. launch); host join stats {j}")
         ok &= _check(j.get("worlds_sent", 0) >= 1, "the host sent the world once")
         ok &= _check(c.call("state")["net"]["join"]["status"] == "joined", "the client finished joining")
-        log = (qc.RUNS / "host").glob("qcmp*.log")
-        text = "\n".join(p.read_text(errors="replace") for p in log)
-        prog = [l for l in text.splitlines() if "transfer" in l.lower() or "sending the world" in l]
+        prog = [l for l in _mod_log("host").splitlines() if "transfer" in l.lower() or "sending the world" in l]
         for line in prog[-6:]:
             _log("  host log: " + line.strip()[:200])
         # Still connected and in sync after the big transfer, on the same slow link.

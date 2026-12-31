@@ -10,12 +10,14 @@ namespace Qcmp;
 /// </summary>
 internal static class Tweaks
 {
-    /// <summary>Client to host: empty, "send me your values". Host to clients: one float per gameplay option.</summary>
+    /// <summary>Client to host: empty, "send me your values". Host to clients: one float per gameplay option, then whether the
+    /// boss's carrots are for everyone (1.0.2 doesn't look at that, nor send it).</summary>
     public const byte EvTweaks = 90;
 
     private static float[] _own = Option.Defaults();
     private static float[]? _host;                      // client: what the host sent
     private static float[] _active = Vanilla();
+
     private static string _ini = "";
     private static (Net? net, int connection) _asked;
 
@@ -30,9 +32,13 @@ internal static class Tweaks
     public static float Own(int option) => _own[option];
     /// <summary>In a host's game: its values, or null until they arrive.</summary>
     public static float[]? FromHost => _host;
+    /// <summary>In a host's game: the boss's carrots are for everyone there (Loot.cs).</summary>
+    public static bool HostSharesLoot { get; private set; }
     public static int MaxPlayers => (int)_own[Option.MaxPlayers];
     /// <summary>In a game this player hosts: from how many players on the boss's health stops growing.</summary>
     public static int BossPlayers => (int)_own[Option.BossPlayers];
+    /// <summary>In a game this player hosts: everyone sees what a hit knocks out of the boss, and can pick it up (Loot.cs).</summary>
+    public static bool BossCarrots => _own[Option.BossCarrots] != 0;
     public static bool NameTags => _own[Option.NameTags] != 0;
     public static bool OwnBody => _own[Option.OwnBody] != 0;
     public static bool ChatOn => _own[Option.Chat] != 0;
@@ -52,17 +58,17 @@ internal static class Tweaks
     {
         var net = Session.Net;
         bool client = net is { IsHost: false };
-        if (!client) _host = null;
+        if (!client) (_host, HostSharesLoot) = (null, false);
         Net.ClientLimit = MaxPlayers - 1;
         var now = Vanilla();
         for (int i = Option.FirstGameplay; i <= Option.LastGameplay; i++)
             if (Problem[i].Length == 0)
                 now[i] = client ? _host?[i] ?? 1 : _own[Option.Tweaks] != 0 ? _own[i] : 1;
-        if (now.AsSpan().SequenceEqual(_active)) return;
-        bool robots = now[Option.RobotSpeed] != _active[Option.RobotSpeed];
+        bool changed = !now.AsSpan().SequenceEqual(_active), robots = now[Option.RobotSpeed] != _active[Option.RobotSpeed];
         _active = now;
-        Log.Info($"options: {(client ? "the host's" : "own")} values in force: " + string.Join(", ",
-            Enumerable.Range(Option.FirstGameplay, Option.LastGameplay).Select(i => $"{Option.All[i].Key}={Option.Text(now[i])}")));
+        if (changed)
+            Log.Info($"options: {(client ? "the host's" : "own")} values in force: " + string.Join(", ",
+                Enumerable.Range(Option.FirstGameplay, Option.LastGameplay).Select(i => $"{Option.All[i].Key}={Option.Text(now[i])}")));
         if (net is { IsHost: true }) net.SendEvent(Packet());
         if (robots) Sync.ReapplyRobotSpeed();
     }
@@ -74,6 +80,7 @@ internal static class Tweaks
         {
             w.Write(EvTweaks);
             for (int i = Option.FirstGameplay; i <= Option.LastGameplay; i++) w.Write(_active[i]);
+            w.Write(Sync.SharesLoot);
         }
         return ms.ToArray();
     }
@@ -101,6 +108,7 @@ internal static class Tweaks
             return;
         }
         _host = v;
+        HostSharesLoot = r.BaseStream.Position < r.BaseStream.Length && r.ReadBoolean();
         Refresh();
     }
 

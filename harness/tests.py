@@ -416,6 +416,20 @@ def _in_gameplay(s) -> bool:
     return s.get("player") is not None and s.get("scene") not in ("Bootstrap", "Menu")
 
 
+def _joined(s) -> bool:
+    """In the world of the host."""
+    return _in_gameplay(s) and (s.get("net") or {}).get("join", {}).get("status") == "joined"
+
+
+def _open_gates(h, n: int = 6) -> None:
+    """The host opens the gates nearest to it: robots work, and can be put down, only in fields that are open."""
+    h.call("add_key", amount=30)
+    me = h.call("state")["player"]["pos"]
+    for g in sorted(h.call("list", kind="gate")["items"], key=lambda g: _dist(g["pos"], me))[:n]:
+        h.call("interact", kind="gate", id=g["id"])
+        time.sleep(0.2)
+
+
 def _new_game(ctl, name: str) -> None:
     """Press New Game; the menu can ignore a press that comes too early, so retry until the load starts."""
     for attempt in range(6):
@@ -463,7 +477,7 @@ def test_join(keep: bool = False) -> bool:
         h.call("earn", amount=5)
         h.call("field_add", id=35, amount=1)
         _log("host earned 5 and sold 1 during the join")
-        s = c.wait_for(lambda s: _in_gameplay(s) and s["net"]["join"]["status"] == "joined",
+        s = c.wait_for(_joined,
                        "client joined", timeout=180)
         _log(f"client joined: {s['net']['join']} pos={s['player']['pos']}")
         f35 = lambda w: next(((f["sold"], f["pulled"]) for f in w["fields"] if f["id"] == 35), None)
@@ -498,7 +512,7 @@ def test_join(keep: bool = False) -> bool:
         h.call("field_add", id=35, amount=2)
         time.sleep(0.5)  # the client's is on its slow way to the disk, the next one goes fast
         _tune(h, save_slow_ms=0)
-        c.wait_for(lambda s: _in_gameplay(s) and s["net"]["join"]["status"] == "joined", "client joined again", timeout=180)
+        c.wait_for(_joined, "client joined again", timeout=180)
         ok &= _check(f35(_world(h))[0] == sold + 3, f"field 35 on the host: {sold} and 3 more")
         ok &= _converge(h, c, f35, "field 35 after a join between two autosaves", timeout=10)
         _tune(c, auto_join=True)
@@ -882,7 +896,7 @@ def test_ipjoin(keep: bool = False) -> bool:
         check(s["scene"] == "Menu" and s["mp"]["phase"] == "Idle", "the client stays at the main menu, out of the game")
         check(bool(_wait_until(lambda: _peer(h.call("state"), 1) is None, 10)), "the host sees the client leave")
         c.call("mp_join_ip", address="127.0.0.1")
-        c.wait_for(lambda s: (s.get("net") or {}).get("join", {}).get("status") == "joined" and _in_gameplay(s), "client joined again", timeout=120)
+        c.wait_for(_joined, "client joined again", timeout=120)
 
         # The host stops hosting: the client hears it and keeps playing alone.
         h.call("mp_leave")
@@ -971,17 +985,22 @@ def _start_host(fresh: bool):
         _new_game(h, "host")
         _stand_up("host", hp, h)
     else:
-        for attempt in range(6):
-            time.sleep(2)
-            h.call("call", **{"class": "QuadrillionCarrots.UI.MenuScreen", "method": "OnContinueButton"})
-            try:
-                h.wait_for(lambda s: s.get("scene") != "Menu", "host leaving the menu", timeout=20)
-                break
-            except Exception:  # noqa: BLE001
-                _log(f"host: Continue press {attempt + 1} ignored, retrying")
-        h.wait_for(_in_gameplay, "host in gameplay", timeout=180)
-        _log("host: continued its saved world")
+        _continue_game(h)
     return hp, h
+
+
+def _continue_game(h) -> None:
+    """The host presses Continue at the main menu, until it is in its saved world."""
+    for attempt in range(6):
+        time.sleep(2)
+        h.call("call", **{"class": "QuadrillionCarrots.UI.MenuScreen", "method": "OnContinueButton"})
+        try:
+            h.wait_for(lambda s: s.get("scene") != "Menu", "host leaving the menu", timeout=20)
+            break
+        except Exception:  # noqa: BLE001
+            _log(f"host: Continue press {attempt + 1} ignored, retrying")
+    h.wait_for(_in_gameplay, "host in gameplay", timeout=180)
+    _log("host: continued its saved world")
 
 
 def _begin_client():
@@ -1000,7 +1019,7 @@ def _begin_client():
 def _start_client():
     """Client (auto-join from the main menu) until it has loaded the host's world."""
     cp, c = _begin_client()
-    s = c.wait_for(lambda s: _in_gameplay(s) and (s.get("net") or {}).get("join", {}).get("status") == "joined",
+    s = c.wait_for(_joined,
                    "client joined", timeout=240)
     time.sleep(1.5)  # inventory applied and first report sent
     return cp, c
@@ -1271,3 +1290,4 @@ from tests_content import *  # noqa: E402,F401,F403  pictures, models and sounds
 from tests_modemotes import *  # noqa: E402,F401,F403  emotes, sounds and messages of mods, with a second player
 from tests_mods import *  # noqa: E402,F401,F403  the Mods page, same-mods check
 from tests_worlds import *  # noqa: E402,F401,F403  worlds that change under a session, players who go away
+from tests_door import *  # noqa: E402,F401,F403  the password of a game hosted by IP address, removing players

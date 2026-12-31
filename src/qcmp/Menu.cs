@@ -16,7 +16,7 @@ internal static unsafe partial class Menu
     private static readonly Unity.Color Dark = new(0.224f, 0.365f, 0.247f); // the game's text on light backgrounds
 
     private enum Tab { Play, Character, Difficulty, Options, Mods }
-    private enum View { Main, HostChoice, Join, Absent } // steps of the Play tab
+    private enum View { Main, HostChoice, Join, Absent, Remove } // steps of the Play tab
     private enum Kind { Button, Switch, Choice }
 
     /// <summary>A line of a tab. A Switch has two choices (off, on).</summary>
@@ -47,7 +47,8 @@ internal static unsafe partial class Menu
             _lastCheckFrame = frame;
             var menu = scene == "Menu" ? Unity.FindAny(_menuScreenClass) : 0;
             bool inMenu = menu != 0;
-            if (!inMenu) menu = Unity.FindAny(_pauseScreenClass);
+            // The search goes over everything in the world, for 2 to 4 ms: not while nothing says that the pause menu may be there.
+            if (!inMenu && (_visible || !Chat.CursorLocked() || Sync.PausedLately)) menu = Unity.FindAny(_pauseScreenClass);
             _visible = menu != 0;
             if (!_visible) { Emotes.StopListening(); CloseScreen(); return; }
             LanguageTick();
@@ -66,9 +67,9 @@ internal static unsafe partial class Menu
             };
             // Something the player must see (an accepted invite, a refusal, an error) opens the screen by itself, once.
             var alert = $"{Session.State is Session.Phase.JoiningLobby or Session.Phase.Client}|{Session.PendingLobby}|" +
-                        $"{net?.RejectedBy}|{net?.ModMismatch.Length > 0}|{Session.LastError}";
+                        $"{net?.Refused ?? Net.Refusal.None}|{Session.LastError}";
             // Not while they're turning on the host's mods one by one: that tab says what is left.
-            if (alert != _alert && alert != "False|0||False|" && !(ScreenShown && _tab == Tab.Mods)) Open(Tab.Play);
+            if (alert != _alert && alert != "False|0|None|" && !(ScreenShown && _tab == Tab.Mods)) Open(Tab.Play);
             _alert = alert;
             ShowRows();
         }
@@ -134,7 +135,7 @@ internal static unsafe partial class Menu
     {
         for (int i = Option.MaxPlayers; i < Option.All.Length; i++) AddOption(i);
         AddButton(Tr("Reset to default"), () => Tweaks.Reset(Option.MaxPlayers, Option.All.Length - 1));
-        return Saved(Tr("The two numbers of players count for games you host."));
+        return Saved(Tr("The two numbers of players and the boss's carrots count for games you host."));
     }
 
     private static string Saved(string status) => Tweaks.SaveError.Length > 0 ? status + "\n" + Tweaks.SaveError : status;
@@ -147,7 +148,7 @@ internal static unsafe partial class Menu
             if (label.StartsWith("[ON] ")) _rows.Add(new(Kind.Switch, label[5..], OffOn, 1, _ => action()));
             else if (label.StartsWith("[OFF] ")) _rows.Add(new(Kind.Switch, label[6..], OffOn, 0, _ => action()));
             else AddButton(label, action);
-        return Session.Net is { Connected: false, ModMismatch: { Length: > 0 } mismatch } ? $"{mismatch}\n\n{status}" : status;
+        return Session.Net is { Refused: Net.Refusal.OtherMods } net ? $"{net.ModMismatch}\n\n{status}" : status;
     }
 
     // ---------------------------------------------------------------- hosting and joining
@@ -158,7 +159,15 @@ internal static unsafe partial class Menu
         string status;
         var absent = inMenu ? [] : Sync.Absent();
         if (_view == View.Absent && absent.Count == 0) _view = View.Main;
-        if (_view == View.Absent)
+        var removable = net is { IsHost: true } ? net.Peers.Values.ToList() : [];
+        if (_view == View.Remove && removable.Count == 0) _view = View.Main;
+        if (_view == View.Remove)
+        {
+            status = Tr("Choose who has to leave. They can't come back until you let them, or host anew.");
+            foreach (var p in removable) items.Add((p.Name, () => { net!.Remove(p.Id); _view = View.Main; }));
+            items.Add((Tr("Back"), Back));
+        }
+        else if (_view == View.Absent)
         {
             status = Tr("These players aren't here. Choose one, and what they have in this world is yours. If they come back, they start with an empty inventory.");
             foreach (var (id, name, things) in absent) items.Add(($"{name} ({things})", () => Sync.TakeOver(id)));
@@ -168,10 +177,10 @@ internal static unsafe partial class Menu
         {
             status = net == null ? (Session.LastError.Length > 0 ? Session.LastError : Tr("Multiplayer is off (role = off in QCMP\\qcmp.ini)."))
                 : net.IsHost ? Trf($"Hosting over UDP. {Players(net)}")
-                : !net.Connected ? (net.RejectedBy.Length > 0 ? Mismatch(net, Tr("The host"))
-                    : net.Lost ? Tr("Lost the host. Reconnecting over UDP...") : Tr("Looking for the host over UDP..."))
+                : WhyNot(net, Tr("The host"), items)
+                ?? (!net.Connected ? (net.Lost ? Tr("Lost the host. Reconnecting over UDP...") : Tr("Looking for the host over UDP..."))
                 : Sync.JoinStatus == "rejoining" ? Tr("Reconnected: reloading the host's world...")
-                : Trf($"Connected over UDP. {Players(net)}");
+                : Trf($"Connected over UDP. {Players(net)}"));
         }
         else if (Session.IpSession || _view != View.Main || !Steam.Ready)
         {
@@ -206,8 +215,8 @@ internal static unsafe partial class Menu
                 items.Add((Tr("Cancel"), Session.Leave));
                 break;
             case Session.Phase.Client:
-                status = !net!.Connected ? (net.RejectedBy.Length > 0 ? Mismatch(net, Session.HostName)
-                    : Session.LastError.Length > 0 ? Session.LastError : Trf($"Connecting to {Session.HostName}..."))
+                status = WhyNot(net!, Session.HostName, items)
+                    ?? (!net!.Connected ? (Session.LastError.Length > 0 ? Session.LastError : Trf($"Connecting to {Session.HostName}..."))
                     : Sync.JoinStatus switch
                     {
                         "joined" or "idle" when !inMenu => Trf($"Playing in {Session.HostName}'s world. {Players(net)}"),
@@ -216,14 +225,19 @@ internal static unsafe partial class Menu
                         "loading" => Tr("Loading the world..."),
                         "rejoining" => Trf($"Reconnected to {Session.HostName}: reloading their world..."),
                         _ => Trf($"Connected to {Session.HostName}."),
-                    };
+                    });
                 items.Add((Tr("Leave"), Session.Leave));
                 break;
             default:
                 status = "";
                 break;
         }
-        if (absent.Count > 0 && _view == View.Main) items.Add((Tr("Take over an absent player's things"), () => _view = View.Absent));
+        if (_view == View.Main)
+        {
+            if (absent.Count > 0) items.Add((Tr("Take over an absent player's things"), () => _view = View.Absent));
+            if (removable.Count > 0) items.Add((Tr("Remove a player"), () => _view = View.Remove));
+            if (net is { IsHost: true, Removed: > 0 }) items.Add((Tr("Let removed players back in"), net.LetRemovedBack));
+        }
 
         if (net != null && !net.IsHost && net.Connected && net.HostVersion != Mod.Version)
             status += "\n" + Trf($"The host has mod version {(net.HostVersion.Length > 0 ? net.HostVersion : "< 1.0")}, you have {Mod.Version}.");
@@ -237,8 +251,46 @@ internal static unsafe partial class Menu
     {
         _tab = Tab.Play;
         _view = View.Join;
-        if (!Chat.FieldOpen) Chat.OpenField(Session.LastAddress);
+        if (!Chat.Typing(Chat.Box.Address)) Chat.OpenField(Chat.Box.Address, Session.LastAddress);
         _lastCheckFrame = 0;
+    }
+
+    /// <summary>Test hook and the password line's click: start typing the password.</summary>
+    public static void OpenPasswordBox()
+    {
+        _tab = Tab.Play;
+        if (!Chat.Typing(Chat.Box.Password)) Chat.OpenField(Chat.Box.Password, "");
+        _lastCheckFrame = 0;
+    }
+
+    /// <summary>The line for a password. What is typed isn't on it: the lines a player clicks are in the log.</summary>
+    private static (string label, Action action) PasswordRow(string label) =>
+        (Chat.Typing(Chat.Box.Password) ? Trf($"Password: {new string('*', Chat.Draft.Length)}_") : label, OpenPasswordBox);
+
+    /// <summary>For the games this player hosts by IP address: what friends have to type.</summary>
+    private static string OwnPassword(List<(string label, Action action)> items)
+    {
+        items.Add(PasswordRow(Session.Password.Length > 0 ? Tr("Change the password") : Tr("Set a password")));
+        return Chat.Typing(Chat.Box.Password) ? Trf($"New password: {Chat.Draft}_ (Enter sets it, empty = none, Esc cancels)")
+            : Session.Password.Length > 0 ? Trf($"Password for your friends: {Session.Password}")
+            : Tr("No password: whoever has your address and the mod can come in.");
+    }
+
+    /// <summary>Why the host doesn't let us in, and what can be done about it; null: it does, or hasn't answered yet.</summary>
+    private static string? WhyNot(Net net, string host, List<(string label, Action action)> items)
+    {
+        if (net.PasswordWanted)
+        {
+            items.Add(PasswordRow(Tr("Type the password")));
+            return (net.Refused == Net.Refusal.WrongPassword ? Tr("That's not the password.") + "\n" : "") + Tr("The host set a password. Click the line below, type it and press Enter.");
+        }
+        return net.Refused switch
+        {
+            Net.Refusal.Removed => Tr("The host removed you from the game."),
+            Net.Refusal.OtherMods => net.ModMismatch,
+            Net.Refusal.OtherVersion => Session.OtherVersion(host, net.RejectedBy),
+            _ => null,
+        };
     }
 
     private static void Back()
@@ -258,15 +310,15 @@ internal static unsafe partial class Menu
             {
                 var mine = Session.LocalAddresses();
                 items.Add((Tr("Stop hosting"), Session.Leave));
-                return Trf($"Hosting by IP address on UDP port {Session.Port}. {Players(net)}") + "\n" +
+                return Trf($"Hosting by IP address on UDP port {Session.Port}. {Players(net)}") + "\n" + OwnPassword(items) + "\n" +
                        (mine.Count > 0 ? Trf($"Friends on your network (or VPN) type: {string.Join("  /  ", mine)}") + "\n" : "") +
                        Trf($"Over the internet they type your public IP, and your router must forward UDP port {Session.Port} to this PC.") +
                        (inMenu ? "\n" + Tr("Start or continue a game: friends join your world.") : "");
             }
+            var refused = WhyNot(net, Session.HostName, items);
             items.Add((Tr("Leave"), Session.Leave));
-            if (!net.Connected && net.ModMismatch.Length > 0) return net.ModMismatch;
-            if (Session.LastError.Length > 0 && !net.Connected) return Session.LastError;
-            return !net.Connected ? (net.RejectedBy.Length > 0 ? Mismatch(net, Session.HostName) : Trf($"Connecting to {Session.HostName}..."))
+            if (refused != null) return refused;
+            return !net.Connected ? (Session.LastError.Length > 0 ? Session.LastError : Trf($"Connecting to {Session.HostName}..."))
                 : Sync.JoinStatus switch
                 {
                     "joined" or "idle" when !inMenu => Trf($"Playing in {Session.HostName}'s world. {Players(net)}"),
@@ -284,18 +336,20 @@ internal static unsafe partial class Menu
             case View.HostChoice:
                 if (Steam.Ready) items.Add((Tr("Host on Steam (invite friends)"), () => { _view = View.Main; Session.Host(); }));
                 items.Add((Tr("Host by IP address"), () => { _view = View.Main; Session.HostByIp(); }));
+                string password = OwnPassword(items);
                 items.Add((Tr("Back"), Back));
                 return steamNote + (Session.LastError.Length > 0 ? Session.LastError + "\n" : "") +
                        Tr("Steam: your Steam friends join from their panel.") + "\n" +
-                       Trf($"IP address: friends type your IP address (UDP port {Session.Port}).");
+                       Trf($"IP address: friends type your IP address (UDP port {Session.Port}).") + " " + password;
             case View.Join when inMenu:
             {
-                var typed = Chat.FieldOpen ? Chat.Draft : Session.LastAddress;
-                items.Add((Chat.FieldOpen ? $"IP: {typed}_" : typed.Length > 0 ? Trf($"IP: {typed}  (click to change)") : Tr("IP: click to type the address"), OpenAddressBox));
-                if (!Chat.FieldOpen && typed.Length > 0) items.Add((Trf($"Connect to {typed}"), () => Session.JoinByIp(typed)));
+                bool typing = Chat.Typing(Chat.Box.Address);
+                var typed = typing ? Chat.Draft : Session.LastAddress;
+                items.Add((typing ? $"IP: {typed}_" : typed.Length > 0 ? Trf($"IP: {typed}  (click to change)") : Tr("IP: click to type the address"), OpenAddressBox));
+                if (!typing && typed.Length > 0) items.Add((Trf($"Connect to {typed}"), () => Session.JoinByIp(typed)));
                 items.Add((Tr("Back"), Back));
                 return steamNote + (Session.LastError.Length > 0 ? Session.LastError + "\n" : "") +
-                       (Chat.FieldOpen ? Tr("Type the host's IP address, then press Enter to connect (Esc cancels).")
+                       (typing ? Tr("Type the host's IP address, then press Enter to connect (Esc cancels).")
                                        : Trf($"The host's IP address, like 192.168.1.20 (add :port if it isn't {Session.Port})."));
             }
             default:
@@ -305,9 +359,6 @@ internal static unsafe partial class Menu
                 return steamNote + (Session.LastError.Length > 0 ? Session.LastError : Tr("Host a game, or join a friend's by their IP address."));
         }
     }
-
-    private static string Mismatch(Net net, string host) => net.ModMismatch.Length > 0 ? net.ModMismatch :
-        Session.OtherVersion(host, net.RejectedBy);
 
     private static string Players(Net net)
     {

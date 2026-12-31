@@ -96,7 +96,7 @@ internal sealed unsafe class CarrotView
     {
         /// <summary>Dug up in the host's world, still planted here.</summary>
         StillPlanted,
-        /// <summary>Dug up here, still planted in the host's world.</summary>
+        /// <summary>Dug up here, but not in the host's world: still planted there, or nowhere.</summary>
         HostPlanted,
         /// <summary>Lies here, but not in the host's world.</summary>
         Ghost,
@@ -118,7 +118,7 @@ internal sealed unsafe class CarrotView
                     res.Add(((key << BlockBits) + (w << 6) + BitOperations.TrailingZeroCount(bits), what));
             }
             Add(host.Dug[w] & ~dug & inChunk, Wrong.StillPlanted);
-            Add(dug & ~host.Dug[w] & host.InChunk[w], Wrong.HostPlanted);
+            Add(dug & ~host.Dug[w], Wrong.HostPlanted);
             Add(dug & inChunk & host.Dug[w] & ~host.InChunk[w], Wrong.Ghost);
             Add(host.Dug[w] & host.InChunk[w] & dug & ~inChunk, Wrong.Missing);
         }

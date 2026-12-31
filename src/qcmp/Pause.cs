@@ -12,6 +12,10 @@ internal static unsafe partial class Sync
     private static nint _worldPauseOrig, _worldPauseAudioOrig;
     public static int PausesSkipped;
     private static nint _getTimeScale;
+    private static long _pausedMs;
+
+    /// <summary>The game asked for a pause a moment ago: the pause menu is about to come up, if it isn't there yet.</summary>
+    public static bool PausedLately => NowMs - _pausedMs < 2000;
 
     private static void WritePause(System.Text.Json.Utf8JsonWriter w)
     {
@@ -36,6 +40,7 @@ internal static unsafe partial class Sync
     /// <summary>True when others are playing: the pause menu opens but time goes on.</summary>
     private static bool KeepRunning()
     {
+        _pausedMs = NowMs;
         try
         {
             var net = _net;

@@ -107,14 +107,19 @@ internal static unsafe class Il2Cpp
     }
 
     /// <summary>Elements of a System.Collections.Generic.List of reference types.</summary>
-    public static List<nint> ListItems(nint list)
+    public static List<nint> ListItems(nint list) => [.. ListSpan(list)];
+
+    /// <summary>The same in place, without a copy: only while nothing changes the list.</summary>
+    public static ReadOnlySpan<nint> ListSpan(nint list) =>
+        list == 0 ? default : new((void*)(*(nint*)(list + 0x10) + 0x20), *(int*)(list + 0x18));
+
+    /// <summary>Empties a List. Returns how many were in it.</summary>
+    public static int EmptyList(nint list)
     {
-        if (list == 0) return [];
-        var items = *(nint*)(list + 0x10);
-        int size = *(int*)(list + 0x18);
-        var result = new List<nint>(size);
-        for (int i = 0; i < size; i++) result.Add(*(nint*)(items + 0x20 + i * 8));
-        return result;
+        if (list == 0) return 0;
+        int n = *(int*)(list + 0x18);
+        *(int*)(list + 0x18) = 0;
+        return n;
     }
 
     /// <summary>Elements of a reference-type array.</summary>

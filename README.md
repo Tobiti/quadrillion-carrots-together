@@ -130,11 +130,19 @@ works like the game's Settings: Q and E change the tab, Esc goes back.
   `host:port`) and press **Enter**. The last address is remembered.
 - Over the internet friends type the host's public IP, and the host's router must forward that UDP port to the
   host's PC. Windows may ask to let the game through the firewall the first time.
+- **Password:** without one, whoever has your address and the mod can come in. **Set a password** is under **Host a game**
+  and on the screen while you host; friends are asked for it when they join. It is kept in `qcmp.ini` (`password`) and
+  never sent over the network itself, but what you play isn't encrypted. Friends with 1.0.2 can't get into a game that has one.
+
+**Removing a player** works on Steam too: while you host, press **Remove a player** on the Multiplayer screen, then the
+player. They can't come back until you press **Let removed players back in** or host anew. By IP address that goes for
+everyone at theirs who isn't in the game already.
 
 The same works from settings alone, without the screen:
 
 - **Host:** set `role = host` in `QCMP\qcmp.ini`, start the game, Continue or start a New Game.
-- **Friends:** set `role = client` and `host = <host's IP>`, start the game and wait on the main menu: the
+  `password = <...>` asks friends for one.
+- **Friends:** set `role = client` and `host = <host's IP>` (and the host's `password`), start the game and wait on the main menu: the
   host's world downloads and loads by itself (`join = 1`). It works while the host is already playing.
   Going back to the main menu loads it again; close the game to stop.
   The client copy of the world lives in `QCMP\client-save`, so a friend's own save is never touched.
@@ -165,13 +173,14 @@ where you can also type values in between (with a point: `1.5`).
 | `robot_speed` | 0.5 to 3 | 1 | How fast robots travel |
 | `max_players` | 2 to 17 | 17 | Players in a game you host, you included. On Steam a higher number counts from the next time you host |
 | `boss_players` | 1 to 17 | 17 | From how many players on [the boss's health](#the-boss) stops growing in a game you host. 1 = it never grows, 17 = no limit |
+| `boss_carrots` | 0 or 1 | 0 | In a game you host: 1 = everyone sees [the carrots knocked out of the boss](#the-boss) and can pick them up |
 | `name_tags` | 0 or 1 | 1 | Names above the other players |
 | `chat` | 0 or 1 | 1 | In-game chat |
 | `emotes` | 0 or 1 | 1 | Emotes and interactions. At 0 there is no wheel, and nobody can pat or hug you or give you carrots |
 | `own_body` | 0 or 1 | 1 | Your own animal in first person: its paws on the tools, its body when you look down |
 
 - In multiplayer the **host's** gameplay options count for everyone. Friends see them in their screen but can't change
-  them, and get their own back when they leave. The last six settings are each player's own.
+  them, and get their own back when they leave. The last seven settings are each player's own.
 - **The coins are real:** what you earn, save or lose through the multipliers goes into the host's saved world and stays
   there, also after you turn the options off. Copy your save first if that matters to you.
 - An option a game update broke shows "not available" and does nothing; the log says why.
@@ -222,7 +231,10 @@ it by 1.5. The host can end that at any number of players: **Options**, Players 
 | --- | :-: | :-: | :-: | :-: | :-: |
 | Health | x1 | x1.5 | x2.25 | x3.38 | x5.06 |
 
-The carrots your hits knock out of it are yours to pick up; the others don't see them. Its reward is there for everyone.
+The carrots your hits knock out of it are yours to pick up; the others don't see them. The host can share them: with
+**Options**, The boss's carrots are for everyone (`boss_carrots`), everyone sees the same ones, whoever hit, and each can be
+picked up once. If two players grab one at the same moment, the host's game decides who keeps it. A player on 1.0.2 or older
+still only sees their own. The boss's reward is there for everyone.
 
 ## Your own inventory
 

@@ -108,6 +108,7 @@ internal static unsafe partial class Sync
     }
 
     private static string RobotId(nint r) => Il2Cpp.ReadString(*(nint*)(r + _robotSaveIdOff)) ?? "";
+    private static nint FindRobot(string? id) => FindAll(_robotClass).FirstOrDefault(r => RobotId(r) == id);
 
     /// <summary>Until then someone is still loading the world, or has just come in: what rests is sent as often as ever.</summary>
     private static float _newcomerUntil;
@@ -123,7 +124,7 @@ internal static unsafe partial class Sync
         if (!busy && _net is { IsHost: true } net) ReleaseHeldBy(id => !net.Peers.ContainsKey(id));
         if (!busy) { TakeBackBoxes(); RobotTick(dt); CreatureTick(dt); BossTick(dt); }
         WalletTick();
-        if (!busy) { FieldTick(); ElevatorTick(); PropellerTick(); ObjectivesTick(Unity.RealTime); }
+        if (!busy) { FieldTick(); ElevatorTick(); PropellerTick(); ObjectivesTick(Unity.RealTime); LootTick(); }
     }
 
     private static void OnStream(byte origin, byte[] payload)
@@ -145,7 +146,7 @@ internal static unsafe partial class Sync
         }
     }
 
-    private static bool ApplyMoverEvent(byte origin, Ev kind, BinaryReader r) => ApplyFlightEvent(kind, r) || ApplyBoxEvent(kind, r) || ApplyRobotEvent(kind, r) || ApplyElevatorEvent(kind, r) || ApplyPropellerEvent(kind, r) || ApplyBeaconEvent(origin, kind, r)
+    private static bool ApplyMoverEvent(byte origin, Ev kind, BinaryReader r) => ApplyFlightEvent(kind, r) || ApplyLootEvent(origin, kind, r) || ApplyBoxEvent(kind, r) || ApplyRobotEvent(kind, r) || ApplyElevatorEvent(kind, r) || ApplyPropellerEvent(kind, r) || ApplyBeaconEvent(origin, kind, r)
         || ApplyExpansionEvent(kind, r) || ApplyObjectiveEvent(kind, r);
 
     private static bool? HandleMoverCommand(string cmd, JsonElement req, Utf8JsonWriter w)
@@ -158,6 +159,7 @@ internal static unsafe partial class Sync
         if (HandleExpansionCommand(cmd, req, w) is bool thing) return thing;
         if (HandleObjectiveCommand(cmd, req, w) is bool objective) return objective;
         if (HandleBossCommand(cmd, req, w) is bool boss) return boss;
+        if (HandleLootCommand(cmd, req, w) is bool loot) return loot;
         switch (cmd)
         {
             case "entities":
@@ -185,12 +187,16 @@ internal static unsafe partial class Sync
                 var pos = req.GetProperty("pos").ReadVec();
                 float radius = req.TryGetProperty("radius", out var lr) ? lr.GetSingle() : 5f;
                 int max = req.TryGetProperty("max", out var lm) ? lm.GetInt32() : 1000, lost = 0;
-                foreach (var (m, name) in ManagerEntries())
+                foreach (var m in Managers())
                 {
-                    var pick = new PidSet();
-                    foreach (var ((_, pid), at) in LooseNear([(m, name)], pos))
-                        if (lost + pick.Count < max && at.DistanceTo(pos) <= radius) pick.Add(pid);
-                    if (pick.Count > 0) lost += RemoveFromChunks(m, pick).Count;
+                    var pick = new HashSet<int>();
+                    foreach (var chunk in LooseChunks(m))
+                    {
+                        var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
+                        for (int i = 0; i < len && lost + pick.Count < max; i++)
+                            if (PoseAt(chunk, i).Pos.DistanceTo(pos) <= radius && IsCollected(m, ((int*)ptr)[i])) pick.Add(((int*)ptr)[i]);
+                    }
+                    lost += RemoveFromChunks(m, pick).Count;
                 }
                 w.WriteNumber("lost", lost);
                 return true;
@@ -202,16 +208,13 @@ internal static unsafe partial class Sync
                 float radius = req.TryGetProperty("radius", out var rr) ? rr.GetSingle() : 5f;
                 int max = req.TryGetProperty("max", out var mx) ? mx.GetInt32() : 1000, taken = 0;
                 foreach (var m in Managers())
-                    foreach (var chunk in Il2Cpp.ListItems(*(nint*)(m + _cmbChunkListOff)))
+                    foreach (var chunk in LooseChunks(m))
                     {
                         var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
                         for (int i = len - 1; i >= 0 && taken < max; i--)
                         {
-                            if (!IsCollected(m, ((int*)ptr)[i])) continue;
-                            nint matrices = *(nint*)(chunk + _chunkMatricesOff);
-                            var mat = (float*)(*(nint*)matrices) + i * 16; // Matrix4x4, column-major: translation at 12..14
-                            var at = new Vec3(mat[12], mat[13], mat[14]);
-                            if (MathF.Abs(at.X - pos.X) > radius || MathF.Abs(at.Z - pos.Z) > radius) continue;
+                            var at = PoseAt(chunk, i).Pos;
+                            if (MathF.Abs(at.X - pos.X) > radius || MathF.Abs(at.Z - pos.Z) > radius || !IsCollected(m, ((int*)ptr)[i])) continue;
                             int index = i; byte no = 0;
                             Il2Cpp.Invoke(_removeCarrotAt, m, chunk, (nint)(&index), (nint)(&no), DropTool(), 0); // null throws
                             (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
@@ -277,7 +280,7 @@ internal static unsafe partial class Sync
                     return true;
                 }
                 var rid = req.GetProperty("id").GetString();
-                var bot = FindAll(_robotClass).FirstOrDefault(x => RobotId(x) == rid);
+                var bot = FindRobot(rid);
                 if (bot == 0) { w.WriteString("error", $"no robot '{rid}'"); return false; }
                 var ok = Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(Il2Cpp.Method(_inventoryClass, "TryCarryRobot", 1), inv, bot)) != 0;
                 w.WriteBoolean("picked", ok);
@@ -289,7 +292,7 @@ internal static unsafe partial class Sync
                 // {"cmd":"robot_call","id":"<SaveId>","method":"Purchase"}: parameterless Robot method, as the game would call it.
                 // "Interact" is the local player pressing E on the robot (how players really buy one: pays and buys).
                 var id = req.GetProperty("id").GetString();
-                var r = FindAll(_robotClass).FirstOrDefault(x => RobotId(x) == id);
+                var r = FindRobot(id);
                 if (r == 0) { w.WriteString("error", $"no robot '{id}'"); return false; }
                 var name = req.GetProperty("method").GetString()!;
                 nint res = 0;
@@ -298,6 +301,15 @@ internal static unsafe partial class Sync
                 w.WriteBoolean("purchased", *(byte*)(r + _robotPurchasedOff) != 0);
                 w.WriteString("result", res == 0 ? "null" : Il2Cpp.ClassName(Il2Cpp.ObjectClass(res)));
                 w.WriteString("state", StateName(*(nint*)(r + _robotMachineOff)));
+                return true;
+            }
+            case "robot_load": // {"id":"<SaveId>","field":35,"amount":4}: the robot picks up carrots of that field
+            {
+                var id = req.GetProperty("id").GetString();
+                var r = FindRobot(id);
+                if (r == 0) { w.WriteString("error", $"no robot '{id}'"); return false; }
+                int field = req.GetProperty("field").GetInt32();
+                for (int i = req.GetProperty("amount").GetInt32(); i > 0; i--) Il2Cpp.Invoke(Il2Cpp.Method(_robotClass, "CollectCarrot", 1), r, (nint)(&field));
                 return true;
             }
             case "robot_still":

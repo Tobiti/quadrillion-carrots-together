@@ -4,16 +4,17 @@ namespace Qcmp;
 
 internal enum MsgType : byte
 {
-    Hello = 1,     // client -> host: protoVersion, name, mod version
+    Hello = 1,     // client -> host: protoVersion, name, mod version, hash of its mods, connection, signed password (empty = none; 1.0.2 and older end before it)
     Welcome = 2,   // host -> client: yourId, host session id, host mod version
     State = 3,     // any: playerId, seq, pos, yaw, pitch, flags
-    Bye = 4,       // any: playerId
+    Bye = 4,       // any: playerId; from the host with its own id and a 1 after it: it removed this player
     Name = 5,      // host -> clients: playerId, name
     Event = 6,     // reliable game events, packed: first seq, count, then per event origin, len, payload
     Ack = 7,       // cumulative ack: seq
     Reset = 8,     // host -> unknown sender: "I don't know you (any more), say Hello again"
     Reject = 9,    // host -> client: protoVersion, host mod version (the client's mod doesn't fit)
     Look = 10,     // any, every second and when it changes: playerId, how its animal is dressed; host relays
+    Password = 11, // host -> client: whether the last one was wrong, the number to sign with the password (Door.cs)
     Stream = 20,   // unreliable world state stream (moving boxes, robots, ...): origin, payload; host relays
 }
 
@@ -39,6 +40,13 @@ internal sealed class Peer
     public Look? Look;               // null until its first Look message
     public long LastHeardMs;
     public ReliableLink Link = new(); // host side: reliable channel to this client
+    // Host side, from Join.cs. It can ask again while the world it asked for before is still being written.
+    public bool AsksWorld;            // waits for the host to be in gameplay
+    public bool AwaitsCapture;        // the game was told to save, and hasn't captured the world yet
+    public bool AwaitsFile;           // it has the marker, the world file is being written
+    public bool HasWorld;             // it was sent this world
+    public string? PlayerId;          // whose inventory is its own (Players.cs)
+    public bool SharesLoot;           // host side: it asked for the boss's shared carrots (Loot.cs)
 }
 
 /// <summary>
@@ -62,7 +70,7 @@ internal sealed class Net : IDisposable
     /// <summary>Client: another number for each connection it asks for, so the host can tell a new one from a Hello that
     /// was sent twice. Both sides start their reliable link afresh for the same connections.</summary>
     private uint _connection = NewSessionId();
-    private readonly Dictionary<ulong, long> _resetSentMs = new();
+    private readonly Dictionary<(ulong Address, string What), long> _saidMs = [];
 
     public ITransport Transport => _transport;
     /// <summary>The name this player goes by in the session.</summary>
@@ -88,14 +96,41 @@ internal sealed class Net : IDisposable
     public bool Lost { get; private set; }
     /// <summary>Client: the host's mod version (from Welcome).</summary>
     public string HostVersion { get; private set; } = "";
-    /// <summary>Client: the host turned us away because our mod doesn't fit its own: the host's version, else empty.</summary>
+    public enum Refusal { None, OtherVersion, OtherMods, Password, WrongPassword, Removed }
+    /// <summary>Client: why the host doesn't let us in, as it last said.</summary>
+    public Refusal Refused { get; private set; }
+    public bool PasswordWanted => Refused is Refusal.Password or Refusal.WrongPassword;
+    /// <summary>With OtherVersion and OtherMods: the host's version ("" = it didn't say).</summary>
     public string RejectedBy { get; private set; } = "";
-    /// <summary>Client: how our mods differ from the host's, which is why it turned us away ("" = they don't).</summary>
+    /// <summary>With OtherMods: how ours differ from the host's.</summary>
     public string ModMismatch { get; private set; } = "";
     private byte[] _helloMods = []; // what the last Hello said
+    private string _password = "";  // client: what we answer the host
+    private byte[] _challenge = [];
+
+    private readonly Door _door;
+
+    /// <summary>What the host asks strangers for, or what a client answers.</summary>
+    public string Password
+    {
+        set
+        {
+            if (IsHost) { _door.Password = value; return; }
+            _password = value;
+            TurnedAway(Refusal.None);
+            _lastHelloMs = 0;
+        }
+    }
+
+    /// <summary>Host: how many people it removed and doesn't let back in.</summary>
+    public int Removed => _door.Removed;
+    public void LetRemovedBack() => _door.LetAllBack();
 
     /// <summary>Client that was turned away: tries again with the mods it has now.</summary>
-    public void ModsChanged() { if (ModMismatch.Length > 0) ModMismatch = RejectedBy = ""; }
+    public void ModsChanged() { if (Refused == Refusal.OtherMods) TurnedAway(Refusal.None); }
+
+    /// <summary>Client: what the host says replaces all that it said before.</summary>
+    private void TurnedAway(Refusal why, string hostVersion = "", string mods = "") => (Refused, RejectedBy, ModMismatch) = (why, hostVersion, mods);
 
     /// <summary>Client, main thread: connected again after losing the host. Argument: the host is a new session
     /// (it restarted) rather than the same one we lost.</summary>
@@ -167,6 +202,7 @@ internal sealed class Net : IDisposable
         _name = name;
         IsHost = isHost;
         _hostEp = hostAddr;
+        _door = new Door(transport.Person);
         MyId = 0;
         Log.Info(isHost ? $"net: hosting over {transport.Describe(0)}" : $"net: client, host at {transport.Describe(hostAddr)}");
     }
@@ -226,38 +262,71 @@ internal sealed class Net : IDisposable
             foreach (var pkt in _hostLink.Flush(NowMs)) Send(_hostEp, pkt);
         }
 
-        // Turned away for other mods: ask now and then, as the host can change its own too.
-        if (!IsHost && MyId == 0 && NowMs - _lastHelloMs > (ModMismatch.Length == 0 ? 1000 : 5000))
+        // Turned away: ask now and then, as the host can change its mods or its mind.
+        if (!IsHost && MyId == 0 && NowMs - _lastHelloMs > (Refused is Refusal.OtherMods or Refusal.Removed ? 5000 : 1000))
         {
             _lastHelloMs = NowMs;
-            Send(_hostEp, Build(MsgType.Hello, w => { w.Write(ProtocolVersion); w.Write(_name); w.Write(Mod.Version); w.Write(_helloMods = Mods.SetHash()); w.Write(_connection); }));
+            var signed = _password.Length > 0 && _challenge.Length > 0 ? Door.Sign(_password, _challenge) : [];
+            Send(_hostEp, Build(MsgType.Hello, w =>
+            {
+                w.Write(ProtocolVersion); w.Write(_name); w.Write(Mod.Version); w.Write(_helloMods = Mods.SetHash()); w.Write(_connection);
+                w.Write((byte)signed.Length); w.Write(signed);
+            }));
         }
 
-        if (Connected && (NowMs - _lookSentMs >= 1000 || Wardrobe.Own != _lookSent))
+        if (Connected && Wardrobe.Own != _lookSent)
         {
-            (_lookSentMs, _lookSent) = (NowMs, Wardrobe.Own);
-            if (IsHost)
-            {
-                Broadcast(LookPacket(0, _lookSent), except: null);
-                foreach (var p in Peers.Values) if (p.Look is { } worn) Broadcast(LookPacket(p.Id, worn), except: p);
-            }
+            _lookSent = Wardrobe.Own;
+            if (IsHost) Broadcast(LookPacket(0, _lookSent), except: null);
+            else Send(_hostEp, LookPacket(MyId, _lookSent));
+        }
+        // Again now and then: one that got lost would be missing for good.
+        if (Connected && NowMs - _lookSentMs >= (IsHost ? 1000 / (Peers.Count + 1) : 1000))
+        {
+            _lookSentMs = NowMs;
+            if (IsHost) RepeatOneLook();
             else Send(_hostEp, LookPacket(MyId, _lookSent));
         }
 
         List<Peer>? gone = null;
         foreach (var p in Peers.Values)
             if (NowMs - p.LastHeardMs > TimeoutMs) (gone ??= new()).Add(p);
-        if (gone != null) foreach (var p in gone)
-        {
-            Log.Info($"net: player {p.Id} ({p.Name}) timed out");
-            Peers.Remove(p.Id);
-            if (IsHost) Broadcast(Build(MsgType.Bye, w => w.Write(p.Id)), except: null);
-        }
+        if (gone != null) foreach (var p in gone) Gone(p, "timed out");
         if (!IsHost && MyId != 0 && NowMs - _lastStateFromHostMs > TimeoutMs)
             LoseHost("lost the host (nothing heard for " + TimeoutMs / 1000 + " s), re-handshaking");
     }
 
+    private void Gone(Peer p, string why)
+    {
+        Peers.Remove(p.Id);
+        Log.Info($"net: player {p.Id} ({p.Name}) {why}");
+        if (IsHost) Broadcast(Build(MsgType.Bye, w => w.Write(p.Id)), except: null);
+    }
+
+    /// <summary>Host: one player's look at a time, each once a second, and one name a round: with many players all of them together
+    /// would take most of a frame.</summary>
+    private void RepeatOneLook()
+    {
+        Peer? Player(int i) => Peers.Values.ElementAtOrDefault(i - 1); // null: the host itself
+        var (round, turn) = Math.DivRem(_looksRepeated++, Peers.Count + 1);
+        if (Player(turn) is not { } p) Broadcast(LookPacket(0, _lookSent), except: null);
+        else if (p.Look is { } worn) Broadcast(LookPacket(p.Id, worn), except: p);
+        if (turn != 0) return;
+        var named = Player(round % (Peers.Count + 1));
+        SendName(named?.Id ?? 0, named?.Name ?? _name);
+    }
+
+    /// <summary>Host: tells everyone the names of everyone.</summary>
+    private void SendNames()
+    {
+        SendName(0, _name);
+        foreach (var p in Peers.Values) SendName(p.Id, p.Name);
+    }
+
+    private void SendName(byte id, string name) => Broadcast(Build(MsgType.Name, w => { w.Write(id); w.Write(name); }), except: null);
+
     private long _lastStateFromHostMs, _lookSentMs;
+    private int _looksRepeated;
     private Look _lookSent;
 
     private static byte[] LookPacket(byte id, Look look) => Build(MsgType.Look, w => { w.Write(id); w.Write(Wardrobe.Bytes(look)); });
@@ -274,20 +343,46 @@ internal sealed class Net : IDisposable
     }
 
     /// <summary>Host: ends a player's connection so that it makes a new one, which loads this host's world again.</summary>
-    public void Drop(byte id)
+    public void Drop(byte id) => SendAway(id, "has to connect again", Build(MsgType.Reset, _ => { }));
+
+    /// <summary>Host: sends a player away for good, until it lets them back in.</summary>
+    public void Remove(byte id)
     {
-        if (!IsHost || !Peers.Remove(id, out var p) || p.EndPoint is not { } ep) return;
-        Log.Info($"net: player {id} ({p.Name}) has to connect again");
-        Send(ep, Build(MsgType.Reset, _ => { }));
-        Broadcast(Build(MsgType.Bye, w => w.Write(id)), except: null);
+        if (SendAway(id, "removed by the host", GoAway()) is { } ep) _door.Remove(ep);
+    }
+
+    private ulong? SendAway(byte id, string why, byte[] packet)
+    {
+        if (!IsHost || !Peers.TryGetValue(id, out var p) || p.EndPoint is not { } ep) return null;
+        Send(ep, packet);
+        Gone(p, why);
+        return ep;
+    }
+
+    /// <summary>For 1.0.2 and older this is the host's goodbye, which makes them leave just the same.</summary>
+    private static byte[] GoAway() => Build(MsgType.Bye, w => { w.Write((byte)0); w.Write((byte)1); });
+
+    /// <summary>Our version doesn't fit theirs, or our mods don't.</summary>
+    private static byte[] Reject(bool mods) => Build(MsgType.Reject, w =>
+    {
+        w.Write(ProtocolVersion); w.Write(Mod.Version);
+        if (mods) Mods.WriteHostList(w);
+    });
+
+    /// <summary>Host: whether an address may be told (or the log about it) again, after so many ms: strangers can knock as
+    /// often as they like.</summary>
+    private bool Due(ulong ep, string what, int ms)
+    {
+        if (_saidMs.TryGetValue((ep, what), out var last) && NowMs - last < ms) return false;
+        if (_saidMs.Count >= 1024) _saidMs.Clear();
+        _saidMs[(ep, what)] = NowMs;
+        return true;
     }
 
     /// <summary>Host: a packet from someone who isn't (or no longer is) a player here: tell them to say Hello.</summary>
     private void ResetUnknown(ulong ep)
     {
-        if (_resetSentMs.TryGetValue(ep, out var last) && NowMs - last < 1000) return;
-        _resetSentMs[ep] = NowMs;
-        if (_resetSentMs.Count > 256) _resetSentMs.Clear();
+        if (!Due(ep, "reset", 1000)) return;
         Log.Info($"net: packet from unknown {_transport.Describe(ep)}: asking it to reconnect");
         Send(ep, Build(MsgType.Reset, _ => { }));
     }
@@ -308,6 +403,24 @@ internal sealed class Net : IDisposable
 
     /// <summary>A name (or a version) from another player: one short line.</summary>
     internal static string CleanName(string name) => Chat.Trim(Chat.Clean(name), 32);
+
+    /// <summary>Host: answers a Hello of someone who may not come in (yet).</summary>
+    private void TurnAway(ulong ep, Door.Answer answer, string name, string version, bool knowsPasswords)
+    {
+        if (answer == Door.Answer.Wait) return;
+        bool wrong = answer == Door.Answer.WrongPassword;
+        var why = answer switch
+        {
+            Door.Answer.Removed => "the host removed them",
+            Door.Answer.WrongPassword => "wrong password",
+            _ => "there's a password",
+        };
+        // Each reason once in the log, not one for each Hello: they knock every second.
+        if (wrong || Due(ep, why, 60000)) Log.Info($"net: {name} at {_transport.Describe(ep)} (QCMP {version}) turned away: {why}");
+        Send(ep, answer == Door.Answer.Removed ? GoAway()
+            : knowsPasswords ? Build(MsgType.Password, w => { w.Write((byte)(wrong ? 1 : 0)); w.Write(_door.Challenge(ep)); })
+            : Reject(mods: false)); // it can't ask its player for one: it says that it needs our version
+    }
 
     private long _refused, _lastRefusedMs;
 
@@ -334,28 +447,36 @@ internal sealed class Net : IDisposable
                 var modVersion = r.BaseStream.Position < r.BaseStream.Length ? CleanName(r.ReadString()) : "older than 1.0";
                 if (ver != ProtocolVersion)
                 {
-                    if (_resetSentMs.TryGetValue(ep, out var last) && NowMs - last < 3000) return;
-                    _resetSentMs[ep] = NowMs;
+                    if (!Due(ep, "version", 3000)) return;
                     Log.Warn($"net: {name} at {_transport.Describe(ep)} has QCMP {modVersion} (protocol {ver}), " +
                              $"we have {Mod.Version} (protocol {ProtocolVersion}): turned away");
-                    Send(ep, Build(MsgType.Reject, w => { w.Write(ProtocolVersion); w.Write(Mod.Version); }));
+                    Send(ep, Reject(mods: false));
                     return;
                 }
-                if (!r.ReadBytes(32).AsSpan().SequenceEqual(Mods.SetHash()))
-                {
-                    if (_resetSentMs.TryGetValue(ep, out var last) && NowMs - last < 3000) return;
-                    _resetSentMs[ep] = NowMs;
-                    Log.Warn($"net: {name} at {_transport.Describe(ep)} doesn't have the same mods: turned away");
-                    Send(ep, Build(MsgType.Reject, w => { w.Write(ProtocolVersion); w.Write(Mod.Version); Mods.WriteHostList(w); }));
-                    return;
-                }
+                var mods = r.ReadBytes(32);
                 uint connection = r.ReadUInt32();
+                bool knowsPasswords = r.BaseStream.Position < r.BaseStream.Length;
+                var signed = knowsPasswords ? r.ReadBytes(r.ReadByte()) : [];
                 var peer = PeerAt(ep);
+                // Before the mods: strangers needn't know which ones we have.
+                if (peer == null && _door.Ask(ep, signed, NowMs) is var answer and not Door.Answer.In)
+                {
+                    TurnAway(ep, answer, name, modVersion, knowsPasswords);
+                    return;
+                }
+                if (!mods.AsSpan().SequenceEqual(Mods.SetHash()))
+                {
+                    if (!Due(ep, "mods", 3000)) return;
+                    Log.Warn($"net: {name} at {_transport.Describe(ep)} doesn't have the same mods: turned away");
+                    Send(ep, Reject(mods: true));
+                    return;
+                }
                 if (peer == null)
                 {
                     if (FreeId() is not byte id) { Log.Warn($"net: game full, ignoring {name} at {_transport.Describe(ep)}"); return; }
                     peer = new Peer { Id = id, Name = name, EndPoint = ep, Version = modVersion, Connection = connection };
                     Peers[peer.Id] = peer;
+                    _door.LetIn(ep);
                     Log.Info($"net: player {peer.Id} ({name}, QCMP {modVersion}) joined from {_transport.Describe(ep)}");
                 }
                 else if (peer.Connection != connection)
@@ -365,10 +486,7 @@ internal sealed class Net : IDisposable
                 }
                 peer.LastHeardMs = NowMs;
                 Send(ep, Build(MsgType.Welcome, w => { w.Write(peer.Id); w.Write(SessionId); w.Write(Mod.Version); }));
-                // Tell everyone the names of everyone (cheap, reliable enough by repetition on join).
-                Broadcast(Build(MsgType.Name, w => { w.Write((byte)0); w.Write(_name); }), except: null);
-                foreach (var p in Peers.Values)
-                    Broadcast(Build(MsgType.Name, w => { w.Write(p.Id); w.Write(p.Name); }), except: null);
+                SendNames();
                 break;
             }
             case MsgType.Welcome when !IsHost:
@@ -382,13 +500,14 @@ internal sealed class Net : IDisposable
                     HostVersion = hostVersion;
                     if (hostVersion != Mod.Version) Log.Warn($"net: the host has QCMP {hostVersion}, we have {Mod.Version}");
                 }
-                RejectedBy = ModMismatch = "";
+                TurnedAway(Refusal.None);
                 if (MyId == id) { _lastStateFromHostMs = NowMs; break; } // repeated Welcome
                 bool reconnect = HostSession != 0;
                 bool newSession = reconnect && session != HostSession;
                 Log.Info($"net: connected to host as player {id}" + (reconnect ? newSession ? " (the host restarted)" : " (reconnected)" : ""));
                 _hostLink = new ReliableLink(); // fresh session
                 MyId = id;
+                Peers.Remove(id); // our own name got here before the Welcome
                 HostSession = session;
                 HostLeft = Lost = false;
                 _lastStateFromHostMs = NowMs;
@@ -407,15 +526,36 @@ internal sealed class Net : IDisposable
                 var hostVersion = CleanName(r.ReadString());
                 if (r.BaseStream.Position < r.BaseStream.Length) // the same version, but other mods: this is the host's list
                 {
-                    RejectedBy = hostVersion;
                     var why = Mods.ParseMismatch(r);
                     if (why != ModMismatch) Log.Warn("net: turned away: " + why.Replace("\n", " / "));
-                    ModMismatch = why;
+                    TurnedAway(Refusal.OtherMods, hostVersion, why);
                     break;
                 }
-                if (RejectedBy != hostVersion) Log.Warn($"net: the host has QCMP {hostVersion}, we have {Mod.Version}: it won't let us in");
-                RejectedBy = hostVersion;
-                ModMismatch = "";
+                if (Refused != Refusal.OtherVersion || RejectedBy != hostVersion)
+                    Log.Warn($"net: the host has QCMP {hostVersion}, we have {Mod.Version}: it won't let us in");
+                TurnedAway(Refusal.OtherVersion, hostVersion);
+                break;
+            }
+            case MsgType.Password when !IsHost:
+            {
+                if (MyId != 0) return;
+                bool wrong = r.ReadByte() != 0;
+                var challenge = r.ReadBytes(64);
+                // With another number than the one we signed, our answer was for the host before it restarted.
+                wrong &= challenge.AsSpan().SequenceEqual(_challenge);
+                _challenge = challenge;
+                if (wrong)
+                {
+                    _password = "";
+                    Log.Info("net: that's not the host's password");
+                    TurnedAway(Refusal.WrongPassword);
+                }
+                else if (_password.Length > 0) _lastHelloMs = 0; // now it can be signed
+                else if (!PasswordWanted)
+                {
+                    Log.Info("net: the host wants a password");
+                    TurnedAway(Refusal.Password);
+                }
                 break;
             }
             case MsgType.Reset when !IsHost:
@@ -425,7 +565,7 @@ internal sealed class Net : IDisposable
             {
                 var id = r.ReadByte();
                 var name = CleanName(r.ReadString());
-                if (id != MyId) GetOrAdd(id).Name = name;
+                if (id == 0 || id != MyId) GetOrAdd(id).Name = name; // before the Welcome MyId is 0 too
                 break;
             }
             case MsgType.State:
@@ -531,13 +671,17 @@ internal sealed class Net : IDisposable
                     // Only a player can say goodbye for itself.
                     var who = PeerAt(ep);
                     if (who == null) return;
-                    Peers.Remove(who.Id);
-                    Log.Info($"net: player {who.Id} ({who.Name}) left");
-                    Broadcast(Build(MsgType.Bye, w => w.Write(who.Id)), except: null);
+                    Gone(who, "left");
                 }
                 else
                 {
-                    if (id == 0) { LoseHost("the host stopped hosting"); HostLeft = true; }
+                    if (id == 0)
+                    {
+                        bool removed = r.BaseStream.Position < r.BaseStream.Length && r.ReadByte() == 1;
+                        if (!removed || Refused != Refusal.Removed) LoseHost(removed ? "the host removed us from its game" : "the host stopped hosting");
+                        HostLeft = true;
+                        TurnedAway(removed ? Refusal.Removed : Refusal.None);
+                    }
                     else if (Peers.Remove(id)) Log.Info($"net: player {id} left");
                 }
                 break;

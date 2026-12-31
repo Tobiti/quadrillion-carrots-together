@@ -42,8 +42,8 @@ internal static unsafe partial class Sync
         var counts = Il2Cpp.Invoke(_cargoByField, Il2Cpp.Invoke(_gameGetWorld, 0)); // a new array: robots, boxes, the host's own
         foreach (var m in Managers()) Il2Cpp.Invoke(_addLooseByField, m, counts);
         var around = Il2Cpp.IntArray(counts) ?? [];
-        foreach (var id in _net!.Peers.Keys)
-            if (_joinPlayerIds.TryGetValue(id, out var player) && _players.TryGetValue(player, out var inv))
+        foreach (var p in _net!.Peers.Values)
+            if (InvOf(p) is { } inv)
                 for (int f = 0; f < Math.Min(around.Length, inv.ByField.Length); f++) around[f] += Math.Max(0, inv.ByField[f]);
         return around;
     }
@@ -91,4 +91,27 @@ internal static unsafe partial class Sync
     }
 
     private static void WriteFieldRepair(Utf8JsonWriter w) => w.WriteNumber("fields_settled", FieldsSettled);
+
+    /// <summary>Of each field: how many carrots are out of the ground, how many of them were sold, lie or fly around here, and
+    /// are with this game's player, robots and boxes.</summary>
+    private static void WriteCarrotsOut(Utf8JsonWriter w)
+    {
+        var counts = Il2Cpp.Invoke(_cargoByField, Il2Cpp.Invoke(_gameGetWorld, 0));
+        int[] cargo = Il2Cpp.IntArray(counts) ?? [];
+        foreach (var m in Managers()) Il2Cpp.Invoke(_addLooseByField, m, counts);
+        int[] all = Il2Cpp.IntArray(counts) ?? [];
+        w.WriteStartObject("fields");
+        foreach (var f in FindAll(_fieldClass))
+        {
+            int id = *(int*)(f + _fieldIdOff), pulled = Il2Cpp.UnboxValue<int>(Il2Cpp.Invoke(_fieldGetPulled, f));
+            if (id < 0 || id >= all.Length || pulled == 0 && all[id] == 0) continue;
+            w.WriteStartObject(id.ToString());
+            w.WriteNumber("out", pulled);
+            w.WriteNumber("sold", *(int*)(f + _fieldTargetOff));
+            w.WriteNumber("loose", all[id] - cargo[id]);
+            w.WriteNumber("cargo", cargo[id]);
+            w.WriteEndObject();
+        }
+        w.WriteEndObject();
+    }
 }

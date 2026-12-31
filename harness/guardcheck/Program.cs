@@ -1,4 +1,4 @@
-// Checks what the mod lets through from other PCs (Guard.cs) and which worlds it loads (WorldCheck.cs). No game needed:
+// Checks what the mod lets through from other PCs (Guard.cs), who may come into a game (Door.cs) and which worlds it loads (WorldCheck.cs). No game needed:
 //   dotnet run -c Release --project harness/guardcheck [World.bin ...]
 // Every message the mod sends has to pass, and must not pass from the wrong player, cut short or with broken numbers.
 // Give it saved worlds of your own to see that they pass too.
@@ -84,6 +84,11 @@ Message[] events =
     new(84, "CarrotWant", Who.Client, w => w.T("Carrots").S(2).I(81234).I(81235)),
     new(85, "CarrotRestore", Who.Host, w => w.T("Carrots").I(81234).Vec().Rot().F(1.1f).I(3)),
     new(86, "WildCarrotWoke", Who.Anyone, w => w.T(Id).Self().Vec().T("")),
+    new(87, "LootShare", Who.Host, w => w.T("Carrots").S(2).I(-1000).Vec().Rot().F(1.1f).I(7).B(1).Vec().Vec().I(-1001).Vec().Rot().F(1.1f).I(-1).B(0)),
+    new(88, "LootAsk", Who.Client, _ => { }) { Least = 1 },
+    new(89, "LootTaken", Who.Anyone, w => w.B(0).S(2).I(-1000).I(7).I(-1001).I(-1)),
+    new(89, "LootTaken (too late)", Who.Host, w => w.B(1).S(1).I(-1000).I(7)),
+    new(93, "LootMoved", Who.Anyone, w => w.S(2).I(-1000).Vec().Rot().F(1.1f).I(7).I(-5000).Vec().Rot().F(1.1f).I(-1)),
     new(90, "options", Who.Anyone, w => w.Raw(24)) { Least = 1 },
     new(91, "emotes", Who.Anyone, w => w.Raw(24)) { Least = 1 },
     new(92, "messages of mods", Who.Anyone, w => w.Raw(24)) { Least = 1 },
@@ -140,6 +145,7 @@ bool Event(byte from, byte kind, Action<W> body) => Guard.Event(from, new Messag
 Check(!Guard.Event(2, []) && !Guard.Stream(2, []), "an empty message is refused");
 Check(!Event(2, 2, w => w.I(3).I(-5)) && !Event(2, 2, w => w.I(3).I(int.MaxValue)), "carrots sold: not less than one, not enough to overflow");
 Check(!Event(2, 4, w => w.T("Carrots").I(int.MaxValue).I(1).B(0)) && !Event(2, 61, w => w.T("Carrots").I(-1)), "impossible carrot numbers");
+Check(!Event(2, 89, w => w.B(0).S(1).I(81234).I(7)) && !Event(2, 89, w => w.B(0).S(1).I(-1).I(7)) && !Event(2, 89, w => w.B(0).S(1).I(int.MinValue).I(7)), "ids the boss's carrots don't have");
 Check(!Event(2, 60, w => w.T("Carrots").Vec().F(5000).F(2).F(2).F(1).F(1000)) && !Event(2, 73, w => w.Vec().Vec().F(5000).B(1)), "a blast over the whole world");
 Check(!Event(2, 67, w => w.T(Id).Any(float.NaN).B(0)) && !Event(2, 67, w => w.T(Id).Any(-5).B(0)) && Event(2, 67, w => w.T(Id).Any(12).B(0)), "damage that isn't a number or heals");
 Check(!Event(2, 23, w => w.F(1e30f).F(0).F(0)) && !Guard.State(1e30f, 0, 0, 0, 0) && !Guard.State(0, float.NaN, 0, 0, 0) && !Guard.State(0, 0, 0, float.NaN, 0)
@@ -147,6 +153,35 @@ Check(!Event(2, 23, w => w.F(1e30f).F(0).F(0)) && !Guard.State(1e30f, 0, 0, 0, 0
 Check(!Event(0, 34, w => w.I(7).I(int.MinValue)), "a count without an absolute value");
 Check(!Event(2, 62, w => w.I(0 << 24 | 17).Vec().Rot().I(250).S(0)) && !Event(2, 62, w => w.I(2 << 24 | 17).Vec().Rot().I(-1).S(0)), "a box in the host's name, a box with less than nothing");
 Check(!Event(2, 20, w => w.Raw(6, 0xFF)), "a text that never says how long it is");
+
+// ---------------------------------------------------------------- who may come in (Door.cs)
+
+{
+    const ulong Ann = 0xC0A8_0001_1000, AnnAgain = 0xC0A8_0001_2000, Bob = 0xC0A8_0002_1000; // address and port
+    var door = new Door(ep => ep >> 16);
+    byte[] Answers(ulong ep, string password) => Door.Sign(password, door.Challenge(ep));
+    Check(door.Ask(Ann, [], 0) == Door.Answer.In, "no password: anyone comes in");
+    door.Password = "carrots";
+    Check(door.Ask(Ann, [], 0) == Door.Answer.NeedsPassword, "a password: asked for it");
+    Check(door.Ask(Ann, Answers(Ann, "Carrots"), 0) == Door.Answer.WrongPassword, "a wrong one stays out");
+    Check(door.Ask(Ann, Answers(Ann, "carrots"), 1999) == Door.Answer.Wait && door.Ask(AnnAgain, Answers(AnnAgain, "carrots"), 1999) == Door.Answer.Wait,
+        "no other try for two seconds, from another port neither");
+    Check(door.Ask(Bob, Answers(Bob, "carrots"), 1) == Door.Answer.In, "someone else needn't wait");
+    Check(door.Ask(Ann, Answers(Ann, "carrots"), 2000) == Door.Answer.In, "the right one comes in after that");
+    Check(door.Ask(Bob, Answers(Ann, "carrots"), 5000) == Door.Answer.WrongPassword, "an answer that was overheard is no use at another address");
+    Check(new Door(ep => ep).Challenge(Ann) is var other && !other.AsSpan().SequenceEqual(door.Challenge(Ann)), "nor in another session");
+    Check(door.Ask(Bob, new byte[255], 9000) == Door.Answer.WrongPassword && door.Ask(Bob, [1], 12000) == Door.Answer.WrongPassword, "answers of any length are only wrong");
+    door.LetIn(Ann);
+    door.Password = "other";
+    Check(door.Ask(Ann, [], 20000) == Door.Answer.In, "whoever is in connects again without being asked");
+    door.LetIn(AnnAgain); // two friends in one house
+    door.Remove(Ann);
+    Check(door.Removed == 1 && door.Ask(Ann, Answers(Ann, "other"), 20000) == Door.Answer.Removed && door.Ask(0xC0A8_0001_3000, Answers(0xC0A8_0001_3000, "other"), 20000) == Door.Answer.Removed,
+        "a removed player stays out, with another port too");
+    Check(door.Ask(AnnAgain, [], 20000) == Door.Answer.In, "but not who else is in from there");
+    door.LetAllBack();
+    Check(door.Removed == 0 && door.Ask(Ann, [], 20000) == Door.Answer.NeedsPassword && door.Ask(Ann, Answers(Ann, "other"), 20000) == Door.Answer.In, "let back in: the password counts as for anyone");
+}
 
 // ---------------------------------------------------------------- does every message in the code have a rule?
 

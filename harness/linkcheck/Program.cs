@@ -1,7 +1,7 @@
 // Compares ReliableLink with the one of 1.1.4 (OldReliableLink.cs). No game needed:
 //   dotnet run -c Release --project harness/linkcheck
-// Same events, same bad network, same clock: every datagram must be the same byte for byte, and every event must arrive
-// once and in order. Then time and allocated bytes of each.
+// Same events, same network, same clock: every event must arrive once and in order. When nothing gets lost every datagram
+// must be the same byte for byte, else it must send less again and be sooner there. Then time and allocated bytes of each.
 using System.Diagnostics;
 using Qcmp;
 
@@ -14,7 +14,17 @@ foreach (var (loss, jitter) in new[] { (0.0, 0), (0.0, 80), (0.05, 40), (0.25, 1
     var b = Run(new NewEnd(), new NewEnd(), 20_000, loss, jitter, true, bigEvents: true);
     var name = $"loss {loss:P0}, up to {jitter} ms out of order: ";
     Check(a.InOrder && b.InOrder, name + $"{b.Delivered} events in order (old and new)");
-    Check(a.Wire.SequenceEqual(b.Wire), name + $"same {b.Wire.Count} datagrams and acks, {b.Resends} resent");
+    if (loss == 0 && jitter == 0) Check(a.Wire.SequenceEqual(b.Wire) && b.Resends == 0, name + $"same {b.Wire.Count} datagrams and acks, none resent");
+    else Check(b.Resends <= a.Resends * 1.05, name + $"{b.Resends} resent (old: {a.Resends})");
+}
+
+// Someone digs while the network loses some: the others see it soon. The old link took what waited behind a lost datagram
+// for a slow network, and waited longer and longer before it sent something again.
+foreach (var (every, ms, loss, most) in new[] { (100, 60, 0.05, 400), (10, 20, 0.05, 250), (10, 60, 0.02, 400) })
+{
+    var a = Delay(() => new OldEnd(), every, ms, loss);
+    var b = Delay(() => new NewEnd(), every, ms, loss);
+    Check(b.ms < most, $"{1000 / every} events a second, {2 * ms} ms round trip, loss {loss:P0}: 98 % are there within {b.ms} ms (old: {a.ms}), {b.resent:F1} resent for each one lost (old: {a.resent:F1})");
 }
 
 // What no healthy sender does.
@@ -56,6 +66,49 @@ foreach (var (loss, jitter) in new[] { (0.0, 0), (0.0, 80), (0.05, 40), (0.25, 1
     Check(ready.Count == events && widest == 256 && many.Resends == 1, "a full window of the smallest events, one batch late: only that one is resent");
 }
 
+// Whole sessions (Session.cs).
+{
+    bool Known(Net g) => g.Connected && g.Peers.Count == 3 && Enumerable.Range(0, 4).All(i => i == g.MyId || g.Peers.TryGetValue((byte)i, out var p) && p.Name == "name" + i);
+    string Names(Net g) => string.Join(", ", g.Peers.Values.Select(p => $"{p.Id} {p.Name}"));
+
+    // The host is the first to have an id, the friends get theirs in the order they knock.
+    var s = new Session(3) { Delay = (_, type) => type == MsgType.Welcome ? 30 : 0 };
+    s.Run(1000);
+    Check(s.Games.Skip(1).All(Known), "names that overtake the Welcome: nobody sees themselves as another player: " + Names(s.Games[3]));
+
+    long until = Qcmp.Environment.TickCount64 + 1500;
+    s = new Session(3) { Lose = (to, type) => type == MsgType.Name && Qcmp.Environment.TickCount64 < until };
+    s.Run(8000);
+    Check(s.Games.Skip(1).All(Known), "names that got lost come again: " + Names(s.Games[3]));
+
+    // The password (Door.cs has its own checks in guardcheck). A host that crashed has forgotten who was in.
+    void NewHost(string password) { s.Games[0] = s.Start(0); s.Games[0].Password = password; }
+    s = new Session(2);
+    NewHost("right");
+    var (one, two) = (s.Games[1], s.Games[2]);
+    one.Password = "right";
+    s.Run(1500);
+    Check(one.Connected && two.Refused == Net.Refusal.Password, "who has the password is in, the other is asked for it");
+    two.Password = "wrong";
+    s.Run(4000);
+    Check(two.Refused == Net.Refusal.WrongPassword && !two.Connected, "a wrong one is refused");
+    NewHost("right");
+    two.Password = "right"; // typed while the host was away
+    bool blamed = false;
+    for (int i = 0; i < 300; i++) { s.Run(100); blamed |= one.Refused != Net.Refusal.None || two.Refused != Net.Refusal.None; }
+    Check(one.Connected && two.Connected && !blamed, "the host crashed and is back: both are in, and nobody is told that the password is wrong");
+    s.Games[0].Remove(one.MyId);
+    s.Run(1000);
+    Check(one.Refused == Net.Refusal.Removed && !one.Connected && two.Connected, "a removed player is told so");
+    s.Games[0].LetRemovedBack();
+    s.Run(7000);
+    Check(one.Connected && one.Refused == Net.Refusal.None, "and comes back when the host lets them");
+
+    for (int i = 0; i < 20; i++) { using var udp = new UdpTransport(0); Thread.Sleep(5); }
+    Thread.Sleep(100);
+    lock (Log.Errors) Check(Log.Errors.Count == 0, "closing a connection is no error" + string.Concat(Log.Errors.Distinct().Select(e => ": " + e)));
+}
+
 Console.WriteLine();
 Console.WriteLine("host to 7 players, 30-byte events                    old                      new");
 foreach (var (loss, jitter) in new[] { (0.0, 0), (0.05, 40) })
@@ -85,6 +138,37 @@ static (double ms, long bytes) Measure(bool old, double loss, int jitter)
         bytes += r.LinkBytes;
     }
     return (ms, bytes);
+}
+
+// How long an event takes to the other side (98 % are faster), and how many datagrams are sent again for each lost one.
+static (long ms, double resent) Delay(Func<End> end, int every, int oneWay, double loss)
+{
+    var took = new List<long>();
+    long lost = 0, resends = 0;
+    for (int seed = 0; seed < 10; seed++)
+    {
+        var (from, to, rng) = (end(), end(), new Random(seed));
+        var wire = new Queue<(long due, bool ack, byte[] data)>();
+        var got = new List<(byte origin, byte[] payload)>();
+        for (long now = 0; now < 60_000; now += 10)
+        {
+            if (now % every == 0) from.Enqueue(1, BitConverter.GetBytes(now));
+            foreach (var p in from.Flush(now))
+                if (rng.NextDouble() < loss) lost++; else wire.Enqueue((now + oneWay, false, p));
+            while (wire.TryPeek(out var m) && m.due <= now)
+            {
+                wire.Dequeue();
+                if (m.ack) { from.OnAck(BitConverter.ToUInt32(m.data), now); continue; }
+                to.Receive(m.data, got);
+                if (rng.NextDouble() >= loss) wire.Enqueue((now + oneWay, true, BitConverter.GetBytes(to.Delivered)));
+            }
+            foreach (var (_, payload) in got) took.Add(now - BitConverter.ToInt64(payload));
+            got.Clear();
+        }
+        resends += from.Resends;
+    }
+    took.Sort();
+    return (took[took.Count * 98 / 100], resends / (double)lost);
 }
 
 // One link through a network that loses, repeats and reorders, 10 ms per step. Only what happens inside the links is
@@ -204,7 +288,3 @@ sealed class NewEnd : End
     public override long Resends => _l.Resends;
 }
 
-namespace Qcmp
-{
-    internal enum MsgType : byte { Event = 6 } // as in Net.cs
-}

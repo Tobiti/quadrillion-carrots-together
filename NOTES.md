@@ -33,11 +33,25 @@ is game-derived and stays out of the repository.
   A wild carrot that wakes is told too (whom it runs at, from where); each game runs the chase, that player's game says when it goes off.
 - Boss (Boss.cs): the host runs it (same position trick, another target every 8 s); clients follow phase, pose, animation
   and health, and send their hits. Health stays in the game's own units: hits are divided by 1.5^(players-1) (players: the host's boss_players at most), so the save
-  and the health bar need no change. Carrots knocked out have no save id, so they exist only in the hitter's game.
+  and the health bar need no change. Carrots knocked out have no save id, so they exist only in the hitter's game, unless the
+  host's `boss_carrots` is on. A client's boss has the phase of a fight but not the coroutine the game runs it with. Who leaves
+  gets both sorted by the game itself: out of a jump to the ground (`BossShockwaveAttack.dth`), then on its way home (`drg`),
+  from where `Update` starts a new fight if the player is near. Left in Fighting without one it stands still for good.
+- Shared boss carrots (Loot.cs, events 87-89 and 93): every spill (`SpawnPhysicalCarrots`) runs in the host's game, and the
+  host writes an id of -1000 and below into `PersistentId`. The game only tests that field's sign (all of
+  CarrotManagerBurst read, build 27552034), keeps it from the air to the chunk and back, and saves loose carrots without it.
+  So a joiner empties `DroppedCarrots` and `PendingDrops` of the world it got and asks for the list. Each game compares five times a
+  second which of the ids it still has; gone = picked up here, the host grants or refuses it, a refused one leaves the inventory
+  again. The options packet (90) says at its end whether the host shares; 1.0.2 doesn't read that and never asks, so its hits
+  still go through `EvBossLoot`. Turned on in the middle of a game, what lies there stays the host's own (id -999) if
+  someone is in the world, who may have a copy from joining.
 - Lever for lost carrots (Lever.cs): `WorldService.ReplantLostCarrots` plants what lies around, then the cargo of boxes and
   robots, then what is missing (`Pulled` - sold - pending sales - `GetCarrotCargoByField` - lying), then dead mandragoras. The
   others' carrots are added to that cargo. A carrot that is planted again can't be told by the carrot check, so the host drops
   everyone (`HostWorldChanged`) and they load the world again; the revision of what they had is raised, so that copy counts.
+- Sales take half a second (`WorldService.BeginSale` to `CompleteSale`). A save has those under way in `PendingSales`, and
+  `RecoverPendingSales` ends them while a world loads: paid, and added to the field's sold carrots. A joiner empties that list, as
+  it gets the end of the host's sales as events (Join.cs).
 - Drones: the game ships no `DroneSwarm` (not in the scene, not in loaded assets; only a `Robot_Drone` CollectorDrone prefab), so there is nothing to sync.
 
 
@@ -88,3 +102,9 @@ is game-derived and stays out of the repository.
   `ReadBitSet` compares what it reads with the set's count and turns the check off when they differ.
 - Not handled: a carrot that rolls into a sell point in one game only is put back there by the check (and can be sold
   again), as each game simulates the rolling itself.
+- `Chunk.LooseCount` is right for every carrot that lies around, with an id or without (checked on 8000 of them after
+  random rounds): `LooseChunks` skips the chunks that have none, nineteen in twenty. Only the carrot check looks everywhere.
+- Every pickup of a lying carrot, by a robot too, runs `SaveDugUpCarrot` (hooked). Robots also take carrots out of the air:
+  then only `Robot.CollectCarrot(field)` runs, so `RobotAirTick` looks which one is gone.
+- Between a blast and the launch (`WaitingToLaunch`) a carrot is neither in a chunk nor in `_interactableCarrots`.
+- Making a hook live stops all threads of the game, 45 ms each time: at the start they all wait for `Hooks.GoLive`.

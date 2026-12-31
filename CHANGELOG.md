@@ -1,5 +1,88 @@
 # Changelog
 
+## 1.0.2.1 (2026-12-31)
+
+Plays together with 1.0.2, but everyone needs it to have all of this. Made in the fork Tobiti/quadrillion-carrots-together;
+most of it is offered to the original as pull requests.
+
+### Security
+
+- What other players' PCs send is checked before the mod uses it, and so is the world a host sends. Play only with
+  people you trust all the same.
+
+### Coins, keys and carrots
+
+- When two players buy, open or feed the same thing at the same moment, it is paid once.
+- Fixed: coins from a chest or a coin pile were gone after two seconds if a friend of the host opened it.
+- Fixed: after a lost connection or a crash of the host, a key could be spent although its gate was closed again. What
+  you picked up last before a crash of the host is still yours, and what you used up since its last save is yours again.
+- If a friend doesn't come back, the host can take over their carrots, keys and other things: in the world, on the
+  Multiplayer screen.
+
+### The same world for everyone
+
+- Fixed: a player who joined just while the host's game was saving could get a world in which the last moments were
+  missing or counted twice.
+- Fixed: carrots that were just being sold while a friend joined counted twice for them, and a field could be done too early.
+- Fixed: robots that were asleep in the host's world could be awake for a player who joined.
+- Fixed: while a friend carried a robot, all the others stood still for them.
+- Fixed: joining could send an elevator back to where it was when the world was saved.
+- A carrot box no longer freezes in the air when two players grab it at the same moment.
+- Fixed: a box in a robot's hands stayed invisible in a friend's copy of the world after the session.
+- When two players place the beacon at the same moment, everyone sees the same one, where the robots go.
+- A field no longer completes itself while many of its carrots still lie around or are carried: only carrots that are
+  really lost count as sold.
+- Fixed: a mandragora hit by another player also came up in the games of players far away from it.
+- Fixed: once in a while a carrot that friends had dug up was never dug up in the host's world.
+- Fixed: a carrot a robot caught in the air lay around in the other games for some seconds, and one hit by a second blast
+  could be missing there as long.
+- Fixed: the boss stood still for a player who left the host's world in the middle of a fight. Beaten in mid-jump, it no
+  longer stays in the air.
+
+### Crashes and errors
+
+- An error inside the game no longer leaves the mod half working or crashes it later: it is only a line in the game's
+  log, as without the mod.
+- Fixed a possible crash after playing for a while with other players' figures (or your own body) in sight.
+- Fixed a rare possible crash after joining, after a robot couldn't be picked up, or in the boss fight.
+- A mod without a DLL that crashes the game while its pictures, models or sounds are put in is now off at the next
+  start, like mods with code.
+- Mods with pictures no longer take more memory with every change of world.
+- Fixed: keyboard and mouse could stay off after an error in the chat or the menu.
+- Fixed: the emote wheel could stay open, or miss a press, after switching windows with the key held.
+
+### Faster start
+
+- The game no longer stands still for some seconds at the start while the mod sets itself up (5.6 s here, now a tenth of a
+  second).
+
+### Smoother
+
+- Looking for the pause menu took 2 to 4 ms of every tenth frame while playing. Now the mod looks only when it may be there.
+- Looking for carrots that lie around, which happens all the time while friends blow up fields, takes hardly any time now.
+- The whole mod is compiled for speed now.
+
+### Less traffic
+
+- Robots that stand still need far less upload.
+- Boxes that lie around need less upload.
+- Harvesting in a friend's game no longer waits for the inventory file to be written.
+- Steam: no growing delay with many players and few frames.
+- Lost packets no longer hold up what others do for seconds: with 5 % lost it is there after 0.1 s instead of 1.3.
+- Fixed: a friend could be called "player2" for the whole session.
+
+### New for the host
+
+- Games hosted by IP address can have a password: under Host a game, or `password` in qcmp.ini.
+- The host can remove a player, and let them back in: on the Multiplayer screen.
+- New setting `boss_carrots` (off at first, also on the Options tab): the carrots a hit knocks out of the boss are there
+  for everyone, and each can be picked up once.
+- The lever that replants lost carrots now works with friends in the game: what they carry is left alone, and they load
+  the changed world again. Only the host can pull it.
+- The boss's health counts only players who are in the world, and the host can set from how many players on it stops
+  growing (`boss_players`, or on the Options tab).
+- New setting `skip_intro` in qcmp.ini: a new game starts without its intro.
+
 ## 1.0.2 (2026-12-28)
 
 Plays together with 1.0.1, but everyone needs it to see the exploding carrots.

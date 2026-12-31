@@ -8,7 +8,7 @@ namespace Qcmp;
 internal sealed record Option(string Key, string Label, bool Multiplier, float Min, float Max, float Default, float[] Steps)
 {
     public const int Tweaks = 0, Coins = 1, Prices = 2, ToolDamage = 3, Toughness = 4, PlayerSpeed = 5, RobotSpeed = 6,
-        MaxPlayers = 7, BossPlayers = 8, NameTags = 9, Chat = 10, Emotes = 11, OwnBody = 12;
+        MaxPlayers = 7, BossPlayers = 8, BossCarrots = 9, NameTags = 10, Chat = 11, Emotes = 12, OwnBody = 13;
     /// <summary>The options that follow the host, and only count while Tweaks is on.</summary>
     public const int FirstGameplay = Coins, LastGameplay = RobotSpeed;
 
@@ -25,6 +25,7 @@ internal sealed record Option(string Key, string Label, bool Multiplier, float M
         new("robot_speed", "Robot speed", true, 0.5f, 3, 1, Speeds),
         new("max_players", "Players at most", false, 2, 17, 17, [2, 3, 4, 6, 8, 12, 17]),
         new("boss_players", "Players the boss counts", false, 1, 17, 17, [1, 2, 3, 4, 5, 6, 8, 17]),
+        new("boss_carrots", "The boss's carrots are for everyone", false, 0, 1, 0, OffOn),
         new("name_tags", "Names above players", false, 0, 1, 1, OffOn),
         new("chat", "Chat", false, 0, 1, 1, OffOn),
         new("emotes", "Emotes and interactions", false, 0, 1, 1, OffOn),
@@ -54,6 +55,7 @@ internal sealed class Config
     public string Role = "steam";        // off | steam (in-game menu) | host | client (plain UDP)
     public string HostAddress = "127.0.0.1";
     public int Port = 1234;              // UDP game port (host listens here)
+    public string Password = "";          // of the games hosted over UDP; role = client answers with it
     public int ControlPort = 0;           // TCP JSON control port on 127.0.0.1, 0 = disabled
     public string Name = Environment.UserName;
     public bool NameSet;                  // name given in the ini/env (else Steam mode uses the Steam name)
@@ -80,20 +82,26 @@ internal sealed class Config
             foreach (var line in File.ReadAllLines(ini))
                 if (ParseLine(line) is var (key, from, to)) values[key] = line[from..to];
         }
-        foreach (var key in new[] { "role", "host", "port", "control_port", "name", "send_rate", "tag", "window", "save_dir", "join", "timeout", "save_all", "emote_key", "look", "skip_intro" }
+        foreach (var key in new[] { "role", "host", "port", "control_port", "name", "send_rate", "tag", "window", "save_dir", "join", "timeout", "save_all", "emote_key", "look", "skip_intro", "password" }
                      .Concat(Option.All.Select(o => o.Key)))
         {
             var env = Environment.GetEnvironmentVariable("QCMP_" + key.ToUpperInvariant());
             if (!string.IsNullOrEmpty(env)) values[key] = env;
         }
         if (values.TryGetValue("role", out var v)) c.Role = v.ToLowerInvariant();
+        void Warn(string what) => c.Warning += (c.Warning.Length > 0 ? "; " : "") + what;
         if (c.Role is not ("off" or "steam" or "host" or "client"))
         {
-            c.Warning = $"unknown role '{c.Role}' in qcmp.ini (use steam, host, client or off): using steam";
+            Warn($"unknown role '{c.Role}' in qcmp.ini (use steam, host, client or off): using steam");
             c.Role = "steam";
         }
         if (values.TryGetValue("host", out v)) c.HostAddress = v;
         if (values.TryGetValue("port", out v) && int.TryParse(v, out var i) && i is > 0 and < 65536) c.Port = i;
+        if (values.TryGetValue("password", out v))
+        {
+            c.Password = v;
+            if (v.Length > Chat.FieldMax) Warn($"password in qcmp.ini: friends can only type {Chat.FieldMax} characters");
+        }
         if (values.TryGetValue("control_port", out v) && int.TryParse(v, out i)) c.ControlPort = i;
         if (values.TryGetValue("name", out v) && v.Length > 0) { c.Name = v; c.NameSet = true; }
         if (values.TryGetValue("send_rate", out v) && int.TryParse(v, out i) && i > 0) c.SendRateHz = i;
@@ -105,7 +113,7 @@ internal sealed class Config
         if (values.TryGetValue("emote_key", out v) && v.Length > 0)
         {
             if (KeyOf(v) is var key && key != 0) c.EmoteKey = key;
-            else c.Warning += (c.Warning.Length > 0 ? "; " : "") + $"emote_key = '{v}' in qcmp.ini isn't a letter, a digit or F1 to F12 (but F10): using {KeyName(c.EmoteKey)}";
+            else Warn($"emote_key = '{v}' in qcmp.ini isn't a letter, a digit or F1 to F12 (but F10): using {KeyName(c.EmoteKey)}");
         }
         if (values.TryGetValue("look", out v)) c.Look = v;
         if (values.TryGetValue("skip_intro", out v)) c.SkipIntro = v is "1" or "on" or "true";
@@ -122,8 +130,8 @@ internal sealed class Config
             var option = Option.All[o];
             if (!values.TryGetValue(option.Key, out v)) continue;
             if (option.TryParse(v, out var number)) c.Options[o] = number;
-            else c.Warning += (c.Warning.Length > 0 ? "; " : "") + $"{option.Key} = '{v}' in qcmp.ini isn't a {(option.Multiplier ? "" : "whole ")}number " +
-                              $"from {Option.Text(option.Min)} to {Option.Text(option.Max)}: using {Option.Text(option.Default)}";
+            else Warn($"{option.Key} = '{v}' in qcmp.ini isn't a {(option.Multiplier ? "" : "whole ")}number " +
+                      $"from {Option.Text(option.Min)} to {Option.Text(option.Max)}: using {Option.Text(option.Default)}");
         }
         return c;
     }
@@ -136,16 +144,18 @@ internal sealed class Config
         : name.Length is 2 or 3 && name[0] is 'F' or 'f' && int.TryParse(name[1..], out int n) && n is >= 1 and <= 12 and not 10 ? 0x6F + n : 0;
 
     /// <summary>The key of a "key = value   # comment" line and where its value is, or null for any other line.
-    /// A comment only starts after whitespace, so paths with # survive.</summary>
+    /// A comment only starts after whitespace, so paths with # survive. Only ASCII is whitespace: SetValues sees the bytes of
+    /// UTF-8 as characters of their own, and has to find the same place.</summary>
     private static (string key, int from, int to)? ParseLine(string line)
     {
         int eq = line.IndexOf('=');
         var key = eq < 0 ? "" : line[..eq].Trim();
         if (key.Length == 0 || key[0] is '#' or ';' or '[') return null;
+        static bool Blank(char c) => c is ' ' or '\t' or '\r';
         int from = eq + 1, to = from;
-        while (to < line.Length && !(line[to] is '#' or ';' && (to == from || char.IsWhiteSpace(line[to - 1])))) to++;
-        while (to > from && char.IsWhiteSpace(line[to - 1])) to--;
-        while (from < to && char.IsWhiteSpace(line[from])) from++;
+        while (to < line.Length && !(line[to] is '#' or ';' && (to == from || Blank(line[to - 1])))) to++;
+        while (to > from && Blank(line[to - 1])) to--;
+        while (from < to && Blank(line[from])) from++;
         return (key, from, to);
     }
 
@@ -163,8 +173,10 @@ internal sealed class Config
         }
         var newline = text.Contains('\n') && !text.Contains("\r\n") ? "\n" : "\r\n";
         var lines = text.Split('\n').ToList();
-        foreach (var (key, value) in changes)
+        foreach (var (key, plain) in changes)
         {
+            // Without that mark Load reads UTF-8: the bytes of it, as one character each.
+            var value = encoding == Encoding.Latin1 ? encoding.GetString(Encoding.UTF8.GetBytes(plain)) : plain;
             bool found = false;
             for (int i = 0; i < lines.Count; i++)
                 if (ParseLine(lines[i]) is var (k, from, to) && k.Equals(key, StringComparison.OrdinalIgnoreCase))

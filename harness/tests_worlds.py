@@ -8,12 +8,9 @@ import time
 import qc
 import winshot
 from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
-                   _in_gameplay, _inv, _log, _new_game, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
+                   _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
 from tests_movers import _boxes, _flight, _robots
-
-
-def _joined(s) -> bool:
-    return _in_gameplay(s) and (s.get("net") or {}).get("join", {}).get("status") == "joined"
+from tests_safety import _mod_log
 
 
 def _dug(ctl) -> int:
@@ -40,6 +37,11 @@ def _blast_into_bag(ctl, spots) -> list:
     raise RuntimeError("no blasted carrots in the bag")
 
 
+def _pull_lever(h) -> dict:
+    """The host pulls the lever for lost carrots, again until it does something: the game wants some time between two pulls."""
+    return _wait(lambda: (r := h.call("lever"))["worked"] and r, 40, 0.3) or {"worked": False, "back": -1}
+
+
 def _lever(h, c) -> bool:
     """The lever for lost carrots: it plants what lies around and what is lost, but nothing that the friend carries, who gets
     the changed world. Both are in the host's world, and nothing is dug in it."""
@@ -48,7 +50,7 @@ def _lever(h, c) -> bool:
     loose = c.call("pull_drop", pos=[x, y, z], radius=10, count=3, timeout_ms=30000)["at"]  # nobody picks these up
     mine = _blast_into_bag(c, [[x, y, z - 6], [x - 6, y, z], [x - 6, y, z - 6]])
     theirs = _blast_into_bag(h, [[x + 6, y, z], [x, y, z + 6], [x + 6, y, z + 6]])
-    time.sleep(8)  # the rest lands
+    _all_landed(h, c)
     kept, lost = _bag(_inv(c)), _bag(_inv(h))
     h.call("set_inv", carrots=0)
     pid = _inv(c)["player_id"]
@@ -59,11 +61,12 @@ def _lever(h, c) -> bool:
 
     ok &= _check(c.call("lever")["back"] == 0 and sum(_pulled(h).values()) == out, "nothing happens when the friend pulls the lever")
     before = c.call("state")["net"]["reconnects"]
-    back = h.call("lever")["back"]
+    back = _pull_lever(h)["back"]
     ok &= _check(back == out - sum(kept.values()), f"the lever plants all but the friend's: {back} of {out}")
     ok &= _check(_pulled(h) == kept, f"only what the friend carries is out of the ground: {_pulled(h)}")
     ok &= _check(bool(_wait(lambda: not _joined(c.call("state")), 15, 0.1)), "the friend leaves the old world")
-    ok &= _check(h.call("lever")["back"] == 0, "pulled again while the friend is away: those carrots aren't planted either")
+    again = _pull_lever(h)["back"]
+    ok &= _check(again == 0 and not _joined(c.call("state")), f"pulled again while the friend is away: those carrots aren't planted either ({again})")
 
     c.wait_for(lambda s: s["net"]["reconnects"] > before and _joined(s), "the friend in the changed world", timeout=180)
     ok &= _check(bool(_wait(lambda: _bag(_inv(c)) == kept, 5)), f"the friend still has the same carrots: {_bag(_inv(c))}")
@@ -75,7 +78,7 @@ def _lever(h, c) -> bool:
         ok &= _check(same and a["lying"] == 0, f"the same carrots in the ground, none lying: {a['in_ground']} and {b['in_ground']}")
     ok &= _carrots_converge(h, c, "after the lever")
     was = c.call("state")["net"]["reconnects"]
-    ok &= _check(h.call("lever")["back"] == 0, "nothing left to plant")
+    ok &= _check(_pull_lever(h)["back"] == 0, "nothing left to plant")
     time.sleep(3)
     s = c.call("state")
     return ok & _check(_joined(s) and s["net"]["reconnects"] == was, "then nobody has to load the world again")
@@ -140,6 +143,211 @@ def test_worlds(keep: bool = False) -> bool:
     return bool(ok)
 
 
+def _carrots_out(ctl) -> dict:
+    return {int(f): n for f, n in ctl.call("carrots_out", timeout_ms=15000)["fields"].items()}
+
+
+def _take_half(ctl) -> dict:
+    """Takes about half of the carrots out of a player's bag, and returns them by field."""
+    had = _bag(_inv(ctl))
+    ctl.call("set_inv", carrots=0)
+    for f, n in had.items():
+        ctl.call("collect", field=f, amount=n - n // 2)
+    return {f: n // 2 for f, n in had.items() if n > 1}
+
+
+def _all_landed(*ctls) -> None:
+    """Waits until no carrot flies any more."""
+    time.sleep(1)  # a blast launches them one after the other
+    _wait(lambda: not any(m["flying"] for ctl in ctls for m in ctl.call("carrots", timeout_ms=15000)["managers"]), 10)
+
+
+def _buy_robot(h) -> str:
+    """The host opens some gates and buys the nearest robot that works in the fields. Returns its id."""
+    _open_gates(h)
+    me = h.call("state")["player"]["pos"]
+    h.call("earn", amount=500_000)
+    time.sleep(1)
+    free = [r for r in _robots(h)[0].values() if not r["purchased"] and r.get("type") != 2]
+    rid = min(free, key=lambda r: _dist(r["pos"], me))["id"]
+    h.call("robot_call", id=rid, method="Interact")
+    return rid
+
+
+def test_lever(keep: bool = False) -> bool:
+    """The host pulls the lever for lost carrots while two friends play along: with a robot and a box in their hands, and
+    with gifts on their way. All that is planted is what no player has, and in the end each carrot is there once."""
+    from tests_emotes import GIVE, _em
+    from tests_expansion import _start_three
+    from tests_safety import _suspend
+    ok = True
+    ini = qc.GAME_DIR / "QCMP" / "qcmp.ini"
+    before = ini.read_bytes()
+    qc.kill_all()
+    hung = []
+    try:
+        (_, _, h), (_, first, a), (_, _, b) = _start_three("lever")
+        ctls, friends = [h, a, b], [a, b]
+        x, y, z = h.call("state")["player"]["pos"]
+        net = lambda ctl: ctl.call("state")["net"]
+        joins = [net(ctl)["reconnects"] for ctl in friends]
+        spots = iter([[x + dx, y, z + dz] for dx, dz in ((0, -6), (-6, 0), (-6, -6), (6, 0), (0, 6), (6, 6), (-6, 6), (6, -6), (0, -11), (-11, 0), (11, 0), (0, 11))])
+
+        def players_have() -> dict:
+            """The carrots in all three bags, by field."""
+            res = {}
+            for ctl in ctls:
+                for f, n in _bag(_inv(ctl)).items():
+                    res[f] = res.get(f, 0) + n
+            return res
+
+        def all_there() -> bool:
+            """Of every field: what is out of the ground was sold, lies there, or somebody or something has it."""
+            theirs = [_bag(_inv(ctl)) for ctl in friends]
+            return all(n["out"] == n["sold"] + n["loose"] + n["cargo"] + sum(t.get(f, 0) for t in theirs) for f, n in _carrots_out(h).items())
+
+        def pull(keeps: dict, what: str) -> bool:
+            """The host pulls the lever: everything is planted but what the players keep, and their friends come back."""
+            out = _carrots_out(h)
+            total = sum(n["out"] - n["sold"] for n in out.values())
+            back = _pull_lever(h)["back"]
+            left = {f: n["out"] - n["sold"] for f, n in _carrots_out(h).items() if n["out"] > n["sold"]}
+            good = _check(back == total - sum(keeps.values()), f"{what}: of {total} carrots {back} are planted again")
+            good &= _check(left == keeps, f"{what}: only what the players have is out of the ground: {left}, they have {keeps}")
+            while hung:
+                _suspend(hung.pop(), False)
+            for i, ctl in enumerate(friends):
+                joins[i] = ctl.wait_for(lambda s: s["net"]["reconnects"] > joins[i] and _joined(s), "a friend in the changed world", timeout=120)["net"]["reconnects"]
+            h.wait_for(lambda s: sum(p["in_game"] for p in s["net"]["peers"]) == 2, "the host sees both", timeout=30)
+            good &= _check(bool(_wait(lambda: not any(_em(ctl)["open_gifts"] for ctl in ctls) and players_have() == keeps, 20)),
+                           f"{what}: the players still have the same between them: {players_have()}")
+            good &= _check(all(_pulled(ctl) == _pulled(h) for ctl in friends) and all_there(), f"{what}: the same for all three")
+            return good
+
+        # 1. The first friend holds a robot, the second a box. In both are carrots, as in the bags, and some lie around.
+        rid = _buy_robot(h)
+        for ctl in friends:
+            _blast_into_bag(ctl, spots)
+        _all_landed(*ctls)
+        robot_has, box_has = [_take_half(ctl) for ctl in friends]
+        for f, n in robot_has.items():
+            h.call("robot_load", id=rid, field=f, amount=n)
+        at = b.call("state")["player"]["pos"]
+        bid = b.call("spawn_box", pos=[at[0] + 1.5, at[1] + 1.5, at[2]], fields=box_has)["id"]
+        ok &= _check(bool(_wait(lambda: bid in _boxes(h), 5)), "the box is there for the host")
+        time.sleep(1.5)
+        ok &= _check(b.call("box", id=bid, action="carry").get("carried") is True, f"the second holds a box: {box_has}")
+        p = _robots(a)[0][rid]["pos"]
+        a.call("teleport", pos=[p[0] + 1.5, p[1] + 0.5, p[2]])
+        time.sleep(1.5)
+        ok &= _check(a.call("robot_carry", id=rid).get("carried") is True, f"the first holds a robot: {robot_has}")
+        ok &= _check(bool(_wait(lambda: _robots(h)[0][rid]["carried"] or _robots(h)[1]["robots_puppeted"] == 1, 5)), "the host doesn't run it any more")
+        ok &= _check(bool(_wait(all_there, 10)), f"before the lever every carrot is somewhere: {_carrots_out(h)}")
+        _log(f"boxes: {_boxes(h)}")
+        ok &= pull(players_have(), "a robot and a box in their hands")
+        cargo = {f: n["cargo"] + n["loose"] for f, n in _carrots_out(h).items()}
+        ok &= _check(not any(cargo.values()), f"nothing is left in robots and boxes or lying: {cargo}")
+        _log(f"boxes: host {_boxes(h)}, first {_boxes(a)}, second {_boxes(b)}")
+        ok &= _check(set(_boxes(h)) == set(_boxes(a)) == set(_boxes(b)), "the same boxes for all three")
+        ok &= _check(bool(_wait(lambda: _robots(h)[1]["robots_puppeted"] == 0 and not any(_robots(ctl)[0][rid]["carried"] for ctl in ctls), 10)), "the host runs the robot again")
+        spot = _robots(a)[0][rid]["pos"]
+        a.call("teleport", pos=[spot[0] + 1.5, spot[1] + 0.5, spot[2]])
+        time.sleep(1.5)
+        ok &= _check(a.call("robot_carry", id=rid).get("carried") is True, "the first can lift it once more")
+        time.sleep(1.5)
+        put = [a.call("robot_carry", place=[spot[0] + dx, spot[1], spot[2] + dz]).get("placed") for dx, dz in ((0, 0), (0.5, 1), (-1, 0))]
+        ok &= _check(any(put), "and put it down")
+        at = b.call("state")["player"]["pos"]
+        bid = h.call("spawn_box", pos=[at[0] + 1.5, at[1] + 1.5, at[2]], amount=1)["id"]
+        time.sleep(3)
+        ok &= _check(b.call("box", id=bid, action="carry").get("carried") is True, "the second can lift another box")
+        time.sleep(1.5)
+        b.call("box", id=bid, action="drop")
+        h.call("box", id=bid, action="despawn")
+
+        def meet(giver, dist: float, to) -> None:
+            p = to.call("state")["player"]["pos"]
+            giver.call("teleport", pos=[p[0] + dist, p[1] + 0.3, p[2]])
+
+        # 2. The host and the second friend give theirs to the first, whose game hangs.
+        for ctl in ctls:
+            ctl.call("tweaks", set={"emotes": 1})
+        a.call("teleport", pos=[x, y + 0.5, z])
+        _blast_into_bag(h, spots)
+        _all_landed(*ctls)
+        ok &= _check(bool(_wait(lambda: all(_em(ctl)["ready"] for ctl in ctls), 20)), "gifts are possible")
+        meet(h, 1.5, a), meet(b, -1.5, a)
+        time.sleep(2)
+        ok &= _check(all_there(), "before the gifts every carrot is somewhere")
+        have, given = players_have(), {n: _bag(_inv(ctl)) for n, ctl in (("host", h), ("second", b))}
+        hung.append(first.pid)
+        _suspend(first.pid, True)
+        to = next(p["id"] for p in net(h)["peers"] if p["id"] != net(b)["my_id"])
+        for ctl in (h, b):
+            ctl.call("emote", id=GIVE, target=to)
+        ok &= _check(bool(_wait(lambda: _em(h)["open_gifts"] == _em(b)["open_gifts"] == 1 and _em(h)["deals"] == 2, 3, 0.2)), f"two gifts are on their way: {given}")
+        time.sleep(0.7)  # the host hears that the second one's bag is empty
+        ok &= pull(have, "gifts for a friend whose game hangs")
+
+        # 3. The first gives to the second, but what one of them says takes three seconds to get to the host.
+        for slow, what in ((a, "a gift the host hasn't heard of"), (b, "a gift that has arrived, but the host hasn't heard so")):
+            loose = h.call("pull_drop", pos=[x, y, z], radius=20, count=3, timeout_ms=30000)["pulled"]
+            ok &= _check(bool(_wait(lambda: all(_em(ctl)["ready"] for ctl in ctls), 20)), "gifts are possible")
+            meet(b, 1.5, a)
+            _all_landed(*ctls)
+            have, mine, theirs, to = players_have(), _inv(a)["carrots"], _inv(b)["carrots"], net(b)["my_id"]
+            ok &= _check(loose == 3 and mine > 0 and all_there(), f"{loose} carrots lie around, the first has {mine}, the second {theirs}")
+            slow.call("tune", sim_kbps=10_000, sim_delay_ms=3000)
+            a.call("emote", id=GIVE, target=to)
+            if slow is b:
+                ok &= _check(bool(_wait(lambda: _inv(b)["carrots"] == theirs + mine, 2, 0.1)), "the second has them already")
+            ok &= _check(_em(a)["open_gifts"] == 1 and _em(h)["deals"] == (slow is b), "for the host the gift isn't finished")
+            ok &= pull(have, what)
+            slow.call("tune", sim_kbps=0, sim_delay_ms=0)
+
+        time.sleep(25)  # two carrot checks: what is planted again must stay in the ground
+        ok &= _check(all_there() and all(_pulled(ctl) == _pulled(h) for ctl in friends), f"still so after the carrot checks: {_pulled(h)}")
+        ok &= _carrots_converge(h, a, "with the first") & _carrots_converge(h, b, "with the second")
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e!r}")
+        ok = False
+    finally:
+        for pid in hung:
+            _suspend(pid, False)
+        if not keep:
+            qc.kill_all()
+        ini.write_bytes(before)
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
+
+
+def _sale_goes_on(h, c) -> bool:
+    """A friend joins while the host is selling, and a sale takes a while: for them the carrots are sold once, too."""
+    sold = lambda ctl: sum(f["sold"] for f in _world(ctl)["fields"] if f["id"] == 35)
+    c.call("tune", auto_join=False)
+    _to_menu(c, "client")
+    point = next(s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"])
+    p = point["pos"]
+    h.call("teleport", pos=[p[0] + 2, p[1] + 1, p[2] + 2])
+    h.call("set_inv", carrots=0)
+    time.sleep(1)
+    before, sales, sent = sold(h), 0, h.call("state")["net"]["join"]["worlds_sent"]
+    end = time.time() + 20
+    while time.time() < end and h.call("state")["net"]["join"]["worlds_sent"] == sent:  # one after the other until the world is out
+        h.call("collect", field=35, amount=5)
+        h.call("use", kind="sellpoint", id=point["id"])  # takes the game half a second
+        sales += 1
+        if sales == 3:
+            c.call("tune", auto_join=True)  # asks for the world at once
+        time.sleep(0.1)
+    now = before + 5 * sales
+    ok = _check(_inv(h)["carrots"] == 0, f"the host sold five carrots {sales} times meanwhile")
+    c.wait_for(_joined, "client in the host's world", timeout=90)
+    same = _wait(lambda: sold(h) == now == sold(c), 15)
+    ok &= _check("sale(s) go on" in _mod_log("client"), "some of the sales weren't done when the world was saved")
+    return ok & _check(bool(same), f"sold: {now}, {sold(h)} for the host, {sold(c)} for the friend")
+
+
 def test_race(keep: bool = False) -> bool:
     """A friend who presses New Game while the host's world is on its way to them ends up in the host's world."""
     ok = True
@@ -168,6 +376,7 @@ def test_race(keep: bool = False) -> bool:
             time.sleep(1)
             ok &= _check(opened(c).get("unlocked") == opened(h).get("unlocked"), "it is the host's world")
         ok &= _check(pressed == 2, f"New Game was pressed in time {pressed} times")
+        ok &= _sale_goes_on(h, c)
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e!r}")
         ok = False
@@ -216,16 +425,7 @@ def test_handover(keep: bool = False) -> bool:
     try:
         hp, h = _start_host(fresh=True)
         cp, c = _start_client()
-        me = h.call("state")["player"]["pos"]
-        h.call("add_key", amount=30)
-        for g in sorted(h.call("list", kind="gate")["items"], key=lambda g: _dist(g["pos"], me))[:6]:
-            h.call("interact", kind="gate", id=g["id"])
-            time.sleep(0.2)
-        h.call("earn", amount=500_000)
-        free = sorted((r for r in _robots(h)[0].values() if not r["purchased"] and r.get("type") != 2), key=lambda r: _dist(r["pos"], me))
-        rid = free[0]["id"]
-        time.sleep(1)
-        h.call("robot_call", id=rid, method="Interact")
+        rid = _buy_robot(h)
         ok &= _check(bool(_wait(lambda: _robots(c)[1]["robots_puppeted"] > 0, 15)), "the client follows the host's robot")
 
         def beside(ctl):

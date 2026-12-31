@@ -128,6 +128,7 @@ public static unsafe class Mod
         try
         {
             Log.Info("first il2cpp_runtime_invoke: initializing on main thread");
+            Hooks.Collect();
             Il2Cpp.LoadImages();
             Log.Info($"{Il2Cpp.ImageNames.Count()} assemblies loaded");
 
@@ -182,6 +183,7 @@ public static unsafe class Mod
                 catch (Exception e) { Log.Error("own body unavailable", e); }
             }
             else Session.InitSavesOnly(_cfg);
+            Hooks.GoLive();
             Mods.UseContent = files => { ModSounds.Reset(); return Content.Use(files); };
             if (_cfg.Role != "off") Mods.LoadEnabled(_modDir); // before the first Hello, which says which mods run
             _ready = true;
@@ -190,6 +192,7 @@ public static unsafe class Mod
         catch (Exception e)
         {
             Log.Error("boot failed", e);
+            Hooks.GoLive();
             NormalSaves();
         }
     }
@@ -284,6 +287,7 @@ public static unsafe class Mod
 
         Mods.Locked = _scene != "Menu" || Session.Net is { } n && (n.IsHost ? n.Peers.Count > 0 : n.Connected);
         _control?.Pump();
+        long start = System.Diagnostics.Stopwatch.GetTimestamp(), t = start;
         Mods.Tick();
         Content.Tick();
         ModSounds.Tick();
@@ -294,10 +298,12 @@ public static unsafe class Mod
             Menu.PreviewTick();
             Menu.ChatTick();
         }
+        t = Cost.Lap(Cost.Part.Menu, t);
 
         if (_net != null)
         {
             _net.Pump();
+            t = Cost.Lap(Cost.Part.Net, t);
             var player = LivePlayer();
             if (now - _lastSend >= 1f / _cfg.SendRateHz)
             {
@@ -312,9 +318,11 @@ public static unsafe class Mod
                     _net.SendLocalState(default, 0, 0, 0);
             }
             UpdateAvatars(dt);
+            t = Cost.Lap(Cost.Part.Players, t);
             Sync.JoinTick(_scene, player != 0);
             Emotes.Tick();
             if (player != 0) Sync.MoversTick(dt);
+            Cost.Lap(Cost.Part.World, t);
         }
         else if (Avatars.Count > 0)
         {
@@ -322,6 +330,7 @@ public static unsafe class Mod
             foreach (var av in Avatars.Values) av.Destroy();
             Avatars.Clear();
         }
+        Cost.Lap(Cost.Part.All, start);
     }
 
     [Flags]
@@ -651,6 +660,9 @@ public static unsafe class Mod
                 return true;
             case "tweaks":
                 return Tweaks.HandleCommand(req, w);
+            case "cost":
+                Cost.Write(w);
+                return true;
             case "locale": // {"cmd":"locale","code":"ja"}: the game's language, as its own Settings change it
                 Menu.SetLocale(req.GetProperty("code").GetString()!);
                 return true;

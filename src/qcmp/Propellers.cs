@@ -390,7 +390,7 @@ internal static unsafe partial class Sync
                 // Those that belong to no field (-1) aren't asked for when they are picked up, so nobody is known to have them.
                 bool has = fid < 0 || _propCarrier.TryGetValue(fid, out var carrier) && carrier == by;
                 if (!has) Log.Warn($"robot {rid}: player {by} doesn't have the propeller of field {fid}");
-                var robot = has ? FindAll(_robotClass).FirstOrDefault(x => RobotId(x) == rid) : 0;
+                var robot = has ? FindRobot(rid) : 0;
                 byte ok = 0;
                 if (robot != 0 && *(byte*)(robot + _robotHasPropOff) == 0)
                     ok = ((delegate* unmanaged<nint, nint, byte>)_robotTryInstallPropOrig)(robot, 0);
@@ -410,7 +410,7 @@ internal static unsafe partial class Sync
             case EvPropInstalled:
             {
                 var rid = r.ReadString(); int fid = r.ReadInt32(); byte by = r.ReadByte();
-                var robot = FindAll(_robotClass).FirstOrDefault(x => RobotId(x) == rid);
+                var robot = FindRobot(rid);
                 if (robot != 0 && *(byte*)(robot + _robotHasPropOff) == 0)
                 {
                     byte no = 0;
@@ -545,7 +545,7 @@ internal static unsafe partial class Sync
             {
                 if (inv == 0) { w.WriteString("error", "no inventory"); return false; }
                 var rid = req.GetProperty("id").GetString();
-                var bot = FindAll(_robotClass).FirstOrDefault(x => RobotId(x) == rid);
+                var bot = FindRobot(rid);
                 if (bot == 0) { w.WriteString("error", $"no robot '{rid}'"); return false; }
                 w.WriteBoolean("can_install", Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(Il2Cpp.Method(_robotClass, "get_CanInstallPropeller", 0), bot)) != 0);
                 w.WriteBoolean("result", Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(Il2Cpp.Method(_inventoryClass, "TryInstallPropeller", 1), inv, bot)) != 0);
