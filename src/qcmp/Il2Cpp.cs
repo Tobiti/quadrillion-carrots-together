@@ -127,6 +127,21 @@ internal static unsafe class Il2Cpp
         return list;
     }
 
+    /// <summary>
+    /// Elements of an array that nothing but us has, such as what a search of Unity's found. The garbage collector doesn't
+    /// see a list of ours, and may drop the managed object of a Transform, a renderer, a picture... in the middle of a loop
+    /// (not one of the game's own components: Unity holds those). This holds the array until the loop is over.
+    /// </summary>
+    public static IEnumerable<nint> HeldItems(nint arr)
+    {
+        return Items(arr == 0 ? 0 : Pin(arr)); // now, not when the loop starts
+        static IEnumerable<nint> Items(nint handle)
+        {
+            try { foreach (var item in ArrayItems(Target(handle))) yield return item; }
+            finally { Free(handle); }
+        }
+    }
+
     /// <summary>Elements of an int[] (null array → null).</summary>
     public static int[]? IntArray(nint arr)
     {
