@@ -368,8 +368,9 @@ def test_settlebig(keep: bool = False) -> bool:
     """A field with every carrot pulled but far more than a handful lost waits the longer delay, then settles for both. The
     carrots that lie around or that a player carries aren't lost: they stay to be sold."""
     ok = True
-    hp, cp, h, c = start_pair()
     try:
+        hp, h = _start_host(fresh=True)
+        cp, c = _start_client()  # in the host's world: only then the host knows what the client carries
         h.call("tune", field_settle=8, field_settle_big=30)
         settled0 = _world(h).get("fields_settled", 0)
         c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
@@ -379,7 +380,7 @@ def test_settlebig(keep: bool = False) -> bool:
         at = lambda ctl: next(f for f in _world(ctl)["fields"] if f["id"] == fid)
         older = field["pulled"] - field["sold"]  # in a shared run some may lie around already
         c.call("set_inv", carrots=0)
-        res = h.call("pull_drop", pos=field["pos"], radius=60, count=8, timeout_ms=30000)
+        res = h.call("pull_drop", pos=h.call("state")["player"]["pos"], radius=60, count=8, timeout_ms=30000)  # a field's own place can be far from its carrots
         lying = at(h)["pulled"] - field["pulled"]
         carried = c.call("collect", field=fid, amount=4)["inventory"]["carrots_by_field"][fid]
         kept = lying + carried
