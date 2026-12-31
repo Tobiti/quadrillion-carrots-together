@@ -320,6 +320,24 @@ def test_lever(keep: bool = False) -> bool:
     return bool(ok)
 
 
+def _sale_goes_on(h, c) -> bool:
+    """A friend joins while the host is selling, which takes some seconds: for them the carrots are sold once, too."""
+    sold = lambda ctl: sum(f["sold"] for f in _world(ctl)["fields"] if f["id"] == 35)
+    c.call("tune", auto_join=False)
+    _to_menu(c, "client")
+    p = next(s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"])["pos"]
+    box = h.call("spawn_box", pos=[p[0] + 4, p[1] + 1, p[2] + 4], fields={"35": 10})["id"]
+    time.sleep(1)
+    before, sent = sold(h), h.call("state")["net"]["join"]["worlds_sent"]
+    c.call("tune", auto_join=True)
+    ok = _check(h.call("box", id=box, action="sell").get("sold") is True, "the host sells a box with ten carrots")
+    _wait(lambda: h.call("state")["net"]["join"]["worlds_sent"] > sent, 20, 0.05)
+    ok &= _check(sold(h) == before, "the friend's world was saved before that was done")
+    c.wait_for(_joined, "client in the host's world", timeout=90)
+    _wait(lambda: sold(h) == before + 10 == sold(c), 15)
+    return ok & _check(sold(h) == before + 10 == sold(c), f"sold before: {before}, now: {sold(h)} for the host, {sold(c)} for the friend")
+
+
 def test_race(keep: bool = False) -> bool:
     """A friend who presses New Game while the host's world is on its way to them ends up in the host's world."""
     ok = True
@@ -348,6 +366,7 @@ def test_race(keep: bool = False) -> bool:
             time.sleep(1)
             ok &= _check(opened(c).get("unlocked") == opened(h).get("unlocked"), "it is the host's world")
         ok &= _check(pressed == 2, f"New Game was pressed in time {pressed} times")
+        ok &= _sale_goes_on(h, c)
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e!r}")
         ok = False

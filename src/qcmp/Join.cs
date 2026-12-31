@@ -56,6 +56,29 @@ internal static unsafe partial class Sync
             (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&CaptureWorldSaveHook, "WorldService.CaptureWorldSave");
         _loadWorldOrig = Hooks.Install(Il2Cpp.Method(world, "LoadAsync", 3),
             (nint)(delegate* unmanaged<nint, nint, int, nint, nint, nint, nint>)&LoadWorldHook, "WorldService.LoadAsync");
+        _recoverSalesOrig = Hooks.Install(Il2Cpp.Method(world, "RecoverPendingSales", 1),
+            (nint)(delegate* unmanaged<nint, nint, nint>)&RecoverPendingSalesHook, "WorldService.RecoverPendingSales");
+        _wsaveSalesOff = Il2Cpp.FieldOffset(Il2Cpp.Class(asm, "QuadrillionCarrots", "WorldSave"), "PendingSales");
+    }
+
+    private static nint _recoverSalesOrig;
+    private static int _wsaveSalesOff;
+
+    /// <summary>A sale takes some seconds. The game ends those that were under way when the world was saved while it loads it:
+    /// sold and paid. The host's go on there, and a client hears of their end like of any other.</summary>
+    [UnmanagedCallersOnly]
+    private static nint RecoverPendingSalesHook(nint worldSave, nint method)
+    {
+        try
+        {
+            if (_loadsHosts && _net is { IsHost: false } && worldSave != 0 && *(nint*)(worldSave + _wsaveSalesOff) is not 0 and var sales && *(int*)(sales + 0x18) is > 0 and var n)
+            {
+                *(int*)(sales + 0x18) = 0;
+                Log.Info($"join: {n} sale(s) go on in the host's world");
+            }
+        }
+        catch (Exception e) { Log.Error("RecoverPendingSales hook", e); }
+        return ((delegate* unmanaged<nint, nint, nint>)_recoverSalesOrig)(worldSave, method);
     }
 
     private static nint _loadWorldOrig;

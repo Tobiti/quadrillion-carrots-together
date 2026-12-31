@@ -23,6 +23,7 @@ most of it is offered to the original as pull requests.
 
 - Fixed: a player who joined just while the host's game was saving could get a world in which the last moments were
   missing or counted twice.
+- Fixed: carrots that were just being sold while a friend joined counted twice for them, and a field could be done too early.
 - Fixed: robots that were asleep in the host's world could be awake for a player who joined.
 - Fixed: while a friend carried a robot, all the others stood still for them.
 - Fixed: joining could send an elevator back to where it was when the world was saved.
