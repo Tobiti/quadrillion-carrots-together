@@ -23,7 +23,7 @@ internal static unsafe class Content
     private static readonly Dictionary<nint, Picture> _pictures = new();   // the game's changed pictures -> what they were
     private static readonly Dictionary<nint, nint[]> _shapes = new();      // the game's changed models -> their arrays, pinned
     private static int _stuck;                                             // changes that only a restart undoes
-    private static readonly HashSet<nint> _pinned = new();                 // the game's, for good
+    private static readonly Dictionary<nint, nint> _pinned = new();         // the game's -> its handle
     private static readonly List<nint> _held = new();                       // what All returned, kept alive until the pass is over
     private static readonly HashSet<string> _done = new(), _failed = new(); // "textures/NAME"...
     private static List<(nint klass, List<Slot> slots)>? _holders;
@@ -125,6 +125,7 @@ internal static unsafe class Content
     {
         long began = Stopwatch.GetTimestamp();
         int uses = 0;
+        Forget();
 
         if (_files.Textures.Count > 0)
             Each(_texture, "textures", _files.Textures, (texture, _, file) =>
@@ -214,12 +215,25 @@ internal static unsafe class Content
         }
     }
 
+    /// <summary>What went away with its scene is read from the game's files when it's needed again, as another object. Our copies
+    /// of it would add up with every change of world.</summary>
+    private static void Forget()
+    {
+        foreach (var (o, handle) in _pinned) // removing the current one while walking is allowed
+        {
+            if (Unity.Alive(o) || _made.Keys.Any(k => k.Item1 == o)) continue;
+            if (_shapes.Remove(o, out var arrays)) foreach (var a in arrays) Il2Cpp.Free(a);
+            _pictures.Remove(o);
+            _seen.Remove(o);
+            _pinned.Remove(o);
+            Il2Cpp.Free(handle); // last: from here on the address can be another object's
+        }
+    }
+
     private static void Undo()
     {
         long began = Stopwatch.GetTimestamp();
-        // What went away with its scene is read from the game's files when it's needed again.
-        foreach (var o in _pictures.Keys.Where(o => !Unity.Alive(o)).ToList()) _pictures.Remove(o);
-        foreach (var o in _shapes.Keys.Where(o => !Unity.Alive(o)).ToList()) _shapes.Remove(o);
+        Forget();
         int uses = _instead.Count == 0 ? 0 : SwapAll(_instead.ToDictionary(p => p.Value, p => p.Key), true, true);
         foreach (var (mesh, shape) in _shapes) Reshape(mesh, shape);
         PutBack();
@@ -351,7 +365,7 @@ internal static unsafe class Content
             var name = Name(o).Replace('|', '_'); // no file can be called that
             var file = $"{folder}/{name}";
             if (!files.TryGetValue(name, out var item) || _failed.Contains(file)) continue;
-            if (_pinned.Add(o)) Il2Cpp.Pin(o);
+            if (!_pinned.ContainsKey(o)) _pinned[o] = Il2Cpp.Pin(o);
             _seen.Add(o);
             Mods.Trying(item);
             try { change(o, name, item); _done.Add(file); }
@@ -516,6 +530,8 @@ internal static unsafe class Content
     {
         w.WriteStartObject("content");
         w.WriteNumber("places", _uses);
+        w.WriteNumber("kept", _pinned.Count);
+        w.WriteNumber("kept_bytes", _pictures.Values.Sum(p => (long)p.Pixels.Length));
         foreach (var (key, list) in new[] { ("done", _done), ("failed", _failed) })
         {
             w.WriteStartArray(key);
