@@ -164,13 +164,14 @@ where you can also type values in between (with a point: `1.5`).
 | `player_speed` | 0.5 to 3 | 1 | Walking and sprinting |
 | `robot_speed` | 0.5 to 3 | 1 | How fast robots travel |
 | `max_players` | 2 to 17 | 17 | Players in a game you host, you included. On Steam a higher number counts from the next time you host |
+| `boss_players` | 1 to 17 | 17 | From how many players on [the boss's health](#the-boss) stops growing in a game you host. 1 = it never grows, 17 = no limit |
 | `name_tags` | 0 or 1 | 1 | Names above the other players |
 | `chat` | 0 or 1 | 1 | In-game chat |
 | `emotes` | 0 or 1 | 1 | Emotes and interactions. At 0 there is no wheel, and nobody can pat or hug you or give you carrots |
 | `own_body` | 0 or 1 | 1 | Your own animal in first person: its paws on the tools, its body when you look down |
 
 - In multiplayer the **host's** gameplay options count for everyone. Friends see them in their screen but can't change
-  them, and get their own back when they leave. The last five settings are each player's own.
+  them, and get their own back when they leave. The last six settings are each player's own.
 - **The coins are real:** what you earn, save or lose through the multipliers goes into the host's saved world and stays
   there, also after you turn the options off. Copy your save first if that matters to you.
 - An option a game update broke shows "not available" and does nothing; the log says why.
@@ -214,8 +215,8 @@ Everyone in the game shares:
 ### The boss
 
 The host runs it and everyone sees the same fight. It goes for each player in its arena in turn, and stays in the fight as
-long as one of them is there. Its health depends on how many players are in the game: each one after the first multiplies
-it by 1.5.
+long as one of them is there. Its health depends on how many players are in the world: each one after the first multiplies
+it by 1.5. The host can end that at any number of players: **Options**, Players the boss counts (`boss_players`).
 
 | Players | 1 | 2 | 3 | 4 | 5 |
 | --- | :-: | :-: | :-: | :-: | :-: |

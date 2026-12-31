@@ -31,6 +31,8 @@ internal static class Tweaks
     /// <summary>In a host's game: its values, or null until they arrive.</summary>
     public static float[]? FromHost => _host;
     public static int MaxPlayers => (int)_own[Option.MaxPlayers];
+    /// <summary>In a game this player hosts: from how many players on the boss's health stops growing.</summary>
+    public static int BossPlayers => (int)_own[Option.BossPlayers];
     public static bool NameTags => _own[Option.NameTags] != 0;
     public static bool OwnBody => _own[Option.OwnBody] != 0;
     public static bool ChatOn => _own[Option.Chat] != 0;

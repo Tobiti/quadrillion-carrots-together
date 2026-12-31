@@ -9,8 +9,9 @@ namespace Qcmp;
 /// streams: where it is, its phase, its animation, its health. What it does to a player happens in that player's own game:
 /// the host tells when a shock wave goes off and when an exploding carrot is thrown or summoned, and each game works out
 /// whether its player is hit. Hits on the boss go to the host.
-/// Every player beyond the first multiplies its health by 1.5: the game's own numbers stay as they are (they are also
-/// the carrots of its field, and end up in the save), each hit is divided instead, and the health bar shows the product.
+/// Every player in the world beyond the first multiplies its health by 1.5 (the host's boss_players can end that earlier):
+/// the game's own numbers stay as they are (they are also the carrots of its field, and end up in the save), each hit is
+/// divided instead, and the health bar shows the product.
 /// The carrots a hit knocks out of it fall in the game of whoever hit it: such carrots have no id to share them by.
 /// The game's names here are the scrambled ones of build 27552034.
 /// shortcut: one boss per world, all this build has; give the stream the boss's save id if a second one appears.
@@ -221,8 +222,11 @@ internal static unsafe partial class Sync
         return scale;
     }
 
-    private static double BossScaleNow() => BossScale(_net == null ? 1 : _net.IsHost ? 1 + _net.Peers.Values.Count(p => p.HasState && p.Id != _net.MyId)
-        : _net.Connected ? _bossPlayers : 1);
+    /// <summary>Host: how many players its health counts, with this many others in the world. They go by the number the host
+    /// sends, so all have the same health.</summary>
+    private static int BossPlayers(int others) => Math.Min(1 + others, Tweaks.BossPlayers);
+
+    private static double BossScaleNow() => BossScale(_net == null ? 1 : _net.IsHost ? BossPlayers(OtherPlayers().Count) : _net.Connected ? _bossPlayers : 1);
 
     /// <summary>Alone again: the boss is this game's own.</summary>
     private static void ReleaseBoss()
@@ -787,7 +791,7 @@ internal static unsafe partial class Sync
         {
             w.Write(StreamBoss);
             w.Write((byte)PhaseOf(boss));
-            w.Write((byte)(1 + _net!.Peers.Values.Count(p => p.HasState && p.Id != _net.MyId)));
+            w.Write((byte)BossPlayers(OtherPlayers().Count));
             w.Write(*(int*)(boss + _bossHealthOff));
             w.Write((byte)((*(byte*)(*(nint*)(boss + _bossJumpOff) + _jumpFlyingOff) != 0 ? 1 : 0) | (*(byte*)(boss + _bossRewardedOff) != 0 ? 2 : 0) | (look.Get() != null ? 4 : 0)));
             WriteVec(w, Unity.GetPosition(t));
@@ -798,7 +802,7 @@ internal static unsafe partial class Sync
             w.Write((byte)Math.Min(BossParams.Count, 32));
             foreach (var (id, value) in BossParams.Take(32)) { w.Write(id); w.Write(value); }
         }
-        _net.SendStream(ms.ToArray());
+        _net!.SendStream(ms.ToArray());
     }
 
     private static void OnBossStream(byte origin, BinaryReader r)
@@ -996,8 +1000,8 @@ internal static unsafe partial class Sync
         w.WriteNumber("health", *(int*)(boss + _bossHealthOff));
         w.WriteNumber("max_health", *(int*)(boss + _bossMaxHealthOff));
         w.WriteNumber("scale", BossScaleNow());
-        w.WriteStartArray("scales"); // for 1 to 5 players
-        for (int n = 1; n <= 5; n++) w.WriteNumberValue(BossScale(n));
+        w.WriteStartArray("scales"); // for 1 to 7 players
+        for (int n = 1; n <= 7; n++) w.WriteNumberValue(BossScale(BossPlayers(n - 1)));
         w.WriteEndArray();
         w.WriteVec("pos", Pos(boss));
         w.WriteVec("home", *(Vec3*)(boss + _bossHomeOff));

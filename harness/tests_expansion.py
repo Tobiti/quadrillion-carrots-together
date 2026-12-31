@@ -299,8 +299,14 @@ def test_boss(keep: bool = False) -> bool:
         home, full = b["home"], b["max_health"]
         if abs(b["scale"] - 1.5) > 0.001:
             fail(f"two players should make its health x1.5, not x{b['scale']}")
-        if [round(s, 4) for s in b["scales"]] != [1, 1.5, 2.25, 3.375, 5.0625]:
-            fail(f"health for 1 to 5 players: {b['scales']}")
+        for limit in (5, 1, 17):  # the host's boss_players; with 17 it never stops
+            h.call("tweaks", set={"boss_players": limit})
+            want = [1.5 ** (min(n, limit) - 1) for n in range(1, 8)]
+            scales = h.call("boss")["scales"]
+            if any(abs(s - w) > 0.001 for s, w in zip(scales, want, strict=True)):
+                fail(f"boss_players {limit}: health for 1 to 7 players: {scales}")
+            if not tests._wait(lambda: all(abs(ctl.call("boss")["scale"] - want[1]) < 0.001 for ctl in (h, c)), interval=0.2):
+                fail(f"boss_players {limit}: the two in the game have x{h.call('boss')['scale']} and x{c.call('boss')['scale']}")
         h.call("teleport", pos=[home[0] + 14, home[1] + 2, home[2]])
         c.call("teleport", pos=[home[0] - 14, home[1] + 2, home[2]])
         time.sleep(1.5)
@@ -427,8 +433,22 @@ def test_bossjoin(keep: bool = False) -> bool:
         time.sleep(1.5)
         h.call("boss_wake")
         cp, c = tests._begin_client()
-        c.wait_for(lambda s: tests._in_gameplay(s) and s["net"]["join"]["status"] == "joined", "client joined", timeout=180)
+        loading, early = 0, 0  # looks at the host while the client is connected but not in the world yet
+
+        def in_world(s):
+            nonlocal loading, early
+            scale = h.call("boss")["scale"]
+            others = [p for p in h.call("state")["net"]["peers"] if p["id"] != 0]
+            if others and not any(p["in_game"] for p in others):
+                loading += 1
+                early += scale != 1
+            return tests._in_gameplay(s) and s["net"]["join"]["status"] == "joined"
+
+        c.wait_for(in_world, "client joined", timeout=180)
         joined = c.call("boss")
+        _log(f"while the client was loading: {loading} looks, {early} with more health")
+        if early:
+            fail("a player who isn't in the world yet makes the boss tougher")
         tests._stand_up("client", cp, c)
         c.call("teleport", pos=[home[0] - 14, home[1] + 2, home[2]])
         time.sleep(6)
