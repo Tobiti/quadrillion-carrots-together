@@ -237,8 +237,11 @@ def test_trio(keep: bool = False) -> bool:
                 t, away = next(p for p in others if p[1] is not h)
                 far = next(s["pos"] for s in spawns if _dist(s["pos"], at) > 200)
                 away.call("teleport", pos=[far[0], far[1] + 1.5, far[2]])
-                who.call("teleport", pos=[at[0] + 5, at[1] + 1.5, at[2]])
-                apart, up = until(lambda: i in _creatures(who) and i not in _creatures(away), 15), 0
+                for x, z in ((5, 0), (-5, 0), (0, 5), (0, -5)):  # it only comes up for a player in its field, and may lie at the edge
+                    who.call("teleport", pos=[at[0] + x, at[1] + 1.5, at[2] + z])
+                    apart, up = until(lambda: i in _creatures(who) and i not in _creatures(away), 8), 0
+                    if apart:
+                        break
                 for _ in range(10 if apart else 0):
                     who.call("creature", id=i, action="hit", damage=0.1, lethal=False)
                     time.sleep(0.1)
