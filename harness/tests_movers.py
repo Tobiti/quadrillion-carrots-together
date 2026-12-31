@@ -1060,7 +1060,22 @@ def test_beacon(keep: bool = False) -> bool:
             ok &= _check(hb.get("robots", 0) > 0, f"the host's robots were sent to the {who}'s beacon")
         if spot_a is None:
             raise RuntimeError("no beacon spot found")
-        spot_a = last
+        # Both place it before either hears of the other: the same one must be left for both, whoever was first.
+        for first, second, one, two in ((h, c, spot_a, spot_b), (c, h, spot_b, spot_a)) if spot_b else ():
+            time.sleep(6)  # the last placement is long past
+            for ctl in (h, c):
+                ctl.call("tune", sim_kbps=4000, sim_delay_ms=400)
+            t0 = time.time()
+            placed = [first.call("beacon_place", pos=one).get("placed"), second.call("beacon_place", pos=two).get("placed")]
+            took = time.time() - t0
+            ok &= _check(placed == [True, True] and took < 0.4, f"both place it at the same time ({placed}, within {took:.2f} s)")
+            time.sleep(2.5)  # there and back
+            for ctl in (h, c):
+                ctl.call("tune", sim_kbps=0, sim_delay_ms=0)
+            same = _wait(lambda: close((hb := beacon(h)).get("pos"), (cb := beacon(c)).get("pos"), 1.0) and hb["lamps"] == cb["lamps"] == 1, timeout=8)
+            _log(f"  host={beacon(h)} client={beacon(c)}")
+            ok &= _check(bool(same), "both games show the same one")
+        spot_a = place_near("host", h, me) or last
         # The crew sets off. Since December 2026 it can't reach the starting yard of a new game (it stops at the foot of
         # it, also with nobody else connected: diag_beacon.py), and the beacon takes only as many robots as it has room for.
         crew = beacon(h)["robots"]

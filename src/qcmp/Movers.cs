@@ -136,7 +136,7 @@ internal static unsafe partial class Sync
         }
     }
 
-    private static bool ApplyMoverEvent(Ev kind, BinaryReader r) => ApplyFlightEvent(kind, r) || ApplyBoxEvent(kind, r) || ApplyRobotEvent(kind, r) || ApplyElevatorEvent(kind, r) || ApplyPropellerEvent(kind, r) || ApplyBeaconEvent(kind, r)
+    private static bool ApplyMoverEvent(byte origin, Ev kind, BinaryReader r) => ApplyFlightEvent(kind, r) || ApplyBoxEvent(kind, r) || ApplyRobotEvent(kind, r) || ApplyElevatorEvent(kind, r) || ApplyPropellerEvent(kind, r) || ApplyBeaconEvent(origin, kind, r)
         || ApplyExpansionEvent(kind, r) || ApplyObjectiveEvent(kind, r);
 
     private static bool? HandleMoverCommand(string cmd, JsonElement req, Utf8JsonWriter w)
