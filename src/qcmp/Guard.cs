@@ -17,6 +17,9 @@ internal static class Guard
     /// <summary>The game keeps a bit for each carrot that was dug up, so a number out of the network must not be any size.</summary>
     private const int MaxCarrotId = 100_000_000;
     private const int MaxFieldId = 100_000;
+    /// <summary>The ids of the boss's shared carrots count down from here (Loot.cs). Not from -1: to the game that and -2 are
+    /// special.</summary>
+    public const int FirstLoot = -1000;
     /// <summary>The world is about 1 km wide. Something that falls through the floor keeps falling, and its owner's other
     /// things come in the same packet: this is hours of falling.</summary>
     private const float MaxCoordinate = 1e9f;
@@ -100,6 +103,18 @@ internal static class Guard
                 r.Skip(r.Byte() * 4);
                 break;
             }
+
+            // its carrots for everyone: players say what they picked up or moved, the host decides
+            case 87: // LootShare
+                r.Need(host); r.Text();
+                for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Loot(); r.Pose(); if (r.Byte() != 0) r.Numbers(6); }
+                break;
+            case 88: r.Need(!host); break; // LootAsk
+            case 89: // LootTaken
+                r.Need(r.Byte() == 0 || host);
+                for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Loot(); r.Field(); }
+                break;
+            case 93: for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Loot(); r.Pose(); } break; // LootMoved
 
             // boxes: the first byte of an id is the player who made it, and everyone claims boxes for themselves only
             case 62: r.Need((byte)(r.Int() >> 24) == from); r.Place(); r.Numbers(4); r.Count(0); r.Counts(); break; // BoxSpawn
@@ -210,6 +225,7 @@ internal static class Guard
         public void Count(int least) => Need(Int() is var n && n >= least && n <= MaxCount);
         public void Counts() { for (int n = Short(); n > 0 && !Bad; n--) Count(0); }
         public void Carrot() => Need(Int() is >= 0 and <= MaxCarrotId);
+        public void Loot() => Need(Int() is <= FirstLoot and >= FirstLoot - MaxCarrotId);
         public void Field() => Need(Int() is >= -1 and <= MaxFieldId);
         public void Pose() { Place(); Numbers(4); Need(Number() is >= 0 and <= 1000); Field(); }
 

@@ -150,7 +150,9 @@ internal static unsafe partial class Sync
         || payload[0] == (byte)EvPropTakeAsk || payload[0] == (byte)EvPropInstallAsk
         // Only the host sends these, so one from a client is never passed on to the others.
         || payload[0] == EvInvAssign || payload[0] is (byte)Ev.WorldSnapshot or (byte)Ev.WorldChunk or (byte)Ev.WorldDone or (byte)EvWorldPad
-        || payload[0] == (byte)EvCarrotAsk || payload[0] == (byte)EvCarrotWant || payload[0] == (byte)EvBossHit);
+        || payload[0] == (byte)EvCarrotAsk || payload[0] == (byte)EvCarrotWant || payload[0] == (byte)EvBossHit
+        // The host decides about these and tells the others itself.
+        || payload[0] is (byte)EvLootShare or (byte)EvLootAsk or (byte)EvLootTaken or (byte)EvLootMoved);
 
     // ---------------------------------------------------------------- game inventory <-> PlayerInv
 

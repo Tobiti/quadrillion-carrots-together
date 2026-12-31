@@ -123,7 +123,7 @@ internal static unsafe partial class Sync
         if (!busy && _net is { IsHost: true } net) ReleaseHeldBy(id => !net.Peers.ContainsKey(id));
         if (!busy) { TakeBackBoxes(); RobotTick(dt); CreatureTick(dt); BossTick(dt); }
         WalletTick();
-        if (!busy) { FieldTick(); ElevatorTick(); PropellerTick(); ObjectivesTick(Unity.RealTime); }
+        if (!busy) { FieldTick(); ElevatorTick(); PropellerTick(); ObjectivesTick(Unity.RealTime); LootTick(); }
     }
 
     private static void OnStream(byte origin, byte[] payload)
@@ -145,7 +145,7 @@ internal static unsafe partial class Sync
         }
     }
 
-    private static bool ApplyMoverEvent(byte origin, Ev kind, BinaryReader r) => ApplyFlightEvent(kind, r) || ApplyBoxEvent(kind, r) || ApplyRobotEvent(kind, r) || ApplyElevatorEvent(kind, r) || ApplyPropellerEvent(kind, r) || ApplyBeaconEvent(origin, kind, r)
+    private static bool ApplyMoverEvent(byte origin, Ev kind, BinaryReader r) => ApplyFlightEvent(kind, r) || ApplyLootEvent(origin, kind, r) || ApplyBoxEvent(kind, r) || ApplyRobotEvent(kind, r) || ApplyElevatorEvent(kind, r) || ApplyPropellerEvent(kind, r) || ApplyBeaconEvent(origin, kind, r)
         || ApplyExpansionEvent(kind, r) || ApplyObjectiveEvent(kind, r);
 
     private static bool? HandleMoverCommand(string cmd, JsonElement req, Utf8JsonWriter w)
@@ -158,6 +158,7 @@ internal static unsafe partial class Sync
         if (HandleExpansionCommand(cmd, req, w) is bool thing) return thing;
         if (HandleObjectiveCommand(cmd, req, w) is bool objective) return objective;
         if (HandleBossCommand(cmd, req, w) is bool boss) return boss;
+        if (HandleLootCommand(cmd, req, w) is bool loot) return loot;
         switch (cmd)
         {
             case "entities":

@@ -76,6 +76,7 @@ internal static unsafe partial class Sync
         InitFields();
         InitInteractables();
         InitPlayers();
+        InitLoot();
         InitToolPurchase();
         InitPause();
         InitTweaks();
@@ -107,6 +108,7 @@ internal static unsafe partial class Sync
         ForgetDeeds();
         try { HostWorldChanged(); } catch (Exception e) { Log.Error("RegenerateWorld hook", e); }
         OnWorldLoading(save);
+        try { LeaveOutLoot(save); } catch (Exception e) { Log.Error("loot of the host's world", e); }
         try { ((delegate* unmanaged<nint, nint, nint, nint, void>)_regenerateOrig)(managers, fields, save, method); }
         finally { _loadingDepth--; }
     }
@@ -115,6 +117,7 @@ internal static unsafe partial class Sync
     {
         _net = net;
         _fieldWatch.Clear(); // nobody looked since the last session
+        ForgetLootSession();
         net.OnEvent = OnEvent;
         net.ShouldRelay = p => !NotRelayed(p) && p[0] is not (Tweaks.EvTweaks or EmoteNode.Event or Mods.Event); // these only ever come from the host itself
         net.OnStream = OnStream;
