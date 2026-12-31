@@ -23,6 +23,8 @@ def test_menu(keep: bool = False) -> bool:
     time.sleep(1)
     shutil.rmtree(qc.RUNS / "menu", ignore_errors=True)
     try:
+        # Off the window before the game starts: later the game puts it back to the middle, and the line there is selected.
+        winshot.user32.SetCursorPos(0, 10_000)
         p = qc.launch("steam", HOST_CTRL, "menu", width=1280, height=720)
         c = qc.Ctl(HOST_CTRL).connect(120)
         win = winshot.main_window(p.pid)
@@ -45,7 +47,6 @@ def test_menu(keep: bool = False) -> bool:
 
         # New game is selected (a fresh save has no Continue): ours is the next one down.
         winshot.focus(win)
-        winshot.user32.SetCursorPos(5, 715)  # not on a line of the screen: that would select it
         time.sleep(0.5)
         key(winshot.at("S"))
         shot("selected")
