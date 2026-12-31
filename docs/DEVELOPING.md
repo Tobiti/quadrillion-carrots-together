@@ -42,6 +42,9 @@ uninstalls with QCMP-Setup.exe in a scratch folder.
 `python harness/setupshot.py FOLDER` drives the setup's window (install, repair, update, a damaged download) on a hidden
 desktop and photographs it. `python harness/film.py movie out.webp 4 walk run wave hug` draws the players' animations
 without the game, with the code and the meshes that the mod uses; harness/avatarcheck checks them.
+`harness\hookcheck\check.cmd <dotnet.exe>` checks the hooks of `build\version.dll` without the game: every kind of argument, and
+errors of the game (C++ exceptions) that must get through hooks written in C#. With the game's folder as second argument it
+also hooks a method of the game's own code. Run it after any change to `src/proxy`.
 `test chat` sends chat both ways, types into the real game window (typing doesn't move the player, Esc doesn't
 open the pause menu), checks the join/leave lines and the version handshake, and that an older mod is turned away.
 `test tweaks` checks that the host's gameplay options reach the client, that coins are multiplied once, and that nothing

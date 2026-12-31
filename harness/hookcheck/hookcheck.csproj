@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Hooks compiled ahead of time into a DLL, with the same runtime as qcmp.dll. -->
+  <Import Project="..\..\src\qcmp\Runtime.props" />
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <AssemblyName>hooks</AssemblyName>
+    <!-- Short, as the linker stops at 260 characters. -->
+    <OutputPath>bin\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\qcmp\Hooks.cs" Link="ModHooks.cs" />
+  </ItemGroup>
+</Project>
