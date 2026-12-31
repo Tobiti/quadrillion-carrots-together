@@ -227,7 +227,7 @@ def test_boxes(keep: bool = False) -> bool:
 
 def test_boxjoin(keep: bool = False) -> bool:
     """Boxes lying in the host's world when a client joins are the same boxes (ids, places) for the joiner."""
-    from tests import _in_gameplay, _start_host, _begin_client
+    from tests import DEFAULT_TUNE, _begin_client, _check, _in_gameplay, _start_host, _tune
     ok = True
     cp = None
     try:
@@ -253,6 +253,27 @@ def test_boxjoin(keep: bool = False) -> bool:
         c.call("box", id=ids[0], action="drop")
         time.sleep(2.5)
         ok &= _box_agree(h, c, ids[0], "after the joiner moved it")
+        # Lying still they are only sent now and then.
+        time.sleep(5)
+        n = sum(1 for b in _boxes(h).values() if b["owner"] == 0)
+        a = h.call("entities", timeout_ms=15000)["box_poses_sent"]
+        time.sleep(6)
+        sent = h.call("entities", timeout_ms=15000)["box_poses_sent"] - a
+        ok &= _check(0 < sent <= 2 * n, f"in 6 s the host sent its {n} resting boxes {sent} times")
+        # The end of a move gets lost: the box is still in the right place soon after.
+        b = _boxes(h)[ids[1]]
+        h.call("teleport", pos=[b["pos"][0] - 1.5, b["pos"][1] + 0.5, b["pos"][2]])
+        time.sleep(0.5)
+        h.call("box", id=ids[1], action="carry")
+        time.sleep(0.7)
+        at = h.call("state")["player"]["pos"]
+        _tune(h, sim_kbps=100_000, sim_loss=1.0)
+        h.call("teleport", pos=[at[0] + 3, at[1] + 0.5, at[2]])
+        time.sleep(0.5)
+        h.call("box", id=ids[1], action="drop")
+        time.sleep(2)
+        _tune(h, **DEFAULT_TUNE)
+        ok &= _box_agree(h, c, ids[1], "after its last packets got lost", timeout=3)
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e}")
         ok = False

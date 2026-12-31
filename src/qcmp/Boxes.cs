@@ -22,7 +22,7 @@ internal static unsafe partial class Sync
         public byte Owner;
         public nint Handle;
         public Vec3 Target; public Quat TargetRot; public bool HasTarget; public float TargetAt;
-        public Vec3 SentPos; public Quat SentRot; public float SentAt = -10f; public byte SentFlags;
+        public Vec3 SentPos; public Quat SentRot; public float SentAt = -10f, MovedAt = -10f; public byte SentFlags;
         public bool Held, Hidden; // someone else's: in their hands; inside a robot
         public float LostAt = -10f; // when someone else took it from us
     }
@@ -35,7 +35,7 @@ internal static unsafe partial class Sync
     private const byte BoxHeld = 1, BoxInRobot = 2; // flags in the stream
     private static nint _boxTargetableOrig, _boxTargetValidOrig, _boxRobotPickupOrig, _boxStopCarrying;
     private static int _boxRigidbodyOff, _wsCarrotBoxesOff, _invCarriedBoxOff;
-    public static long BoxesSpawnedRemotely, BoxPosesApplied, BoxSalesBlocked;
+    public static long BoxesSpawnedRemotely, BoxPosesApplied, BoxPosesSent, BoxSalesBlocked;
 
     private static void InitBoxes()
     {
@@ -468,10 +468,13 @@ internal static unsafe partial class Sync
             if (mine)
             {
                 var p = Unity.GetPosition(t); var q = Unity.GetRotation(t);
-                bool moved = p.DistanceTo(nb.SentPos) > 0.01f || MathF.Abs(Dot(q, nb.SentRot)) < 0.9999f;
                 byte flags = BoxFlags(box);
-                if (!moved && flags == nb.SentFlags && now - nb.SentAt < 1f) continue;
+                if (Moved(p, q, nb.SentPos, nb.SentRot) || flags != nb.SentFlags) nb.MovedAt = now;
+                // One that lies still is sent again in case a packet got lost: every second at first, later every 5. A newcomer
+                // has the boxes where they were when the world was saved.
+                else if (now - nb.SentAt < (now - nb.MovedAt < 5f || now < _newcomerUntil ? 1f : 5f)) continue;
                 nb.SentPos = p; nb.SentRot = q; nb.SentAt = now; nb.SentFlags = flags;
+                BoxPosesSent++;
                 (outgoing ??= new()).Add((nb.Id, p, q, flags));
             }
             else
@@ -554,6 +557,7 @@ internal static unsafe partial class Sync
         w.WriteNumber("boxes_hidden", WorldBoxes().Count(b => !Flag(_goActiveSelf, Unity.ComponentGameObject(b))));
         w.WriteNumber("boxes_spawned_remotely", BoxesSpawnedRemotely);
         w.WriteNumber("box_poses_applied", BoxPosesApplied);
+        w.WriteNumber("box_poses_sent", BoxPosesSent);
         w.WriteNumber("box_sales_blocked", BoxSalesBlocked);
     }
 
