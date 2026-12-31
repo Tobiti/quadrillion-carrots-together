@@ -75,6 +75,7 @@ internal static unsafe partial class Menu
         catch (Exception e)
         {
             _broken = true; // never take the game down over a menu
+            Emotes.StopListening(); // for a new emote key: the game's input is off meanwhile
             Log.Error("menu tick (screen disabled)", e);
         }
     }

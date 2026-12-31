@@ -173,14 +173,20 @@ internal static unsafe class Chat
     /// <summary>Every frame, main thread: hooks the window once, keeps the game's input off while typing.</summary>
     public static void Tick(bool panelOpen)
     {
-        if (_broken) return;
+        if (_broken)
+        {
+            // Broken while typing (in the window's messages): nobody else would give the game its keyboard and mouse back.
+            try { if (_devicesOff) SetGameInput(true); }
+            catch (Exception e) { Log.Error("chat: game input", e); }
+            return;
+        }
         try
         {
             if (_hwnd == 0) Hook();
             WatchPlayers();
             SendPending();
             var net = Session.Net;
-            bool inWorld = net != null && Mod.InGameplay && !panelOpen;
+            bool inWorld = net != null && Mod.InGameplay && !panelOpen && !Menu.ChatBroken; // no typing, no wheel that nobody can see
             bool free = inWorld && net!.Connected && (CursorLocked() || Emotes.WheelOpen);
             _canOpen = free && Tweaks.ChatOn;
             Emotes.SetFree(free && !_open);
