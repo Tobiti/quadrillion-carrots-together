@@ -17,7 +17,6 @@ import time
 from ctypes import wintypes
 
 import qc
-import tests
 from tests import _dist, _in_gameplay, _to_menu, _tune, _world, _world_table
 from tests_expansion import _start_three, _things
 from tests_interactables import _ic
