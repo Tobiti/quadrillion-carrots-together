@@ -1189,6 +1189,7 @@ def test_purchases(keep: bool = False) -> bool:
 from tests_safety import *  # noqa: E402,F401,F403  reconnecting, bad settings, mod off, install/uninstall
 from tests_chat import *  # noqa: E402,F401,F403  chat and versions
 from tests_release import *  # noqa: E402,F401,F403  propellers, robots collecting drops, big joins, big field gaps, hatches
+from tests_twice import *  # noqa: E402,F401,F403  both players buy or open the same thing at once
 from tests_avatar import *  # noqa: E402,F401,F403  other players' figures, scene probe
 from tests_emotes import *  # noqa: E402,F401,F403  emotes, interactions, giving carrots
 from tests_menu import *  # noqa: E402,F401,F403  the Multiplayer screen with real keys and clicks, the figures

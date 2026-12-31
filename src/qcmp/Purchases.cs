@@ -16,7 +16,7 @@ internal static unsafe partial class Sync
     private static nint _upgradeIsMax, _gameObjectName, _pillarInteractPos, _pillarCanInteract, _pillarInteract;
     private static int _pillarFieldOff;
     private static nint _toolPurchaseDoneOrig;
-    private static int _toolPurchaseCostOff;
+    private static int _toolPurchaseCostOff, _toolPurchaseToolOff;
 
     /// <summary>
     /// Buying a tool takes the coins in a callback after the pickup animation (Coins.SetExact(value - cost), then
@@ -26,6 +26,7 @@ internal static unsafe partial class Sync
     {
         var display = Il2Cpp.Nested(_inventoryClass, "<>c__DisplayClass28_0");
         _toolPurchaseCostOff = Il2Cpp.FieldOffset(display, "cost");
+        _toolPurchaseToolOff = Il2Cpp.FieldOffset(display, "tool");
         _toolPurchaseDoneOrig = Hooks.Install(Il2Cpp.Method(display, "<TryPurchaseTool>b__0", 0),
             (nint)(delegate* unmanaged<nint, nint, void>)&ToolPurchaseDoneHook, "Inventory.TryPurchaseTool completion");
     }
@@ -34,7 +35,18 @@ internal static unsafe partial class Sync
     private static void ToolPurchaseDoneHook(nint self, nint method)
     {
         float cost = 0;
-        try { cost = *(float*)(self + _toolPurchaseCostOff); } catch (Exception e) { Log.Error("tool purchase pre", e); }
+        try
+        {
+            cost = *(float*)(self + _toolPurchaseCostOff);
+            var tool = *(nint*)(self + _toolPurchaseToolOff);
+            if (_net != null && cost != 0 && tool != 0 && Flag(_toolIsUnlocked, tool))
+            {
+                Log.Info($"tool bought by another player meanwhile: {cost} coins not taken");
+                *(float*)(self + _toolPurchaseCostOff) = cost = 0;
+                PaymentsReturned++;
+            }
+        }
+        catch (Exception e) { Log.Error("tool purchase pre", e); }
         ((delegate* unmanaged<nint, nint, void>)_toolPurchaseDoneOrig)(self, method);
         try { if (cost != 0) Send(Ev.CoinsDelta, w => w.Write(-cost)); }
         catch (Exception e) { Log.Error("tool purchase hook", e); }
@@ -72,6 +84,19 @@ internal static unsafe partial class Sync
         _purchasesInit = true;
     }
 
+    private const int CurrencyCoins = 0, CurrencyUltimatePoint = 4; // the game's ResourceType
+
+    private static int UpgradeCurrency(nint u) => Il2Cpp.UnboxValue<int>(Il2Cpp.Invoke(Il2Cpp.Virtual(u, _upgradeCurrency), u));
+
+    private static float UpgradeCost(nint u) => Il2Cpp.UnboxValue<float>(Il2Cpp.Invoke(Il2Cpp.Virtual(u, _upgradeNextCost), u));
+
+    /// <summary>What the next level costs in ultimate points: 0 for an upgrade that costs coins.</summary>
+    private static int UltimatePrice(nint upgrade)
+    {
+        InitPurchases();
+        return UpgradeCurrency(upgrade) == CurrencyUltimatePoint ? (int)UpgradeCost(upgrade) : 0;
+    }
+
     private static nint FindUpgrade(string id) =>
         AllUpgrades().FirstOrDefault(u => Il2Cpp.ReadString(Il2Cpp.Invoke(_upgradeGetId, u)) == id);
 
@@ -89,23 +114,24 @@ internal static unsafe partial class Sync
             {
                 // {"cmd":"buy_upgrade","id":"PlayerUpgrades/SprintUpgrade"}: presses the upgrade's button in the upgrade
                 // screen if one exists, otherwise does what that button does (check, pay, unlock).
-                // Without an id: the first coin upgrade that can be bought right now.
+                // Without an id: the first coin upgrade that can be bought right now. "look": true only tells which and its price.
                 InitPurchases();
                 var world = Il2Cpp.Invoke(_gameGetWorld, 0);
                 var id = req.TryGetProperty("id", out var idp) ? idp.GetString() ?? "" : "";
                 var up = id.Length > 0 ? FindUpgrade(id) : AllUpgrades().FirstOrDefault(u =>
                     Flag(_worldIsUpgradeAvailable, world, u) && !Flag(_upgradeIsMax, u)
-                    && Il2Cpp.UnboxValue<int>(Il2Cpp.Invoke(Il2Cpp.Virtual(u, _upgradeCurrency), u)) == 0);
+                    && UpgradeCurrency(u) == CurrencyCoins);
                 if (up == 0) { w.WriteString("error", $"no upgrade '{id}' (or none available)"); return false; }
                 id = Il2Cpp.ReadString(Il2Cpp.Invoke(_upgradeGetId, up)) ?? "";
                 w.WriteString("id", id);
-                float cost = Il2Cpp.UnboxValue<float>(Il2Cpp.Invoke(Il2Cpp.Virtual(up, _upgradeNextCost), up));
-                int currency = Il2Cpp.UnboxValue<int>(Il2Cpp.Invoke(Il2Cpp.Virtual(up, _upgradeCurrency), up));
+                float cost = UpgradeCost(up);
+                int currency = UpgradeCurrency(up);
                 bool available = Flag(_worldIsUpgradeAvailable, world, up);
                 int before = UpgradeLevel(up);
                 w.WriteNumber("cost", cost);
                 w.WriteNumber("currency", currency);
                 w.WriteBoolean("available", available);
+                if (req.TryGetProperty("look", out var look) && look.GetBoolean()) return true;
                 var button = FindAll(_upgradeButtonClass).FirstOrDefault(b => *(nint*)(b + _upgradeButtonUpgradeOff) == up);
                 if (button != 0)
                 {

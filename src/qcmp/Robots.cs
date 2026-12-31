@@ -8,8 +8,8 @@ namespace Qcmp;
 /// already syncs through the carrot, box and sale events. The host streams each working robot's pose, animator
 /// states and which carried-box props are showing; clients turn that robot's own AI and navigation off and follow.
 /// Buying a robot is an event, so anyone can buy one. The game's E-key purchase doesn't go through a call to
-/// Robot.Purchase we can hook (it's compiled into Robot.Interact), so purchases are found by watching every robot's
-/// purchased flag; the hook stays for direct calls.
+/// Robot.Purchase we can hook (it's compiled into Robot.Interact), so that one is hooked too: the others must hear of it
+/// in the frame it is paid in (Twice.cs). Any other way is found by watching every robot's purchased flag.
 /// Anyone can carry a robot. A client that picks one up runs it itself while carrying it and streams its pose; the host
 /// (and everyone else) follows that player until the robot is put down, then the host takes over again from there.
 /// Whether a robot with a propeller flies comes with its pose; its blades, hovering and sound are each game's own.
@@ -36,7 +36,7 @@ internal static unsafe partial class Sync
     private static nint _robotTryCarryOrig, _agentGetEnabled;
     private static int _robotAngryOff;
     public static int PuppetCarriesAllowed, PuppetCarriesRefused;
-    private static nint _robotUpdateOrig, _robotLateUpdateOrig, _robotPurchaseOrig, _robotPurchase, _animGetState, _animPlay,
+    private static nint _robotUpdateOrig, _robotLateUpdateOrig, _robotPurchaseOrig, _robotInteractOrig, _robotPurchase, _animGetState, _animPlay,
         _behaviourSetEnabled, _goActiveSelf;
     private static int _robotAnimatorOff, _robotAgentOff, _robotFakeBoxesOff, _robotFakeInHandsOff, _robotCarriedOff;
     public static int RobotCarriesSent, RobotReleasesSent;
@@ -84,6 +84,8 @@ internal static unsafe partial class Sync
             (nint)(delegate* unmanaged<nint, nint, nint, byte>)&RobotTryCarryHook, "Robot.TryCarry");
         _robotPurchaseOrig = Hooks.Install(_robotPurchase,
             (nint)(delegate* unmanaged<nint, nint, void>)&RobotPurchaseHook, "Robot.Purchase");
+        _robotInteractOrig = Hooks.Install(Il2Cpp.Method(_robotClass, "Interact", 1),
+            (nint)(delegate* unmanaged<nint, nint, nint, void>)&RobotInteractHook, "Robot.Interact");
     }
 
     private static bool IsPuppet(nint robot) => PuppetByPtr.TryGetValue(robot, out var p) && p.Puppeted;
@@ -213,6 +215,13 @@ internal static unsafe partial class Sync
         }
         catch (Exception e) { Log.Error("Robot.Purchase hook", e); }
     }
+
+    [UnmanagedCallersOnly]
+    private static void RobotInteractHook(nint self, nint data, nint method) =>
+        AroundInteract("Robot.Interact", _robotInteractOrig, self, data, method, s => *(byte*)(s + _robotPurchasedOff), (s, _, bought) =>
+        {
+            if (bought != 0) AnnouncePurchase(s, "Robot.Interact");
+        });
 
     // Robots known to be bought (by key), so each purchase is sent once, and never back to where it came from.
     private static readonly HashSet<uint> _robotsBought = new();

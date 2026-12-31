@@ -22,6 +22,7 @@ internal static unsafe partial class Sync
         _awaitingFile.Clear();
         _haveWorld.Clear();
         _joinPlayerIds.Clear();
+        ForgetDeeds();
         try { if (!WorldBusy()) ReleaseAll(); }
         catch (Exception e) { Log.Error("letting go of what the others ran", e); }
     }
