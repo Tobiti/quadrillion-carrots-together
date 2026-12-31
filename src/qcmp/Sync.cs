@@ -70,6 +70,7 @@ internal static unsafe partial class Sync
         InitJoin();
         InitWorld();
         InitMovers();
+        InitFields();
         InitInteractables();
         InitPlayers();
         InitToolPurchase();
@@ -94,6 +95,7 @@ internal static unsafe partial class Sync
     private static void RegenerateWorldHook(nint managers, nint fields, nint save, nint method)
     {
         _loadingDepth++;
+        _fieldWatch.Clear();
         ForgetLooseCarrots(); // carrot ids repeat from world to world: nothing pending may carry over
         ForgetManagers();
         ForgetPropellers();
@@ -108,6 +110,7 @@ internal static unsafe partial class Sync
     public static void Attach(Net net)
     {
         _net = net;
+        _fieldWatch.Clear(); // nobody looked since the last session
         net.OnEvent = OnEvent;
         net.ShouldRelay = p => !NotRelayed(p) && p[0] is not (Tweaks.EvTweaks or EmoteNode.Event or Mods.Event); // these only ever come from the host itself
         net.OnStream = OnStream;
