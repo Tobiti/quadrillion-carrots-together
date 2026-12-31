@@ -533,6 +533,16 @@ internal sealed class EmoteNode(IEmoteGame game)
             Finish(deal, 0);
     }
 
+    /// <summary>Host: the field of every carrot that is in no inventory, but on its way to another player or back. notes: those
+    /// in the others' inventories. Of a gift that fell through, what the receiver still has to give back counts for both.</summary>
+    public IEnumerable<int> Underway(IEnumerable<Gift> notes)
+    {
+        var all = notes.Concat(Gifts).ToList();
+        int Arrived(ulong id) => Deals.Find(d => d.Id == id) is { Taken: >= 0 } deal ? deal.Taken
+            : all.Find(g => g.Id == id && g.Is == Gift.State.In)?.Fields.Length ?? 0;
+        return all.Where(g => g.Is is Gift.State.Out or Gift.State.Back).SelectMany(g => g.Fields.Skip(g.Is == Gift.State.Out ? Arrived(g.Id) : 0));
+    }
+
     /// <summary>The last gift ids of some kind.</summary>
     private sealed class Recent
     {

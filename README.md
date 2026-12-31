@@ -232,7 +232,8 @@ when you rejoin that world you get your own stuff back, not a copy of the host's
 with an empty inventory. Your copy is also kept on your PC (`qcmp-inventory` in the `QCMP` folder, or in
 `QCMP\client-save` when you join by IP), so if the host
 quits or crashes before saving your latest pickups, you get them back the next time you join (the newer copy wins).
-The bonus of a fountain is for whoever uses it. The lever that replants lost carrots only works while the host plays alone.
+The bonus of a fountain is for whoever uses it. The lever that replants lost carrots is for the host: it leaves alone what
+everyone has, also who isn't there, and the others go back to the main menu for a moment and load the changed world.
 You are recognised by `qcmp-player-id.txt` next to it; keep that file if you move to another PC.
 
 If someone doesn't come back, the host can have their things: in the world, open the Multiplayer screen, choose **Take over

@@ -88,7 +88,8 @@ internal static unsafe partial class Sync
     /// <summary>Host: the players who have this world.</summary>
     private static readonly HashSet<byte> _haveWorld = new();
 
-    /// <summary>Host: another world is being loaded here. Those who were in the old one connect again and get the new one.</summary>
+    /// <summary>Host: another world is being loaded here, or the lever for lost carrots changed this one (Lever.cs). Those who
+    /// were in the old one connect again and get the new one.</summary>
     private static void HostWorldChanged()
     {
         if (_net is not { IsHost: true } net) return;
