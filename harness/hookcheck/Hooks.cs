@@ -37,6 +37,7 @@ unsafe static class Check
             Hooks.Api = *api;
             _trace = (delegate* unmanaged<byte, void>)trace;
             (_game, _main) = (game, Environment.CurrentManagedThreadId);
+            Hooks.Collect(); // all live in one step, as at the mod's start
             _mixed = Hook("mixed", (nint)(delegate* unmanaged<nint, int, float, double, long, byte, float, double, short, float, nint, double>)&Mixed);
             _big = Hook("big", (nint)(delegate* unmanaged<Big*, nint, float, Big*>)&GetBig);
             _float = Hook("float", (nint)(delegate* unmanaged<nint, float, float>)&Float);
@@ -50,6 +51,7 @@ unsafe static class Check
             _thread = Hook("thread", (nint)(delegate* unmanaged<nint, uint>)&ThreadStart);
             _crash = Hook("crash", (nint)(delegate* unmanaged<nint, int>)&Crash);
             _quick = Hook("quick", (nint)(delegate* unmanaged<int, int>)&Quick);
+            Hooks.GoLive();
             return 0;
         }
         catch (Exception e) { Console.WriteLine("FAIL " + e); return 1; }
@@ -129,6 +131,11 @@ unsafe static class Check
 
 namespace Qcmp // what Hooks.cs of the mod needs
 {
-    internal static class Log { public static void Info(string s) { } }
+    internal static class Log
+    {
+        public static void Info(string s) { }
+        public static void Warn(string s) => Console.WriteLine(s);
+        public static void Error(string s) => Console.WriteLine(s);
+    }
     internal static unsafe class Il2Cpp { public static nint MethodPointer(nint method) => method; }
 }
