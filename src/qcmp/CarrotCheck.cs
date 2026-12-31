@@ -485,6 +485,6 @@ internal static unsafe partial class Sync
         }));
         CheckGhosts += removed; CheckMissing += want.Count; CheckDug += dug; CheckHostDug += hostDug;
         if (removed + want.Count + dug + hostDug > 0)
-            Log.Info($"carrot check: {removed} only here, {want.Count} only at the host's, {dug} still planted here, {hostDug} still planted there (block {key}): put right");
+            Log.Info($"carrot check: {removed} only here, {want.Count} only at the host's, {dug} still planted here, {hostDug} still planted there (block {key}: {string.Join(", ", wrong.Take(6).Select(x => $"{x.pid} {x.what}"))}): put right");
     }
 }
