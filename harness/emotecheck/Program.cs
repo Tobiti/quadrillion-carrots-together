@@ -237,13 +237,26 @@ Case("the host quits in the middle and hosts again", s => { s.All[1].Node.Do(Emo
 
 int games = 20_000;
 long gifts = 0, breaks = 0, off = 0, owed = 0;
+int known = 0, underway = 0, miscounted = 0;
 for (int seed = 0; seed < games; seed++)
 {
     // Even games: messages about gifts also arrive again, at any later time. Odd ones: carrots are sold meanwhile.
     var s = new Sim(seed) { Repeats = seed % 2 == 0, Sales = seed % 2 == 1 };
     s.Settle();
     for (int step = 0; step < 120; step++) s.Random();
+    // As soon as the host's copies are up to date, what it counts is what there is once every gift has ended. (What there
+    // should be is checked below.)
+    bool copies = s.HostKnowsAll;
+    for (int step = 0; step < 60 && !copies; step++) { s.Random(); copies = s.HostKnowsAll; }
+    var before = s.Count(out bool gone, out bool exact);
     s.Finish();
+    if (copies)
+    {
+        known++; if (gone) underway++;
+        var after = s.Count(out _, out _);
+        if ((exact ? !before.SequenceEqual(after) : before.Sum() != after.Sum()) && miscounted++ < 12)
+            Console.WriteLine($"     game {seed}: the host counts {string.Join(" ", before)}, in the end there are {string.Join(" ", after)}");
+    }
     gifts += s.Gifts; breaks += s.Breaks;
     // Who sold carrots of a gift that fell through owes them, until they have some again.
     owed += s.All.Sum(p => p.Owed);
@@ -253,6 +266,7 @@ for (int seed = 0; seed < games; seed++)
     if (!right && off++ < 12) Console.WriteLine($"     game {seed}: {total} carrots, should be {s.Expected} (-{s.SalesLost}), open gifts {s.All.Sum(p => p.Node.Gifts.Count)}, deals {s.All[0].Node.Deals.Count}");
 }
 Check(off == 0 && gifts > games && breaks > games, $"{games} random games, {gifts} carrots moved, {breaks} connections, players and hosts cut off: no carrot lost or doubled ({owed} still owed)");
+Check(miscounted == 0 && underway > 1000, $"{known} times the host knew every inventory, {underway} times with carrots in none of them: it counted them right");
 Console.WriteLine(bad == 0 ? "all good" : $"{bad} FAILED");
 return bad;
 
@@ -471,8 +485,29 @@ sealed class Sim
         }
         Settle();
         foreach (var p in All.Where(p => p.Node.Gifts.Count > 0)) p.Cap = 100_000;
-        Now += 2000;
-        Settle();
+        for (int i = 0; i < 2; i++) { Now += 2000; Settle(); } // twice: carrots that only arrive now may pay what is owed
+    }
+
+    /// <summary>Everyone is connected, and the host's copies of their inventories are what they have right now.</summary>
+    public bool HostKnowsAll => All.Skip(1).All(p => p.Conn != null && _reports.GetValueOrDefault(p.MyId) == p.Pack());
+
+    /// <summary>The carrots of each field that all players have or that are underway, less those owed. gone: some are
+    /// underway. exact: nothing is to be taken back, for which carrots of another field may have to do.</summary>
+    public int[] Count(out bool gone, out bool exact)
+    {
+        gone = false;
+        var host = All[0].Node;
+        var notes = All.SelectMany(p => p.Node.Gifts).ToList();
+        var n = new int[3];
+        foreach (var p in All) for (int f = 0; f < n.Length; f++) n[f] += p.Inv[f];
+        foreach (var f in host.Underway(All.Skip(1).SelectMany(p => p.Node.Gifts))) { n[f]++; gone = true; }
+        foreach (var g in notes.Where(g => g.Is is Gift.State.In or Gift.State.Owed))
+        {
+            var deal = g.Is == Gift.State.In ? host.Deals.Find(d => d.Id == g.Id) : null; // null: all of it goes back
+            foreach (var f in g.Fields.Skip(deal == null ? 0 : deal.Taken < 0 ? g.Fields.Length : deal.Taken)) n[f]--;
+        }
+        exact = notes.All(g => g.Is is Gift.State.Out or Gift.State.Back);
+        return n;
     }
 
     public void Clear() { foreach (var p in All) { p.Shown.Clear(); p.Said.Clear(); p.Flashed.Clear(); } }

@@ -8,8 +8,8 @@ import time
 import qc
 import winshot
 from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
-                   _in_gameplay, _log, _new_game, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
-from tests_movers import _boxes, _robots
+                   _in_gameplay, _inv, _log, _new_game, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
+from tests_movers import _boxes, _flight, _robots
 
 
 def _joined(s) -> bool:
@@ -20,9 +20,71 @@ def _dug(ctl) -> int:
     return sum(m["collected"] for m in ctl.call("carrots")["managers"])
 
 
+def _bag(inv: dict) -> dict:
+    """The carrots in an inventory: how many of which field."""
+    return {f: n for f, n in enumerate(inv.get("carrots_by_field", [])) if n}
+
+
+def _pulled(ctl) -> dict:
+    return {f["id"]: f["pulled"] for f in _world(ctl)["fields"] if f["pulled"]}
+
+
+def _blast_into_bag(ctl, spots) -> list:
+    """Blasts carrots out of the ground, at one spot after the other, until the player's first tool takes some of them into
+    the bag. Returns where that was."""
+    for spot in spots:
+        at = ctl.call("pull_drop", pos=spot, radius=3, timeout_ms=30000).get("at")  # a carrot: as high as the ground is there
+        had = _inv(ctl)["carrots"]
+        if at and ctl.call("dig", pos=at, radius=2.5, tool=0).get("ok") and _wait(lambda: _inv(ctl)["carrots"] > had, 3):
+            return at
+    raise RuntimeError("no blasted carrots in the bag")
+
+
+def _lever(h, c) -> bool:
+    """The lever for lost carrots: it plants what lies around and what is lost, but nothing that the friend carries, who gets
+    the changed world. Both are in the host's world, and nothing is dug in it."""
+    ok = True
+    x, y, z = h.call("state")["player"]["pos"]
+    loose = c.call("pull_drop", pos=[x, y, z], radius=10, count=3, timeout_ms=30000)["at"]  # nobody picks these up
+    mine = _blast_into_bag(c, [[x, y, z - 6], [x - 6, y, z], [x - 6, y, z - 6]])
+    theirs = _blast_into_bag(h, [[x + 6, y, z], [x, y, z + 6], [x + 6, y, z + 6]])
+    time.sleep(8)  # the rest lands
+    kept, lost = _bag(_inv(c)), _bag(_inv(h))
+    h.call("set_inv", carrots=0)
+    pid = _inv(c)["player_id"]
+    ok &= _check(bool(_wait(lambda: _bag(h.call("players")["players"].get(pid, {})) == kept)), f"the host knows what the friend carries: {kept}")
+    out = sum(_pulled(h).values())
+    lying = _flight(h, loose)["lying"]
+    ok &= _check(not _bag(_inv(h)) and out > sum(kept.values()) and lying > 0, f"{out} carrots are out of the ground: some lie there, the host lost {lost}")
+
+    ok &= _check(c.call("lever")["back"] == 0 and sum(_pulled(h).values()) == out, "nothing happens when the friend pulls the lever")
+    before = c.call("state")["net"]["reconnects"]
+    back = h.call("lever")["back"]
+    ok &= _check(back == out - sum(kept.values()), f"the lever plants all but the friend's: {back} of {out}")
+    ok &= _check(_pulled(h) == kept, f"only what the friend carries is out of the ground: {_pulled(h)}")
+    ok &= _check(bool(_wait(lambda: not _joined(c.call("state")), 15, 0.1)), "the friend leaves the old world")
+    ok &= _check(h.call("lever")["back"] == 0, "pulled again while the friend is away: those carrots aren't planted either")
+
+    c.wait_for(lambda s: s["net"]["reconnects"] > before and _joined(s), "the friend in the changed world", timeout=180)
+    ok &= _check(bool(_wait(lambda: _bag(_inv(c)) == kept, 5)), f"the friend still has the same carrots: {_bag(_inv(c))}")
+    time.sleep(25)  # two carrot checks: what is planted again must stay in the ground
+    ok &= _check(_pulled(h) == kept and _pulled(c) == kept, f"still so in both games: {_pulled(h)} and {_pulled(c)}")
+    for at in (loose, mine, theirs):
+        a, b = _flight(h, at), _flight(c, at)
+        same = all(a[k] == b[k] for k in ("in_ground", "ground_hash", "lying"))
+        ok &= _check(same and a["lying"] == 0, f"the same carrots in the ground, none lying: {a['in_ground']} and {b['in_ground']}")
+    ok &= _carrots_converge(h, c, "after the lever")
+    was = c.call("state")["net"]["reconnects"]
+    ok &= _check(h.call("lever")["back"] == 0, "nothing left to plant")
+    time.sleep(3)
+    s = c.call("state")
+    return ok & _check(_joined(s) and s["net"]["reconnects"] == was, "then nobody has to load the world again")
+
+
 def test_worlds(keep: bool = False) -> bool:
-    """A friend who starts a world of its own while waiting for the host's, and a host who starts another world while a
-    friend plays: nothing from the wrong world reaches the host's save, and both end up in the host's world."""
+    """A friend who starts a world of its own while waiting for the host's, a host who starts another world while a friend
+    plays, and one who changes it with the lever for lost carrots: nothing from the wrong world reaches the host's save, and
+    both end up in the host's world."""
     ok = True
     qc.kill_all()
     time.sleep(1)
@@ -65,6 +127,9 @@ def test_worlds(keep: bool = False) -> bool:
         ok &= _carrots_converge(h, c, "in the new world")
         c.call("earn", amount=7)
         ok &= _converge(h, c, lambda w: w.get("coins"), "coins in the new world")
+
+        # 3. The host changes that world with the lever for lost carrots.
+        ok &= _lever(h, c)
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e!r}")
         ok = False

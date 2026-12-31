@@ -19,7 +19,7 @@ internal static unsafe partial class Sync
 
     private static nint _report, _reportOrig, _currentStep, _keyReport, _gateReport, _collect, _collectOrig, _collectableClass, _toolTake, _toolTakeOrig,
         _toolHide, _toolPickupClass, _zoneClass, _zoneUnlock, _zoneUnlockOrig, _propClass, _propPull, _propPullOrig, _propRestore, _propStay, _propPlace, _propSaveClass,
-        _leverOrig, _tutorialRunClass;
+        _tutorialRunClass;
     private static int _worldTutorialOff, _tutorialRunOff, _runConfigOff, _runProgressOff, _configStepsOff, _stepIdOff, _stepConditionOff, _stepTargetOff, _countsOff,
         _gateIdsOff, _collectedOff, _toolTakenOff, _propHarvestedOff, _propHealthOff, _propWaitOff, _propDelayOff, _propSaveHarvestedOff;
     private static float _nextObjectiveCheck, _nextPropSend, _propDamage;
@@ -72,8 +72,7 @@ internal static unsafe partial class Sync
         _propPlace = Il2Cpp.Method(_propClass, "bhj", 1); // as high as its health says; true: at once
         _propPull = Il2Cpp.Method(_propClass, "bhh", 2);
         _propPullOrig = Hooks.Install(_propPull, (nint)(delegate* unmanaged<nint, float, nint, nint, float>)&PropPullHook, "PullableProp pulled");
-        _leverOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Class(asm, ns, "ReplantLever"), "Interact", 1),
-            (nint)(delegate* unmanaged<nint, nint, nint, void>)&LeverHook, "ReplantLever.Interact");
+        InitLever();
     }
 
     // ---------------------------------------------------------------- objectives
@@ -234,23 +233,6 @@ internal static unsafe partial class Sync
         if (Unity.Alive(prop)) SendWorld(EvPropPulled, w => { w.Write(ObjectName(prop)); w.Write(damage); w.Write(harvested); });
     }
 
-    /// <summary>The lever puts back the carrots that nobody has. A game only knows what its own player carries, and the others'
-    /// carrots would grow again: only while nobody else is here. Who joins later gets the world as the lever left it.</summary>
-    [UnmanagedCallersOnly]
-    private static void LeverHook(nint self, nint data, nint method)
-    {
-        try
-        {
-            if (_net is { } net && (net.IsHost ? net.Peers.Values.Any(p => p.EndPoint != null) : net.Connected))
-            {
-                Chat.Notice(Tr("This lever only works while the host plays alone."));
-                return;
-            }
-        }
-        catch (Exception e) { Log.Error("ReplantLever hook", e); }
-        ((delegate* unmanaged<nint, nint, nint, void>)_leverOrig)(self, data, method);
-    }
-
     // ---------------------------------------------------------------- the others'
 
     private static bool ApplyObjectiveEvent(Ev kind, BinaryReader r)
@@ -331,6 +313,15 @@ internal static unsafe partial class Sync
                             : *(byte*)(o + (kind == "zone" ? _zoneUnlockedOff : kind == "toolpickup" ? _toolTakenOff : _collectedOff)));
                     w.WriteEndObject();
                 }
+                return true;
+            }
+            case "lever": // this player pulls the lever for lost carrots; "back": how many carrots and mandragoras it put back
+            {
+                var lever = FindAll(_replantLeverClass).FirstOrDefault();
+                if (lever == 0) { w.WriteString("error", "no lever for lost carrots"); return false; }
+                _leverPlanted = 0;
+                InteractAsPlayer(_leverInteract, lever);
+                w.WriteNumber("back", _leverPlanted);
                 return true;
             }
             case "objective_report": // {"condition":0,"amount":2}: as when this player picks carrots
