@@ -34,11 +34,12 @@ internal static unsafe partial class Sync
         _bossWave, _bossWaveOrig, _bossRing, _bossRingOrig, _bossMusic, _bossStop, _bossRoarStep, _bossBeginPhase, _bossBeginRoar, _bossStun, _bossDefeat,
         _bossChains, _bossHide, _bossPoofSound, _bossPushOut, _bossBlocker, _bossCanBeHit, _bossSimpleHit, _playVfx, _robotBlastOrig, _hudBossOrig,
         _throwCarrotOrig, _throwCarrot, _summonCarrotOrig, _summonCarrot, _chaseOrig, _spillFrom, _spillFromOrig, _spillAt, _spillAtOrig, _fieldRemovePulled, _fieldBegun,
-        _removePulledOrig, _setFloatOrig, _setFloatDampOrig, _setFloat, _instantiateAt, _particlesPlay, _particlesStop;
+        _removePulledOrig, _setFloatOrig, _setFloatDampOrig, _setFloat, _instantiateAt, _particlesPlay, _particlesStop,
+        _bossCanWalk, _bossEndFight, _bossLand;
     private static int _bossPhaseOff, _bossHealthOff, _bossMaxHealthOff, _bossDefenseOff, _bossMaxHitOff, _bossHomeOff, _bossRadiusOff, _bossFieldOff,
         _bossAnimatorOff, _bossAgentOff, _bossAudioOff, _bossStompOff, _bossJumpOff, _bossThrowOff, _bossHealingOff, _bossSummonOff, _bossStepOff,
         _bossChainsOff, _bossRewardedOff, _bossDefeatPosOff, _bossPoofOff, _bossHealFxOff, _stompRingOff, _jumpRingOff, _jumpFlyingOff, _throwPrefabOff,
-        _summonPrefabOff, _healPullOff, _healPointOff, _wildRobotOff, _toolBossDamageOff, _wsActiveBossOff, _wsCarrotsOff, _wsRespawnOff;
+        _summonPrefabOff, _healPullOff, _healPointOff, _wildRobotOff, _toolBossDamageOff, _wsActiveBossOff, _wsCarrotsOff, _wsRespawnOff, _bossFightOff;
     private static int[] _bossVoiceOffs = [];
 
     // Host: who the boss is after. Client: what the host last said about it.
@@ -47,7 +48,7 @@ internal static unsafe partial class Sync
     private static int _bossAnim;
     private static readonly Dictionary<int, float> BossParams = [], BossParamsShown = [];
     private static bool _bossFollowed, _bossAirborne;
-    private static Vec3 _bossPos;
+    private static Vec3 _bossPos, _bossGround; // of the host's; and where it last stood on the ground
     private static Quat _bossRot;
     private static Vec3? _bossLook;
     private static int _bossPlayers = 1;
@@ -114,6 +115,10 @@ internal static unsafe partial class Sync
         _bossPushOut = Il2Cpp.Method(k, "doa", 1);
         _bossBlocker = Il2Cpp.Method(k, "dnx", 1);
         _bossStop = Il2Cpp.Method(k, "dri", 1); // ends its attacks and the fight's coroutine
+        _bossCanWalk = Il2Cpp.Method(k, "dnm", 0); // its agent is on, and on the navmesh
+        _bossFightOff = Il2Cpp.FieldOffset(k, "_fight");
+        _bossEndFight = Il2Cpp.Method(k, "drg", 1); // stops it, then the boss goes home, or waits where it is
+        _bossLand = Il2Cpp.Method(jump, "dth", 2);
         _bossCanBeHit = Il2Cpp.Method(k, "get_CanTakeDamage", 0);
         _bossSimpleHit = Il2Cpp.Method(k, "wa", 1);
         _playVfx = Il2Cpp.Method(_worldServiceClass, "bwi", 3);
@@ -236,11 +241,21 @@ internal static unsafe partial class Sync
         BossCarrots.Clear();
         if (_bossFollowed && Boss() is not 0 and var boss)
         {
+            LandBoss(boss);
             SetBossAgent(boss, true);
-            byte ghost = 0;
-            if (_bossAirborne) Il2Cpp.Invoke(_bossBlocker, boss, (nint)(&ghost));
+            // The fight ran in the host's game. Without one of its own the game would let the boss stand there until its player
+            // comes to the arena; on its way home it goes on by itself, or fights the player who is there.
+            byte home = 1;
+            if (PhaseOf(boss) is BossPhase.Fighting or BossPhase.Healing) Il2Cpp.Invoke(_bossEndFight, boss, (nint)(&home));
         }
         _bossFollowed = _bossAirborne = false;
+    }
+
+    /// <summary>Client: out of the air to where the host's boss last stood, as the game does with a jump it breaks off.</summary>
+    private static void LandBoss(nint boss)
+    {
+        var at = _bossGround;
+        Il2Cpp.Invoke(_bossLand, *(nint*)(boss + _bossJumpOff), boss, (nint)(&at));
     }
 
     private static void ForgetBoss()
@@ -837,7 +852,10 @@ internal static unsafe partial class Sync
             byte no = 0;
             Il2Cpp.Invoke(_bossStop, boss, (nint)(&no)); // a fight of our own, if it was in one
             SetBossAgent(boss, false);
+            _bossGround = Pos(boss);
         }
+        bool flying = (flags & 1) != 0;
+        if (!flying) _bossGround = _bossPos;
         if (phase != mine) BossEnters(boss, phase);
         if (phase == BossPhase.Defeated) return;
         if (phase == BossPhase.Healing && health > *(int*)(boss + _bossHealthOff)) BossHealed(boss);
@@ -848,7 +866,6 @@ internal static unsafe partial class Sync
             float fade = 0.15f;
             Il2Cpp.Invoke(_bossAnimate, boss, (nint)(&anim), (nint)(&fade)); // its hook notes _bossAnim
         }
-        bool flying = (flags & 1) != 0;
         if (flying == _bossAirborne) return;
         _bossAirborne = flying;
         if (!flying && Mod.LivePlayer() is not 0 and var player) Il2Cpp.Invoke(_bossPushOut, boss, player); // landed on top of us
@@ -870,7 +887,7 @@ internal static unsafe partial class Sync
             case BossPhase.Awakening or BossPhase.RecoveringFromStun: Il2Cpp.Invoke(_bossBeginPhase, boss, (nint)(&p)); break;
             case BossPhase.Roaring: *(int*)(boss + _bossPhaseOff) = p; Il2Cpp.Invoke(_bossBeginRoar, boss); break;
             case BossPhase.Stunned: Il2Cpp.Invoke(_bossStun, boss); break;
-            case BossPhase.Defeated: Il2Cpp.Invoke(_bossDefeat, boss); break;
+            case BossPhase.Defeated: LandBoss(boss); Il2Cpp.Invoke(_bossDefeat, boss); break; // it stays where it falls
             default: *(int*)(boss + _bossPhaseOff) = p; break;
         }
     }
@@ -1012,6 +1029,9 @@ internal static unsafe partial class Sync
         w.WriteNumber("radius", *(float*)(boss + _bossRadiusOff));
         w.WriteNumber("target", _bossTarget);
         w.WriteNumber("anim", _bossAnim);
+        w.WriteBoolean("flying", _bossAirborne); // on a client
+        w.WriteBoolean("on_ground", Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_bossCanWalk, boss)) != 0);
+        w.WriteBoolean("fighting", *(nint*)(boss + _bossFightOff) != 0);
         w.WriteBoolean("bar", world != 0 && *(nint*)(world + _wsActiveBossOff) == boss);
         w.WriteBoolean("rewarded", *(byte*)(boss + _bossRewardedOff) != 0);
         w.WriteBoolean("agent", Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_agentGetEnabled, *(nint*)(boss + _bossAgentOff))) != 0);

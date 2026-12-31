@@ -454,14 +454,20 @@ def test_boss(keep: bool = False) -> bool:
         if x["bar"] or not y["bar"]:
             fail("the health bar is for those in the arena")
 
-        # Beaten by the client.
+        # Beaten by the client, in mid-jump: it falls where it jumped off, for both.
+        tests._wait(lambda: (b := c.call("boss"))["flying"] and b["pos"][1] > home[1] + 6, 60, 0.02)
         deadline = time.time() + 25
         while time.time() < deadline and h.call("boss")["phase"] != "Defeated":
             for _ in range(10):
                 c.call("boss_hit", damage=1e6)
             h.call("boss_health", health=min(40, h.call("boss")["health"]))
             time.sleep(0.3)
-        time.sleep(8)
+        time.sleep(1)
+        x, y = h.call("boss"), c.call("boss")
+        _log(f"beaten: on the host at {x['pos']}, on the client at {y['pos']}")
+        if _dist(x["pos"], y["pos"]) > 0.5:
+            fail("it lies elsewhere for the client")
+        time.sleep(7)
         x, y = h.call("boss"), c.call("boss")
         _log(f"end: host {x}")
         _log(f"end: client {y}")
@@ -634,7 +640,7 @@ def test_bossloot(keep: bool = False) -> bool:
 
 
 def test_bossjoin(keep: bool = False) -> bool:
-    """A player joins in the middle of the boss's fight, then leaves: their boss follows the host's, then fights on alone.
+    """A player joins in the middle of the boss's fight, then leaves: their boss follows the host's, then goes on alone.
     With the host's boss_carrots on they get the carrots that lie there, each once."""
     ok = True
 
@@ -708,24 +714,44 @@ def test_bossjoin(keep: bool = False) -> bool:
         if not x["own"] + x["own_flying"] or new:
             fail("what lay there before the option was on is shared, though the joiner may have it already")
 
-        c.call("mp_leave")
-        time.sleep(2)
+        def look(b):
+            return (f"{b['phase']}, {_dist(b['pos'][::2], home[::2]):.1f} m from home, {b['pos'][1] - home[1]:.1f} m above it, "
+                    f"agent {b['agent']}, on the ground {b['on_ground']}, fights {b['fighting']}")
+
+        def leave(how, when, then):
+            """The client leaves the moment `when` holds; `then` is what the boss has to do in the client's own game."""
+            if not tests._wait(lambda: when(c.call("boss")), 90, 0.02):
+                fail(f"no chance to leave {how}")
+            c.call("mp_leave")
+            _log(f"the client leaves {how}: {look(c.call('boss'))}")
+            done = tests._wait(lambda: then(c.call("boss")), 60)
+            b = c.call("boss")
+            _log(f"then: {look(b)}, health x{b['scale']}")
+            if not done or not b["agent"] or not b["on_ground"] or b["scale"] != 1:
+                fail(f"the boss of the player who left {how} is stuck")
+
+        # Away from the arena, with the boss high up in a jump at the host: in their own game it goes home.
+        c.call("teleport", pos=[home[0] + 250, home[1] + 40, home[2]])
+        time.sleep(3)
+        leave("in mid-jump, far away", lambda b: b["flying"] and b["pos"][1] > home[1] + 8, lambda b: b["phase"] == "Waiting")
         y = _loot(h)
         _log(f"the joiner left: {y['own'] + y['own_flying']} are still the host's own, {len(y['shared']) - len(x['shared'])} more for everyone")
         if y["own"] + y["own_flying"] or len(y["shared"]) <= len(x["shared"]):
             fail("what stayed the host's own isn't for those who join later, though nobody has copies any more")
-        seen, places = set(), []
-        for _ in range(25):
-            b = c.call("boss")
-            seen.add(b["phase"])
-            places.append(b["pos"])
-            time.sleep(0.6)
-        moved = max(_dist(p[::2], places[0][::2]) for p in places)
-        _log(f"after leaving: {sorted(seen)}, health x{b['scale']}, walks: {b['agent']}, went {moved:.1f} m")
-        if not b["agent"] or moved < 3 or b["scale"] != 1:
-            fail("the boss of the player who left is stuck")
         if h.call("boss")["scale"] != 1:
             fail("the host's boss still counts the player who left")
+        c.call("teleport", pos=[home[0] - 14, home[1] + 2, home[2]])
+        if not tests._wait(lambda: (b := c.call("boss"))["phase"] == "Fighting" and b["fighting"], 20):
+            fail("the boss of the player who left doesn't fight them")
+
+        # Once more next to it, while it is stunned: it gets up and fights on.
+        tests._to_menu(c, "client")
+        c.call("mp_join_ip", address="127.0.0.1")
+        c.wait_for(lambda s: tests._in_gameplay(s) and s["net"]["join"]["status"] == "joined", "client joined again", timeout=180)
+        c.call("teleport", pos=[home[0] - 14, home[1] + 2, home[2]])
+        time.sleep(3)
+        h.call("boss_stun")
+        leave("while it is stunned", lambda b: b["phase"] == "Stunned", lambda b: b["phase"] == "Fighting" and b["fighting"])
     except Exception as e:  # noqa: BLE001
         fail(str(e))
     finally:

@@ -34,7 +34,9 @@ is game-derived and stays out of the repository.
 - Boss (Boss.cs): the host runs it (same position trick, another target every 8 s); clients follow phase, pose, animation
   and health, and send their hits. Health stays in the game's own units: hits are divided by 1.5^(players-1) (players: the host's boss_players at most), so the save
   and the health bar need no change. Carrots knocked out have no save id, so they exist only in the hitter's game, unless the
-  host's `boss_carrots` is on.
+  host's `boss_carrots` is on. A client's boss has the phase of a fight but not the coroutine the game runs it with. Who leaves
+  gets both sorted by the game itself: out of a jump to the ground (`BossShockwaveAttack.dth`), then on its way home (`drg`),
+  from where `Update` starts a new fight if the player is near. Left in Fighting without one it stands still for good.
 - Shared boss carrots (Loot.cs, events 87-89 and 93): every spill (`SpawnPhysicalCarrots`) runs in the host's game, and the
   host writes an id of -1000 and below into `PersistentId`. The game only tests that field's sign (all of
   CarrotManagerBurst read, build 27552034), keeps it from the air to the chunk and back, and saves loose carrots without it.
