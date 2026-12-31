@@ -315,7 +315,10 @@ internal static unsafe class Il2Cpp
     public static ReadOnlySpan<char> Chars(nint str) => new((char*)(str + 0x14), *(int*)(str + 0x10));
 
     // Unity 6 IL2CPP: GC handles are pointer-sized (Il2CppGCHandle).
-    /// <summary>Stores a reference in an object's field, telling the garbage collector.</summary>
+    /// <summary>
+    /// Stores a reference in an object's field, telling the garbage collector: it works a bit at a time, and frees what is
+    /// only used by a field that it looked at before. Clearing one, with a plain 0, needs no telling.
+    /// </summary>
     public static void SetRef(nint obj, int offset, nint value) =>
         ((delegate* unmanaged<nint, nint, nint, void>)Proc("il2cpp_gc_wbarrier_set_field"))(obj, obj + offset, value);
 
