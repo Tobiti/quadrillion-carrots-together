@@ -18,11 +18,11 @@ from ctypes import wintypes
 
 import qc
 import tests
-from tests import _carrots, _dist, _in_gameplay, _to_menu, _tune, _world, _world_table
+from tests import _dist, _in_gameplay, _to_menu, _tune, _world, _world_table
 from tests_expansion import _start_three, _things
 from tests_interactables import _ic
 from tests_movers import _boxes, _creatures, _lifts, _robots
-from tests_worlds import _carrots_out, _pull_lever
+from tests_worlds import _pull_lever
 
 ROUND = 40    # seconds
 SETTLES = 45  # seconds after which the worlds must be the same: the carrot check needs up to two looks, 10 s apart
@@ -195,8 +195,6 @@ def _view(ctl) -> dict:
     w = _world(ctl)
     v = {"coins": w["coins"]}
     v.update({f"field {f['id']}": (f["pulled"], f["sold"]) for f in w["fields"] if f["pulled"] or f["sold"]})
-    v.update({f"dug up {name}": n for name, n, *_ in _carrots(ctl)})
-    v.update({f"lying {f}": n["loose"] for f, n in _carrots_out(ctl).items()})
     v.update({f"world {k}": x for k, x in _world_table(ctl).items()})
     v.update({f"things {k}": x for k, x in _ic(ctl).items() if k in ("sellpoint", "rabbithole", "tstone", "cstone", "greatgate", "door", "safe", "coinpile")})
     v.update({f"{k} {i}": x["state"] for k, all_ in _things(ctl).items() if k in ("raft", "bridge", "target") for i, x in all_.items()})
@@ -213,8 +211,15 @@ def _same(what: str, a, b) -> bool:
 
 def _differences(games) -> dict:
     host, *others = [_view(ctl) for _, _, ctl in games]
-    return {f"{what} [{tag}]": (host.get(what), view.get(what)) for (tag, _, _), view in zip(games[1:], others)
-            for what in sorted({*host, *view}) if not _same(what, host.get(what), view.get(what))}
+    res = {f"{what} [{tag}]": (host.get(what), view.get(what)) for (tag, _, _), view in zip(games[1:], others)
+           for what in sorted({*host, *view}) if not _same(what, host.get(what), view.get(what))}
+    # Robots go on digging: a carrot that moves in one of the games is still on its way in the others.
+    all_ = [_bits(ctl) for _, _, ctl in games]
+    for k in sorted({k for b in all_ for k in b}):
+        states = [b.get(k, "planted") for b in all_]
+        if len(set(states)) > 1 and not any("moving" in s or "busy" in s for s in states):
+            res[f"carrot {k}"] = states
+    return res
 
 
 def _bits(ctl) -> dict:
@@ -232,10 +237,6 @@ def _bits(ctl) -> dict:
                     res[name, pid] = ("dug up" if dug >> i & 1 else "planted") + (", in a chunk" if there >> i & 1 else "") + (f", moving at {moving[pid]}" if pid in moving else ", busy" if busy >> i & 1 else "")
     return res
 
-
-def _odd_carrots(games) -> dict:
-    all_ = [_bits(ctl) for _, _, ctl in games]
-    return {str(k): [b.get(k, "planted") for b in all_] for k in sorted({k for b in all_ for k in b}) if len({b.get(k, "planted") for b in all_}) > 1}
 
 
 def _private_mb(pid: int) -> int:
@@ -327,12 +328,9 @@ def main(minutes: float, seed: int) -> bool:
                     log("  " + x)
                 if diff:
                     bad += 1
-                    odd = _odd_carrots(games)
-                    for k, (a, b) in list(diff.items())[:12]:
-                        log(f"  {k}: host {str(a)[:200]}, there {str(b)[:200]}")
-                    for k, v in list(odd.items())[:12]:
-                        log(f"  carrot {k}: {v}")
-                    (out / f"different{n:03}.json").write_text(json.dumps([diff, odd], indent=1), encoding="utf-8")
+                    for k, all_ in list(diff.items())[:20]:
+                        log(f"  {k}: " + " | ".join(str(x)[:200] for x in all_) + " (the host's first)")
+                    (out / f"different{n:03}.json").write_text(json.dumps(diff, indent=1), encoding="utf-8")
                 if n % 3 == 0:
                     h.call("save")
                 if n % 4 == 0:
