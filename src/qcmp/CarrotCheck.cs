@@ -228,9 +228,12 @@ internal static unsafe partial class Sync
     private static readonly Suspects _suspects = new();
     private static float _nextCheck;
     private static int _checkStart;
-    private static bool _bitsetBad;
+    /// <summary>How often in a row a manager's list of dug-up carrots couldn't be read. After a few times the check stops for
+    /// it: then it's this version of the game, not the moment.</summary>
+    private static readonly Dictionary<string, int> _bitsetMisses = new();
+    private const int MaxBitsetMisses = 5;
     private static int _fixFrame, _fixedPlanted;
-    private static readonly Dictionary<nint, (int frame, CarrotView view)> Views = new();
+    private static readonly Dictionary<nint, (int frame, CarrotView? view)> Views = new(); // null: couldn't be read
     private const float CheckEvery = 10f;
     private const int MaxBlocksPerAnswer = 32, MaxWanted = 200, HashesPerAsk = 110;
 
@@ -240,6 +243,7 @@ internal static unsafe partial class Sync
         PendingMoves.Clear();
         _suspects.Clear();
         Views.Clear();
+        _bitsetMisses.Clear();
     }
 
     /// <summary>The game's CarrotBitSet, read straight from its Dictionary&lt;int, Chunk&gt; (a
@@ -275,16 +279,20 @@ internal static unsafe partial class Sync
 
     private static CarrotView? ViewOf(nint manager, string name)
     {
-        if (_bitsetBad) return null;
+        int misses = _bitsetMisses.GetValueOrDefault(name);
+        if (misses >= MaxBitsetMisses) return null;
         int frame = Unity.FrameCount;
         if (Views.TryGetValue(manager, out var kept) && kept.frame == frame) return kept.view;
         var view = new CarrotView();
         if (!ReadBitSet(*(nint*)(manager + _cmbCollectedOff), view))
         {
-            _bitsetBad = true;
-            Log.Warn("carrot check: can't read this game version's list of dug-up carrots; the check is off");
+            Views[manager] = (frame, null);
+            _bitsetMisses[name] = ++misses;
+            Log.Warn($"carrot check: can't read the list of dug-up carrots of '{name}' " +
+                     (misses < MaxBitsetMisses ? $"({misses}. time in a row), trying again" : "in this game version; the check is off for it"));
             return null;
         }
+        if (misses > 0) _bitsetMisses.Remove(name);
         foreach (var chunk in Il2Cpp.ListItems(*(nint*)(manager + _cmbChunkListOff)))
         {
             var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
