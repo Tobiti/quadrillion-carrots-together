@@ -182,7 +182,7 @@ def _start_three(prefix: str):
     tests._stand_up("host", None, h)  # a friend who joins stands: for them that objective is done
     for tag, _, ctl in games[1:]:
         ctl.call("mp_join_ip", address="127.0.0.1")
-        ctl.wait_for(lambda s: (s.get("net") or {}).get("join", {}).get("status") == "joined" and tests._in_gameplay(s), f"{tag} joined", timeout=120)
+        ctl.wait_for(tests._joined, f"{tag} joined", timeout=120)
     for _, _, ctl in games:
         ctl.wait_for(lambda s: sum(p["in_game"] for p in s["net"]["peers"]) == 2, "sees the two others", timeout=30)
     time.sleep(3)
@@ -747,7 +747,7 @@ def test_bossjoin(keep: bool = False) -> bool:
         # Once more next to it, while it is stunned: it gets up and fights on.
         tests._to_menu(c, "client")
         c.call("mp_join_ip", address="127.0.0.1")
-        c.wait_for(lambda s: tests._in_gameplay(s) and s["net"]["join"]["status"] == "joined", "client joined again", timeout=180)
+        c.wait_for(tests._joined, "client joined again", timeout=180)
         c.call("teleport", pos=[home[0] - 14, home[1] + 2, home[2]])
         time.sleep(3)
         h.call("boss_stun")

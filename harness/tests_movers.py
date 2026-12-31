@@ -8,7 +8,7 @@ import time
 
 import qc
 import winshot
-from tests import HOST_CTRL, CLIENT_CTRL, _log, _new_game, _stand_up, _peer, start_pair, _dist, _world, _carrots
+from tests import HOST_CTRL, _carrots, _dist, _joined, _log, _new_game, _open_gates, _peer, _stand_up, _world, start_pair
 
 
 def _host_only():
@@ -227,7 +227,7 @@ def test_boxes(keep: bool = False) -> bool:
 
 def test_boxjoin(keep: bool = False) -> bool:
     """Boxes lying in the host's world when a client joins are the same boxes (ids, places) for the joiner."""
-    from tests import DEFAULT_TUNE, _begin_client, _check, _in_gameplay, _start_host, _tune
+    from tests import DEFAULT_TUNE, _begin_client, _check, _start_host, _tune
     ok = True
     cp = None
     try:
@@ -239,7 +239,7 @@ def test_boxjoin(keep: bool = False) -> bool:
         time.sleep(3)
         _log(f"host boxes before join: {_boxes(h)}")
         cp, c = _begin_client()
-        c.wait_for(lambda s: _in_gameplay(s) and s["net"]["join"]["status"] == "joined", "client joined", timeout=240)
+        c.wait_for(_joined, "client joined", timeout=240)
         time.sleep(2)
         for bid in ids:
             ok &= _box_agree(h, c, bid, "after join")
@@ -723,7 +723,7 @@ def test_creaturesfar(keep: bool = False) -> bool:
     return ok
 
 
-def _dug(ctl) -> dict:
+def _dug_by_world(ctl) -> dict:
     return {name: n for name, n, *_ in _carrots(ctl)}
 
 
@@ -774,8 +774,8 @@ def test_drops(keep: bool = False) -> bool:
                 ok = False
         # Dug up for the client, while the host has them nowhere, neither in the ground nor dug up.
         gone, dug = h.call("lose_planted", pos=at, count=2)["lost"], c.call("lose_planted", pos=at, count=2, dug=True)["lost"]
-        same = _wait_for(lambda: _dug(h) == _dug(c), 50)
-        _log(f"nowhere at the host {gone}, dug up for the client {dug}: dug up now {_dug(h)} and {_dug(c)}")
+        same = _wait_for(lambda: _dug_by_world(h) == _dug_by_world(c), 50)
+        _log(f"nowhere at the host {gone}, dug up for the client {dug}: dug up now {_dug_by_world(h)} and {_dug_by_world(c)}")
         if len(gone) != 2 or gone != dug or not same:
             _log("FAIL: the host doesn't know that they were dug up")
             ok = False
@@ -797,11 +797,7 @@ def test_robotcarry(keep: bool = False) -> bool:
     try:
         c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
         me = h.call("state")["player"]["pos"]
-        # A robot can only be put down in an unlocked zone ("Can't drop here"): open the gates nearby first.
-        h.call("add_key", amount=30)
-        for g in sorted(h.call("list", kind="gate")["items"], key=lambda g: _dist(g["pos"], me))[:6]:
-            h.call("interact", kind="gate", id=g["id"])
-            time.sleep(0.3)
+        _open_gates(h)  # a robot can only be put down in an unlocked zone ("Can't drop here")
         hr, _ = _robots(h)
         # A ground robot: a collector (type 2) hovers on its own flight NavMesh, so the ground under it isn't a spot
         # its agent can be put down on.
@@ -1087,7 +1083,7 @@ def test_elevatorjoin(keep: bool = False) -> bool:
         early = c.call("state")
         ok &= _check(not _in_gameplay(early) or early["net"]["join"]["status"] != "joined", "the client is still loading then")
         calls = c.call("elevators", timeout_ms=60000)["calls_sent"]
-        c.wait_for(lambda s: _in_gameplay(s) and s["net"]["join"]["status"] == "joined", "client joined", timeout=240)
+        c.wait_for(_joined, "client joined", timeout=240)
         same = _wait_for(lambda: _lifts(c)[lid]["floor"] == floor, 15)
         time.sleep(3)
         hf, cf, more = _lifts(h)[lid]["floor"], _lifts(c)[lid]["floor"], c.call("elevators")["calls_sent"] - calls

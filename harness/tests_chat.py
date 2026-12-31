@@ -120,20 +120,17 @@ def test_chat(keep: bool = False) -> bool:
         ok &= _old_client_turned_away()
 
         # The client goes away (its PC hangs past the timeout): the host gets a line.
-        from tests_safety import _suspend
-
-        def log() -> str:
-            return "".join(p.read_text(encoding="utf-8", errors="replace") for p in (qc.RUNS / "host").glob("qcmp-*.log"))
+        from tests_safety import _mod_log, _suspend
 
         # Counted in the log: the chat keeps 60 lines, and in a long run an older line like this one goes for each new one.
-        left0 = log().count("chat: * client left the game.")
+        left0 = _mod_log("host").count("chat: * client left the game.")
         _suspend(cp.pid, True)
         try:
-            ok &= _check(bool(_wait(lambda: log().count("chat: * client left the game.") > left0, 20)), "host: 'client left' line")
+            ok &= _check(bool(_wait(lambda: _mod_log("host").count("chat: * client left the game.") > left0, 20)), "host: 'client left' line")
             ok &= _check(_has_line(h, "client left the game."), "and it is in the chat")
         finally:
             _suspend(cp.pid, False)
-        ok &= _check("chat: client: www hi" in log(), "the host's log has the chat")
+        ok &= _check("chat: client: www hi" in _mod_log("host"), "the host's log has the chat")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e}")
         ok = False

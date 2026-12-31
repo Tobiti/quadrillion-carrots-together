@@ -8,12 +8,8 @@ import time
 import qc
 import winshot
 from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
-                   _in_gameplay, _inv, _log, _new_game, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
+                   _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
 from tests_movers import _boxes, _flight, _robots
-
-
-def _joined(s) -> bool:
-    return _in_gameplay(s) and (s.get("net") or {}).get("join", {}).get("status") == "joined"
 
 
 def _dug(ctl) -> int:
@@ -53,7 +49,7 @@ def _lever(h, c) -> bool:
     loose = c.call("pull_drop", pos=[x, y, z], radius=10, count=3, timeout_ms=30000)["at"]  # nobody picks these up
     mine = _blast_into_bag(c, [[x, y, z - 6], [x - 6, y, z], [x - 6, y, z - 6]])
     theirs = _blast_into_bag(h, [[x + 6, y, z], [x, y, z + 6], [x + 6, y, z + 6]])
-    time.sleep(8)  # the rest lands
+    _all_landed(h, c)
     kept, lost = _bag(_inv(c)), _bag(_inv(h))
     h.call("set_inv", carrots=0)
     pid = _inv(c)["player_id"]
@@ -167,11 +163,8 @@ def _all_landed(*ctls) -> None:
 
 def _buy_robot(h) -> str:
     """The host opens some gates and buys the nearest robot that works in the fields. Returns its id."""
+    _open_gates(h)
     me = h.call("state")["player"]["pos"]
-    h.call("add_key", amount=30)
-    for g in sorted(h.call("list", kind="gate")["items"], key=lambda g: _dist(g["pos"], me))[:6]:
-        h.call("interact", kind="gate", id=g["id"])
-        time.sleep(0.2)
     h.call("earn", amount=500_000)
     time.sleep(1)
     free = [r for r in _robots(h)[0].values() if not r["purchased"] and r.get("type") != 2]

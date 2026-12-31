@@ -12,7 +12,7 @@ from pathlib import Path
 
 import qc
 import winshot
-from tests import CLIENT_CTRL, HOST_CTRL, _check, _converge, _in_gameplay, _log, _new_game, _stand_up, _world
+from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _converge, _in_gameplay, _log, _new_game, _stand_up, _world
 
 
 def _net(ctl) -> dict:
@@ -38,16 +38,7 @@ def _launch_host(env: dict, fresh: bool):
         _new_game(h, "host")
         _stand_up("host", hp, h)
     else:
-        for attempt in range(6):
-            time.sleep(2)
-            h.call("call", **{"class": "QuadrillionCarrots.UI.MenuScreen", "method": "OnContinueButton"})
-            try:
-                h.wait_for(lambda s: s.get("scene") != "Menu", "host leaving the menu", timeout=20)
-                break
-            except TimeoutError:
-                _log(f"host: Continue press {attempt + 1} ignored, retrying")
-        h.wait_for(_in_gameplay, "host in gameplay", timeout=180)
-        _log("host: continued its saved world")
+        _continue_game(h)
     return hp, h
 
 

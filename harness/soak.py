@@ -16,15 +16,16 @@ import time
 from ctypes import wintypes
 
 import qc
-from tests import _dist, _in_gameplay, _to_menu, _tune, _world, _world_table
+from tests import _dist, _joined, _open_gates, _to_menu, _tune, _world, _world_table
+from tests_emotes import GIVE
 from tests_expansion import _start_three, _things
 from tests_interactables import _ic
 from tests_movers import _boxes, _creatures, _lifts, _robots
+from tests_safety import _mod_log
 from tests_worlds import _pull_lever
 
 ROUND = 40    # seconds
 SETTLES = 45  # seconds after which the worlds must be the same: the carrot check needs up to two looks, 10 s apart
-GIVE = 11     # the emote that gives another player one's carrots
 
 
 class Player(threading.Thread):
@@ -215,7 +216,7 @@ def _differences(games) -> dict:
     all_ = [_bits(ctl) for _, _, ctl in games]
     for k in sorted({k for b in all_ for k in b}):
         states = [b.get(k, "planted") for b in all_]
-        if len(set(states)) > 1 and not any("moving" in s or "busy" in s for s in states):
+        if len(set(states)) > 1 and not any("busy" in s for s in states):
             res[f"carrot {k}"] = states
     return res
 
@@ -226,15 +227,13 @@ def _bits(ctl) -> dict:
     for name, blocks in ctl.call("carrot_bits", timeout_ms=20000).items():
         if not isinstance(blocks, dict):
             continue
-        moving = {int(i): at for i, at in blocks.pop("moving").items() if i.lstrip("-").isdigit()}
         for key, words in blocks.items():
             dug, there, busy = (int.from_bytes(bytes.fromhex(x), "little") for x in words)
             for i in range(1024):
                 if (dug | busy) >> i & 1:
                     pid = int(key) * 1024 + i
-                    res[name, pid] = ("dug up" if dug >> i & 1 else "planted") + (", in a chunk" if there >> i & 1 else "") + (f", moving at {moving[pid]}" if pid in moving else ", busy" if busy >> i & 1 else "")
+                    res[name, pid] = ("dug up" if dug >> i & 1 else "planted") + (", in a chunk" if there >> i & 1 else "") + (", busy" if busy >> i & 1 else "")
     return res
-
 
 
 def _private_mb(pid: int) -> int:
@@ -257,15 +256,10 @@ class _Logs:
     def new(self) -> list:
         res = []
         for tag in self.tags:
-            for p in (qc.RUNS / f"soak-{tag}").glob("qcmp*.log"):
-                lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
-                res += [f"{tag}: {x[:230]}" for x in lines[self.read.get(p, 0):] if re.search(r"\[(ERR |WARN)\]", x)]
-                self.read[p] = len(lines)
+            lines = _mod_log(f"soak-{tag}").splitlines()
+            res += [f"{tag}: {x[:230]}" for x in lines[self.read.get(tag, 0):] if re.search(r"\[(ERR |WARN)\]", x)]
+            self.read[tag] = len(lines)
         return res
-
-
-def _joined(s) -> bool:
-    return (s.get("net") or {}).get("join", {}).get("status") == "joined" and _in_gameplay(s)
 
 
 def main(minutes: float, seed: int) -> bool:
@@ -291,11 +285,8 @@ def main(minutes: float, seed: int) -> bool:
             for ctl in ctls:
                 ctl.call("tweaks", set={"emotes": 1})
             h.call("earn", amount=150_000)
-            h.call("add_key", amount=20)
+            _open_gates(h)
             gates = sorted(h.call("list", kind="gate")["items"], key=lambda g: _dist(g["pos"], me))
-            for g in gates[:6]:
-                h.call("interact", kind="gate", id=g["id"])
-                time.sleep(0.1)
             places = [me, *(g["pos"] for g in gates[:12]), *([me[0] + rnd.uniform(-40, 40), me[1], me[2] + rnd.uniform(-40, 40)] for _ in range(10))]
             log(f"seed {seed}, {minutes} minutes")
             end = time.time() + minutes * 60
