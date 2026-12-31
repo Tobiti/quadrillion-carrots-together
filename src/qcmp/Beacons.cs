@@ -9,6 +9,9 @@ namespace Qcmp;
 ///   - Placing it anywhere sends where it went. The host places its own beacon there (Beacon.Place: robots are
 ///     recruited and head to it); clients only show the beacon there (Beacon.SpawnBeacon, which also retires the
 ///     previous one), so no robot listens to a client's beacon.
+///   - Of two placed at the same moment, the one the host hears of last wins: the robots go there. Everyone hears of
+///     placements in the host's order, only not of their own: whoever placed the last one hears of the other's after it
+///     and would show that one. So the host tells them theirs again.
 ///   - A world joined later gets the host's beacon from the host's save, like everything else.
 /// </summary>
 internal static unsafe partial class Sync
@@ -20,6 +23,10 @@ internal static unsafe partial class Sync
     private static int _beaconRobotsOff;
     private static bool _beaconInit;
     public static int BeaconsSent, BeaconsApplied, BeaconsFailed;
+    /// <summary>Host: longer than a message takes to anyone.</summary>
+    private const float BeaconCrossSeconds = 5f;
+    private static byte _beaconBy; // host: whose placement went out last (one told again is the host's), and when
+    private static float _beaconAt = -10f;
 
     private static void InitBeacons()
     {
@@ -68,6 +75,7 @@ internal static unsafe partial class Sync
             {
                 var p = *pos;
                 Send(EvBeaconPlaced, w => { w.Write(p.X); w.Write(p.Y); w.Write(p.Z); });
+                if (_net.IsHost) BeaconOrder(MyId, p);
                 BeaconsSent++;
                 Log.Info($"beacon: placed at {p.X:0.0},{p.Y:0.0},{p.Z:0.0}");
             }
@@ -75,16 +83,31 @@ internal static unsafe partial class Sync
         catch (Exception e) { Log.Error("Beacon.Place hook", e); }
     }
 
-    private static bool ApplyBeaconEvent(Ev kind, BinaryReader r)
+    /// <summary>Host, for every beacon placed: tells a player theirs again if someone else's may have reached them after it.
+    /// Not each time, because an older version shows it as placed once more. Once told, their next ones are repeated too,
+    /// or this one could reach them after the next.</summary>
+    private static void BeaconOrder(byte by, Vec3 pos)
+    {
+        float now = Unity.RealTime;
+        bool again = by != MyId && by != _beaconBy && now - _beaconAt < BeaconCrossSeconds;
+        _beaconBy = again ? MyId : by;
+        _beaconAt = now;
+        if (again) _net!.SendEventTo(by, Packet(EvBeaconPlaced, w => WriteVec(w, pos)));
+    }
+
+    private static bool ApplyBeaconEvent(byte origin, Ev kind, BinaryReader r)
     {
         if (kind != EvBeaconPlaced) return false;
         var pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+        if (_net!.IsHost) BeaconOrder(origin, pos);
         if (!_beaconInit) return true;
         var beacon = LocalBeacon();
         if (beacon == 0) { Log.Warn("beacon: no Beacon tool here to place"); BeaconsFailed++; return true; }
+        // Ours, told again: it stands there already.
+        if (!_net.IsHost && BeaconAt(beacon) is { } at && at.DistanceTo(pos) < 0.5f) return true;
         // TryPlace finds the zone for the spot and calls Place, which the hook above turns into the right thing here.
         bool ok = Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_beaconTryPlace, beacon, (nint)(&pos))) != 0;
-        if (!ok && !_net!.IsHost)
+        if (!ok && !_net.IsHost)
         {
             // Not a spot this game accepts (it should be the same world): show it there anyway.
             byte flight = 0;
@@ -95,6 +118,9 @@ internal static unsafe partial class Sync
         return true;
     }
 
+    /// <summary>Where it stands; null: not placed.</summary>
+    private static Vec3? BeaconAt(nint b) => Flag(_beaconGetIsPlaced, b) ? Il2Cpp.UnboxValue<Vec3>(Il2Cpp.Invoke(_beaconGetPosition, b)) : null;
+
     private static void WriteBeacon(Utf8JsonWriter w)
     {
         w.WriteStartObject("beacon");
@@ -102,13 +128,9 @@ internal static unsafe partial class Sync
         w.WriteBoolean("found", b != 0);
         if (b != 0)
         {
-            bool placed = Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_beaconGetIsPlaced, b)) != 0;
-            w.WriteBoolean("placed", placed);
-            if (placed)
-            {
-                var p = Il2Cpp.UnboxValue<Vec3>(Il2Cpp.Invoke(_beaconGetPosition, b));
-                w.WriteStartArray("pos"); w.WriteNumberValue(p.X); w.WriteNumberValue(p.Y); w.WriteNumberValue(p.Z); w.WriteEndArray();
-            }
+            var at = BeaconAt(b);
+            w.WriteBoolean("placed", at != null);
+            if (at is { } p) w.WriteVec("pos", p);
             var robots = *(nint*)(b + _beaconRobotsOff);
             w.WriteNumber("robots", robots == 0 ? 0 : *(int*)(robots + 0x18)); // List<T>._size
         }
