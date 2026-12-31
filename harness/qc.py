@@ -422,7 +422,7 @@ def _common_lock_path() -> str:
 # afterwards; OFFLINE_TESTS need no game at all.
 SHARED_TESTS = ["presence", "economy", "carrots", "tool", "join", "world", "popup", "interactables", "paytwice", "avatar", "inventory",
                 "purchases", "flight", "boxes", "boxjoin", "robots", "robotcarry", "robotcollect", "propeller", "beacon",
-                "elevator", "hatch", "explosion", "blastpickup", "drops", "fieldsettle", "settlebig", "pause",
+                "elevator", "elevatorjoin", "hatch", "explosion", "blastpickup", "drops", "fieldsettle", "settlebig", "pause",
                 "robotbox", "creatures", "creaturesfar", "expansion", "objectives", "boss", "chat", "tweaks", "emotes", "bigjoin", "reconnect"]  # reconnect stops the hosting: keep it last
 OWN_LAUNCH_TESTS = ["trio", "safety", "ipjoin", "menu", "looks", "toughness", "ownbody", "mods", "modemotes", "content", "worlds", "race", "handover", "alone", "bossjoin", "lang"]
 OFFLINE_TESTS = ["install", "setup"]
