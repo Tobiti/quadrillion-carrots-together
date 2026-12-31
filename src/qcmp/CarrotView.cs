@@ -118,7 +118,7 @@ internal sealed unsafe class CarrotView
                     res.Add(((key << BlockBits) + (w << 6) + BitOperations.TrailingZeroCount(bits), what));
             }
             Add(host.Dug[w] & ~dug & inChunk, Wrong.StillPlanted);
-            Add(dug & ~host.Dug[w] & host.InChunk[w], Wrong.HostPlanted);
+            Add(dug & ~host.Dug[w], Wrong.HostPlanted); // also one that is nowhere at the host's
             Add(dug & inChunk & host.Dug[w] & ~host.InChunk[w], Wrong.Ghost);
             Add(host.Dug[w] & host.InChunk[w] & dug & ~inChunk, Wrong.Missing);
         }

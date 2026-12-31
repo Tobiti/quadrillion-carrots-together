@@ -504,23 +504,7 @@ internal static unsafe partial class Sync
                 if (tools.Count == 0) { w.WriteString("error", "no tools"); return false; }
                 for (int n = 0; n < count; n++)
                 {
-                    nint bestM = 0, bestC = 0; int bestI = -1; float bestD = reach;
-                    foreach (var m in Managers())
-                        foreach (var chunk in Il2Cpp.ListItems(*(nint*)(m + _cmbChunkListOff)))
-                        {
-                            if (*(byte*)(chunk + _chunkLooseOnlyOff) != 0) continue;
-                            var (ids, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-                            var qp = *(nint*)(chunk + _chunkQueryPosOff);
-                            if (qp == 0) continue;
-                            var pts = (float*)*(nint*)qp;
-                            for (int i = 0; i < len; i++)
-                            {
-                                float dx = pts[i * 3] - at.X, dz = pts[i * 3 + 2] - at.Z;
-                                float d = MathF.Sqrt(dx * dx + dz * dz);
-                                // Distance first: IsCollected is a managed call, too slow for every carrot in the world.
-                                if (d < bestD && !IsCollected(m, ((int*)ids)[i])) { bestD = d; bestM = m; bestC = chunk; bestI = i; }
-                            }
-                        }
+                    var (bestM, bestC, bestI) = NearestPlanted(at, reach);
                     if (bestI < 0) break;
                     if (first == null) { var q = (float*)*(nint*)*(nint*)(bestC + _chunkQueryPosOff); first = new Vec3(q[bestI * 3], q[bestI * 3 + 1], q[bestI * 3 + 2]); }
                     byte force = 1;
@@ -533,6 +517,25 @@ internal static unsafe partial class Sync
                 w.WriteNumber("picked_up", pickedUp);
                 if (first is Vec3 fp) w.WriteVec("at", fp);
                 w.WriteNumber("tool", Il2Cpp.UnboxValue<int>(Il2Cpp.Invoke(_toolGetType, tools[ti])));
+                return true;
+            }
+            case "lose_planted":
+            {
+                // Test helper: the planted carrots nearest to a point vanish from this game without anyone being told; dug:
+                // and it takes them for dug up.
+                var at = req.GetProperty("pos").ReadVec();
+                bool dug = req.TryGetProperty("dug", out var dq) && dq.GetBoolean();
+                w.WriteStartArray("lost");
+                for (int n = req.GetProperty("count").GetInt32(); n > 0; n--)
+                {
+                    var (m, chunk, index) = NearestPlanted(at, 8f);
+                    if (index < 0) break;
+                    int pid = ((int*)NativeIntList(chunk, _chunkPersistentIdOff).ptr)[index];
+                    if (dug) { _applyingRemote = true; try { ApplyCarrotDug(ManagerName(m), pid, -1); } finally { _applyingRemote = false; } }
+                    else RemoveFromChunk(chunk, index);
+                    w.WriteNumberValue(pid);
+                }
+                w.WriteEndArray();
                 return true;
             }
             case "field_add":

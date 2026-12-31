@@ -8,7 +8,7 @@ import time
 
 import qc
 import winshot
-from tests import HOST_CTRL, CLIENT_CTRL, _log, _new_game, _stand_up, _peer, start_pair, _dist, _world
+from tests import HOST_CTRL, CLIENT_CTRL, _log, _new_game, _stand_up, _peer, start_pair, _dist, _world, _carrots
 
 
 def _host_only():
@@ -723,6 +723,10 @@ def test_creaturesfar(keep: bool = False) -> bool:
     return ok
 
 
+def _dug(ctl) -> dict:
+    return {name: n for name, n, *_ in _carrots(ctl)}
+
+
 def test_drops(keep: bool = False) -> bool:
     """Carrots a player knocks out without picking them up land for everyone; picking one up removes it everywhere."""
     ok = True
@@ -768,6 +772,13 @@ def test_drops(keep: bool = False) -> bool:
             if not good or b["lying"] != before - (2 if who == "host" else 0):
                 _log(f"FAIL: carrots lost by the {who} weren't put right")
                 ok = False
+        # Dug up for the client, while the host has them nowhere, neither in the ground nor dug up.
+        gone, dug = h.call("lose_planted", pos=at, count=2)["lost"], c.call("lose_planted", pos=at, count=2, dug=True)["lost"]
+        same = _wait_for(lambda: _dug(h) == _dug(c), 50)
+        _log(f"nowhere at the host {gone}, dug up for the client {dug}: dug up now {_dug(h)} and {_dug(c)}")
+        if len(gone) != 2 or gone != dug or not same:
+            _log("FAIL: the host doesn't know that they were dug up")
+            ok = False
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e}")
         ok = False
