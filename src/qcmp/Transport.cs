@@ -72,8 +72,8 @@ internal sealed class UdpTransport : ITransport
                 var data = _udp.Receive(ref ep);
                 if (data.Length > 0) _inbox.Enqueue((Encode(ep), data));
             }
-            catch (SocketException) when (_running) { }
-            catch (ObjectDisposedException) { return; }
+            catch (Exception) when (!_running) { return; } // closed while it waited
+            catch (SocketException) { }
             catch (Exception e) { Log.Error("udp rx", e); }
         }
     }
