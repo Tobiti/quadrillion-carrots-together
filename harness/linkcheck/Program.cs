@@ -68,18 +68,41 @@ foreach (var (every, ms, loss, most) in new[] { (100, 60, 0.05, 400), (10, 20, 0
 
 // Whole sessions (Session.cs).
 {
-    bool Known(Net g, int me) => g.Connected && g.Peers.Count == 3 && Enumerable.Range(0, 4).All(i => i == me || g.Peers.TryGetValue((byte)i, out var p) && p.Name == "name" + i);
+    bool Known(Net g) => g.Connected && g.Peers.Count == 3 && Enumerable.Range(0, 4).All(i => i == g.MyId || g.Peers.TryGetValue((byte)i, out var p) && p.Name == "name" + i);
     string Names(Net g) => string.Join(", ", g.Peers.Values.Select(p => $"{p.Id} {p.Name}"));
 
     // The host is the first to have an id, the friends get theirs in the order they knock.
     var s = new Session(3) { Delay = (_, type) => type == MsgType.Welcome ? 30 : 0 };
     s.Run(1000);
-    Check(s.Games.Skip(1).All(g => Known(g, g.MyId)), "names that overtake the Welcome: nobody sees themselves as another player: " + Names(s.Games[3]));
+    Check(s.Games.Skip(1).All(Known), "names that overtake the Welcome: nobody sees themselves as another player: " + Names(s.Games[3]));
 
     long until = Qcmp.Environment.TickCount64 + 1500;
     s = new Session(3) { Lose = (to, type) => type == MsgType.Name && Qcmp.Environment.TickCount64 < until };
     s.Run(8000);
-    Check(s.Games.Skip(1).All(g => Known(g, g.MyId)), "names that got lost come again: " + Names(s.Games[3]));
+    Check(s.Games.Skip(1).All(Known), "names that got lost come again: " + Names(s.Games[3]));
+
+    // The password (Door.cs has its own checks in guardcheck). A host that crashed has forgotten who was in.
+    void NewHost(string password) { s.Games[0] = s.Start(0); s.Games[0].Password = password; }
+    s = new Session(2);
+    NewHost("right");
+    var (one, two) = (s.Games[1], s.Games[2]);
+    one.Password = "right";
+    s.Run(1500);
+    Check(one.Connected && two.Refused == Net.Refusal.Password, "who has the password is in, the other is asked for it");
+    two.Password = "wrong";
+    s.Run(4000);
+    Check(two.Refused == Net.Refusal.WrongPassword && !two.Connected, "a wrong one is refused");
+    NewHost("right");
+    two.Password = "right"; // typed while the host was away
+    bool blamed = false;
+    for (int i = 0; i < 300; i++) { s.Run(100); blamed |= one.Refused != Net.Refusal.None || two.Refused != Net.Refusal.None; }
+    Check(one.Connected && two.Connected && !blamed, "the host crashed and is back: both are in, and nobody is told that the password is wrong");
+    s.Games[0].Remove(one.MyId);
+    s.Run(1000);
+    Check(one.Refused == Net.Refusal.Removed && !one.Connected && two.Connected, "a removed player is told so");
+    s.Games[0].LetRemovedBack();
+    s.Run(7000);
+    Check(one.Connected && one.Refused == Net.Refusal.None, "and comes back when the host lets them");
 
     for (int i = 0; i < 20; i++) { using var udp = new UdpTransport(0); Thread.Sleep(5); }
     Thread.Sleep(100);
