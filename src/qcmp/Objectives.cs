@@ -162,13 +162,30 @@ internal static unsafe partial class Sync
         if (step == 0) return;
         int condition = *(int*)(step + _stepConditionOff);
         if (condition is FieldKeyTaken or PlaceKeyTaken)
-            foreach (var pillar in FindAll(_pillarClass)) { if (Flag(_pillarIsCollected, pillar)) Il2Cpp.Invoke(_keyReport, service, pillar); }
+            foreach (var pillar in ObjectiveObjects(step, _pillarClass)) { if (Flag(_pillarIsCollected, pillar)) Il2Cpp.Invoke(_keyReport, service, pillar); }
         else if (condition == GateOpened)
-            foreach (var gate in FindAll(_gateClass))
+            foreach (var gate in ObjectiveObjects(step, _gateClass))
             {
                 if (Flag(_gateIsUnlocked, gate)) Il2Cpp.Invoke(_gateReport, service, gate);
                 if (Il2Cpp.Invoke(_currentStep, run) != step) break; // one gate for one objective
             }
+    }
+
+    private static readonly List<nint> _objectiveObjects = new(); // handles
+    private static nint _objectiveObjectsFor;
+
+    /// <summary>The world's key pillars or gates. A world keeps those it has, so the scene is searched once for each objective
+    /// and not every second.</summary>
+    private static List<nint> ObjectiveObjects(nint step, nint klass)
+    {
+        var known = _objectiveObjects.ConvertAll(Il2Cpp.Target);
+        if (step == _objectiveObjectsFor && known.Count > 0 && known.TrueForAll(Unity.Alive)) return known;
+        _objectiveObjects.ForEach(Il2Cpp.Free);
+        _objectiveObjects.Clear();
+        _objectiveObjectsFor = step;
+        var found = FindAll(klass);
+        foreach (var o in found) _objectiveObjects.Add(Il2Cpp.Pin(o));
+        return found;
     }
 
     // ---------------------------------------------------------------- things there once for everyone
