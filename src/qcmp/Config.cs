@@ -170,8 +170,10 @@ internal sealed class Config
         }
         var newline = text.Contains('\n') && !text.Contains("\r\n") ? "\n" : "\r\n";
         var lines = text.Split('\n').ToList();
-        foreach (var (key, value) in changes)
+        foreach (var (key, plain) in changes)
         {
+            // Without that mark Load reads UTF-8: the bytes of it, as one character each.
+            var value = encoding == Encoding.Latin1 ? encoding.GetString(Encoding.UTF8.GetBytes(plain)) : plain;
             bool found = false;
             for (int i = 0; i < lines.Count; i++)
                 if (ParseLine(lines[i]) is var (k, from, to) && k.Equals(key, StringComparison.OrdinalIgnoreCase))
