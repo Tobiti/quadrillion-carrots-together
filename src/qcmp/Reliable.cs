@@ -51,6 +51,8 @@ internal sealed class ReliableLink
     private uint _lastAck;
     private int _dupAcks;
     private bool _fastResend;
+    /// <summary>The last event that was on its way when something was sent again.</summary>
+    private uint _recover;
 
     /// <summary>Events sent or waiting, not acked yet.</summary>
     public int Unacked => _pending.Count + _flightEvents;
@@ -86,16 +88,25 @@ internal sealed class ReliableLink
         if (upTo < _lastAck) return; // an old ack, overtaken
         _lastAck = upTo;
         _dupAcks = 0;
+        _fastResend = false;
         int acked = 0;
+        long sent = 0;
+        bool resent = false;
         // Batches are in order, so the acked ones are all at the front.
         while (_flight.Count > 0 && _flight.Peek().Last <= upTo)
         {
             var b = _flight.Dequeue();
             _flightEvents -= (int)(b.Last - b.First + 1);
             acked++;
-            if (!b.Resent) Sample(nowMs - b.FirstSent, nowMs); // a resent one's round trip is ambiguous
+            sent = b.FirstSent;
+            resent |= b.Resent;
         }
         if (acked == 0) return;
+        // The round trip is that of the last one. With a resent one among them there is none to be had: the others were
+        // there long ago and only waited for it. Counting that wait made the next resend later and later.
+        if (!resent) Sample(nowMs - sent, nowMs);
+        // The resent one arrived, but not all that was sent before it was sent again: the next one was lost too.
+        else if (_flight.Count > 0 && _flight.Peek().Last <= _recover) _fastResend = true;
         // Grow: fast until the last cut's level, then about one more per round trip. Not while the round trip is far
         // above the quickest seen lately: then datagrams are piling up in a queue on the way, and a full queue is what
         // makes Steam refuse sends. The margin is wide because both games' frame times are part of every round trip.
@@ -136,8 +147,10 @@ internal sealed class ReliableLink
         {
             var head = _flight.Peek();
             bool timedOut = nowMs - head.LastSent >= _rto;
-            if (timedOut || _fastResend)
+            // Not again right after the last time: the acks that come in meanwhile were on their way before that.
+            if (timedOut || _fastResend && nowMs - head.LastSent >= _srtt + 2 * _rttVar)
             {
+                _recover = _nextPending - 1;
                 head.LastSent = nowMs;
                 head.Resent = true;
                 Resends++;
