@@ -297,12 +297,14 @@ def main(minutes: float, seed: int) -> bool:
                     for ctl in ctls:
                         _tune(ctl, sim_kbps=400, sim_delay_ms=80, sim_loss=0.03)
                 s0, t0 = [ctl.call("state") for ctl in ctls], time.time()
+                for ctl in ctls:
+                    ctl.call("cost")  # from here on
                 players = [Player(t, c, places, rnd.random()) for t, c in zip(tags, ctls)]
                 for p in players:
                     p.start()
                 for p in players:
                     p.join(ROUND + 60)
-                s1, t1 = [ctl.call("state") for ctl in ctls], time.time()
+                s1, t1, cost = [ctl.call("state") for ctl in ctls], time.time(), [ctl.call("cost") for ctl in ctls]
                 for ctl in ctls:
                     _tune(ctl, sim_kbps=0, sim_delay_ms=0, sim_loss=0)
                 done = sorted(sum((p.did for p in players), []))
@@ -313,6 +315,8 @@ def main(minutes: float, seed: int) -> bool:
                 per_s = lambda get: "/".join(f"{(get(b) - get(a)) / (t1 - t0):.0f}" for a, b in zip(s0, s1))
                 log(f"round {n}{' on a bad line' if slow else ''}: {len(done)} things done, {'DIFFERENT' if diff else 'the same'} after {time.time() - t:.0f} s; "
                     f"frames/s {per_s(lambda s: s['frame'])}, packets/s {per_s(lambda s: s['net']['packets_out'])}, MB {'/'.join(str(_private_mb(p.pid)) for _, p, _ in games)}")
+                log("  the mod's ms per frame (the worst): " + "; ".join(
+                    f"{tag} " + ", ".join(f"{part} {x[part]['ms']:.2f} ({x[part]['worst_ms']:.0f})" for part in ("net", "players", "world", "all")) for tag, x in zip(tags, cost)))
                 for x in logs.new()[:10] + sum((p.errors for p in players), [])[:10]:
                     log("  " + x)
                 if diff:
