@@ -1,5 +1,68 @@
 # Changelog
 
+## 1.0.2.1 (2026-12-31)
+
+Plays together with 1.0.2, but everyone needs it to have all of this. Made in the fork Tobiti/quadrillion-carrots-together;
+most of it is offered to the original as pull requests.
+
+### Security
+
+- What other players' PCs send is checked before the mod uses it, and so is the world a host sends. Play only with
+  people you trust all the same.
+
+### Coins, keys and carrots
+
+- When two players buy, open or feed the same thing at the same moment, it is paid once.
+- Fixed: coins from a chest or a coin pile were gone after two seconds if a friend of the host opened it.
+- Fixed: after a lost connection or a crash of the host, a key could be spent although its gate was closed again. What
+  you picked up last before a crash of the host is still yours, and what you used up since its last save is yours again.
+- If a friend doesn't come back, the host can take over their carrots, keys and other things: in the world, on the
+  Multiplayer screen.
+
+### The same world for everyone
+
+- Fixed: a player who joined just while the host's game was saving could get a world in which the last moments were
+  missing or counted twice.
+- Fixed: robots that were asleep in the host's world could be awake for a player who joined.
+- Fixed: while a friend carried a robot, all the others stood still for them.
+- Fixed: joining could send an elevator back to where it was when the world was saved.
+- A carrot box no longer freezes in the air when two players grab it at the same moment.
+- Fixed: a box in a robot's hands stayed invisible in a friend's copy of the world after the session.
+- When two players place the beacon at the same moment, everyone sees the same one, where the robots go.
+- A field no longer completes itself while many of its carrots still lie around or are carried: only carrots that are
+  really lost count as sold.
+- Fixed: a mandragora hit by another player also came up in the games of players far away from it.
+
+### Crashes and errors
+
+- An error inside the game no longer leaves the mod half working or crashes it later: it is only a line in the game's
+  log, as without the mod.
+- Fixed a possible crash after playing for a while with other players' figures (or your own body) in sight.
+- Fixed a rare possible crash after joining, after a robot couldn't be picked up, or in the boss fight.
+- A mod without a DLL that crashes the game while its pictures, models or sounds are put in is now off at the next
+  start, like mods with code.
+- Mods with pictures no longer take more memory with every change of world.
+- Fixed: keyboard and mouse could stay off after an error in the chat or the menu.
+- Fixed: the emote wheel could stay open, or miss a press, after switching windows with the key held.
+
+### Less traffic
+
+- Robots that stand still need far less upload.
+- Boxes that lie around need less upload.
+- Harvesting in a friend's game no longer waits for the inventory file to be written.
+- Steam: no growing delay with many players and few frames.
+
+### New for the host
+
+- Games hosted by IP address can have a password: under Host a game, or `password` in qcmp.ini.
+- The host can remove a player, and let them back in: on the Multiplayer screen.
+- @BOSS@
+- The lever that replants lost carrots now works with friends in the game: what they carry is left alone, and they load
+  the changed world again. Only the host can pull it.
+- The boss's health counts only players who are in the world, and the host can set from how many players on it stops
+  growing (`boss_players`, or on the Options tab).
+- New setting `skip_intro` in qcmp.ini: a new game starts without its intro.
+
 ## 1.0.2 (2026-12-28)
 
 Plays together with 1.0.1, but everyone needs it to see the exploding carrots.
