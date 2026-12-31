@@ -322,7 +322,7 @@ internal static unsafe partial class Sync
         finally
         {
             PlayerSeemsAt = was;
-            if (respawn != 0) *(nint*)(world + _wsRespawnOff) = respawn;
+            if (respawn != 0) Il2Cpp.SetRef(world, _wsRespawnOff, respawn);
         }
     }
 

@@ -191,7 +191,7 @@ internal static unsafe partial class Sync
             }
             else
             {
-                if (machine != 0 && *(nint*)(machine + _machineCurrentOff) == 0) *(nint*)(machine + _machineCurrentOff) = state;
+                if (machine != 0 && *(nint*)(machine + _machineCurrentOff) == 0) Il2Cpp.SetRef(machine, _machineCurrentOff, state);
                 *(byte*)(self + _robotSleepingOff) = sleeping;
                 *(byte*)(self + _robotAngryOff) = angry;
                 if (!agentWasOn) SetAgent(self, false);

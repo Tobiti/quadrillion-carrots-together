@@ -173,7 +173,7 @@ internal static unsafe partial class Sync
         *(int*)(s + _isMandragorasOff) = p.Mandragoras;
         *(int*)(s + _isUltimateOff) = p.Ultimate;
         *(int*)(s + _isKeysOff) = p.Keys;
-        *(nint*)(s + _isByFieldOff) = Il2Cpp.NewIntArray(byField);
+        Il2Cpp.SetRef(s, _isByFieldOff, Il2Cpp.NewIntArray(byField));
         var was = _applyingRemote;
         _applyingRemote = true; // Restore must not look like local coin activity
         try { Il2Cpp.Invoke(_invRestore, inv, s); }
