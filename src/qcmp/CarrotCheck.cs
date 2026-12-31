@@ -464,14 +464,15 @@ internal static unsafe partial class Sync
                 case CarrotView.Wrong.HostPlanted:
                 {
                     // The host digs it up too. If it lies here it is knocked out there, to lie there as well.
-                    // (-1: the host knows its field.)
+                    // (-1: the host knows its field, if it has the carrot.)
                     if (places == null)
                     {
                         var all = new PidSet();
                         foreach (var (id, _) in wrong) all.Add(id);
                         places = FindInChunks(m, all);
                     }
-                    SendDug(name, pid, -1, places.ContainsKey(pid) ? DugDropped : DugPlain);
+                    bool lies = places.TryGetValue(pid, out var at);
+                    SendDug(name, pid, lies ? PoseAt(at.chunk, at.index).Field : -1, lies ? DugDropped : DugPlain);
                     hostDug++;
                     break;
                 }

@@ -300,6 +300,29 @@ internal static unsafe partial class Sync
             Il2Cpp.Invoke(_digUpInRadius, m, (nint)(&pos), (nint)(&radius), (nint)(&impulse), (nint)(&up), (nint)(&torque), tool, (nint)(&damage));
     }
 
+    /// <summary>Test helper: the planted carrot nearest to a point (index -1: none within reach).</summary>
+    private static (nint manager, nint chunk, int index) NearestPlanted(Vec3 at, float reach)
+    {
+        (nint, nint, int) best = (0, 0, -1);
+        foreach (var m in Managers())
+            foreach (var chunk in Il2Cpp.ListItems(*(nint*)(m + _cmbChunkListOff)))
+            {
+                if (*(byte*)(chunk + _chunkLooseOnlyOff) != 0) continue;
+                var (ids, len) = NativeIntList(chunk, _chunkPersistentIdOff);
+                var qp = *(nint*)(chunk + _chunkQueryPosOff);
+                if (qp == 0) continue;
+                var pts = (float*)*(nint*)qp;
+                for (int i = 0; i < len; i++)
+                {
+                    float dx = pts[i * 3] - at.X, dz = pts[i * 3 + 2] - at.Z;
+                    float d = MathF.Sqrt(dx * dx + dz * dz);
+                    // Distance first: IsCollected is a managed call, too slow for every carrot in the world.
+                    if (d < reach && !IsCollected(m, ((int*)ids)[i])) { reach = d; best = (m, chunk, i); }
+                }
+            }
+        return best;
+    }
+
     /// <summary>
     /// Carrots still in the ground near a point: ids in planted chunks that aren't marked collected. Dug-up carrots
     /// that landed and settled stay in planted chunks on the digger's side, so "planted" alone isn't comparable.
