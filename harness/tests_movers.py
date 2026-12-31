@@ -312,6 +312,80 @@ def test_robots(keep: bool = False) -> bool:
     return bool(ok)
 
 
+def test_robotrest(keep: bool = False) -> bool:
+    """A robot that stands still is sent once a second instead of ten times. Someone who comes in then, and someone who missed
+    its last steps, still sees it where it is."""
+    from tests import DEFAULT_TUNE, _check, _start_client, _start_host, _tune
+    ok = True
+    try:
+        hp, h = _start_host(fresh=True)
+        me = h.call("state")["player"]["pos"]
+        near = sorted((r for r in _robots(h)[0].values() if not r["purchased"]), key=lambda r: _dist(r["pos"], me))[:4]
+        h.call("earn", amount=500_000)
+        time.sleep(1.5)
+        for r in near:
+            h.call("robot_call", id=r["id"], method="Interact")
+
+        def walked(start) -> list:
+            now = _robots(h)[0]
+            return [i for i, at in start.items() if _dist(now[i]["pos"], at) > 1.0]
+
+        def places() -> dict:
+            now = _robots(h)[0]
+            return {r["id"]: now[r["id"]]["pos"] for r in near}
+
+        def still(on: bool):
+            for r in near:
+                h.call("robot_still", id=r["id"], on=on)
+
+        def apart() -> float:
+            hr, cr = _robots(h)[0], _robots(c)[0]
+            return max(_dist(hr[r["id"]]["pos"], cr[r["id"]]["pos"]) for r in near)
+
+        def rate() -> float:
+            a, t = _robots(h)[1]["robot_poses_sent"], time.time()
+            time.sleep(6)
+            return (_robots(h)[1]["robot_poses_sent"] - a) / (time.time() - t) / len(near)
+
+        start = places()
+        ok &= _check(_wait_for(lambda: walked(start), 40), "a bought robot walks")
+        still(True)
+        time.sleep(1)
+        cp, c = _start_client()
+        cr, ce = _robots(c)
+        ok &= _check(ce["robots_puppeted"] >= len(near) and not any(cr[r["id"]]["agent_on"] for r in near),
+                     f"the player who came in has all of them standing still ({ce['robots_puppeted']} follow the host)")
+        ok &= _check(apart() < 0.3, f"and where they are ({apart():.2f} m off)")
+        time.sleep(3)
+        each = rate()
+        ok &= _check(0.5 < each < 2, f"one that stands still is sent {each:.1f} times a second")
+
+        # Their last steps get lost: nothing the host sends arrives until they stand again.
+        still(False)
+        start = places()
+        ok &= _check(_wait_for(lambda: walked(start), 40), "a robot walks again")
+        start = places()
+        _tune(c, timeout=30)  # the client hears nothing for a while: that isn't a lost host
+        _tune(h, sim_kbps=100_000, sim_loss=1.0)
+        _wait_for(lambda: walked(start), 8)
+        still(True)
+        time.sleep(1.5)
+        _log(f"while nothing arrives: up to {apart():.2f} m off")
+        _tune(h, **DEFAULT_TUNE)
+        time.sleep(2.5)
+        _tune(c, **DEFAULT_TUNE)
+        ok &= _check(apart() < 0.3, f"after that they are where they stand ({apart():.2f} m off)")
+        still(False)
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e}")
+        ok = False
+    finally:
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
+
+
 def _creatures(ctl) -> dict:
     return {m["id"]: m for m in ctl.call("entities", timeout_ms=15000)["live_creatures"]}
 
