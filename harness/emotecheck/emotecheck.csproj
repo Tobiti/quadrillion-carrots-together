@@ -13,6 +13,7 @@
     <Compile Include="../../src/qcmp/ContentFiles.cs" />
     <Compile Include="../../src/qcmp/Lang.cs" />
     <Compile Include="../../src/qcmp/OldFiles.cs" />
+    <Compile Include="../../src/qcmp/WorldCopies.cs" />
     <Compile Include="../../src/qcmp/PadWheel.cs" />
     <Using Include="Qcmp.Lang" Static="true" />
   </ItemGroup>

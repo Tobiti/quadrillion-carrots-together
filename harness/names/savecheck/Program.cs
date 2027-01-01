@@ -72,7 +72,24 @@ unsafe static class X{
   // The mod's start failed after all that: its hooks are off, and the game writes where it always does.
   R("Hooks","AllOff"); R("Saves","Guard","",false); ex=Write(world,"MY REAL SAVE 3"); Check(ex==null&&File.ReadAllText(w)=="MY REAL SAVE 3","the mod stands aside: own save written "+ex);
 
-  // 6. Is every use of the hooked functions a real call (not a copy inlined somewhere)?
+  // 6. A copy of the world put back as README.md says ("Copies of your world"): the game takes it, although it has newer states
+  // in its history, and goes on saving. Only without World.bin it takes the newest of those.
+  // The game reads its save with a function that makes a world of the bytes; here it is Convert.ToBase64String.
+  nint Get(string f,params nint[] p)=>p.Length==1?((delegate* unmanaged<nint,nint>)P(f))(p[0]):((delegate* unmanaged<nint,uint,nint>)P(f))(p[0],(uint)p[1]);
+  var corlib=((delegate* unmanaged<nint>)P("il2cpp_get_corlib"))(); var conv=((delegate* unmanaged<nint,nint,nint,nint>)P("il2cpp_class_from_name"))(corlib,U("System"),U("Convert"));
+  nint toText=0,it=0; for(nint m;(m=((delegate* unmanaged<nint,nint*,nint>)P("il2cpp_class_get_methods"))(conv,&it))!=0;) if(Marshal.PtrToStringUTF8(Get("il2cpp_method_get_name",m))=="ToBase64String"&&Get("il2cpp_method_get_param_count",m)==1) toText=m;
+  var func=Get("il2cpp_class_from_type",Get("il2cpp_method_get_param",Mth(fr,"Read",1),0)); var decode=((delegate* unmanaged<nint,nint>)P("il2cpp_object_new"))(func);
+  ((delegate* unmanaged<nint,byte,nint>)P("il2cpp_gchandle_new"))(decode,1); Check(toText!=0&&Inv(Mth(func,".ctor",2),decode,0,(nint)(&toText)).ex==null,"the reading function is there");
+  string Loads(nint o){ var (r,x)=Inv(Mth(fr,"Read",1),o,decode); var t=r==0?0:*(nint*)(r+16); return x??(t==0?"nothing":System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(new string((char*)(t+20),0,*(int*)(t+16))))); }
+  string one=root+@"\copy.bin"; var now=Rec("Game/World.bin"); string got=Loads(now); Check(got=="MY REAL SAVE 3","the game loads its save: "+got);
+  ex=Write(now,"BEFORE FRIENDS"); File.Copy(w,one); foreach(var t in new[]{"WITH FRIENDS 1","WITH FRIENDS 2","WITH FRIENDS 3","WITH FRIENDS 4","WITH FRIENDS 5"}) ex+=Write(now,t);
+  Check(ex==""&&File.ReadAllText(w)=="WITH FRIENDS 5"&&Directory.GetFiles(fake+@".recovery\Game\World.bin","*.bak").Length==3,"six saves later, three older ones in its history "+ex);
+  File.Copy(one,w,true); now=Rec("Game/World.bin"); got=Loads(now); Check(got=="BEFORE FRIENDS"&&File.ReadAllText(w)=="BEFORE FRIENDS","a copy put back is what it loads: "+got);
+  ex=Write(now,"GOING ON FROM THE COPY"); Check(ex==null&&File.ReadAllText(w)=="GOING ON FROM THE COPY","and it saves from there "+ex);
+  File.Copy(one,w,true); ex=Write(now,"x"); Check(ex!=null&&File.ReadAllText(w)=="BEFORE FRIENDS","put back while the game runs: it refuses to save ("+ex+"), so close it first");
+  File.Delete(w); got=Loads(Rec("Game/World.bin")); Check(got=="BEFORE FRIENDS"||got.StartsWith("WITH FRIENDS"),"World.bin deleted: it takes one of its history: "+got);
+
+  // 7. Is every use of the hooked functions a real call (not a copy inlined somewhere)?
   int pe=*(int*)(M+60),ns=*(short*)(M+pe+6),os=*(short*)(M+pe+20); byte* s0=(byte*)(M+pe+24+os);
   foreach(var(n,c) in new[]{("Read",1),("Write",1),("ArchiveAndReset",0),("EnsureUnchanged",0),("Commit",1),("LockHistory",0),("WriteVerified",2)}){ long t=*(nint*)Mth(fr,n,c); int k=0; for(int i=0;i<ns;i++){var s=s0+40*i; if((*(uint*)(s+36)&0x20000000)==0) continue; byte* b=(byte*)M+*(uint*)(s+12); uint z=*(uint*)(s+8); for(uint q=0;q+5<z;q++) if((b[q]==0xE8||b[q]==0xE9)&&(long)(b+q+5)+*(int*)(b+q+1)==t) k++;} Console.WriteLine($"     callers of {n}: {k}"); }
   Console.WriteLine(bad==0?"RESULT: PASS":$"RESULT: {bad} FAILED"); Console.Out.Flush(); Environment.Exit(bad==0?0:1);

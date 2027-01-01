@@ -182,7 +182,7 @@ internal static unsafe partial class Menu
         else if (!Session.SteamMode)
         {
             status = net == null ? (Session.LastError.Length > 0 ? Session.LastError : Tr("Multiplayer is off (role = off in QCMP\\qcmp.ini)."))
-                : net.IsHost ? Trf($"Hosting over UDP. {Players(net)}")
+                : net.IsHost ? ErrorLine + Trf($"Hosting over UDP. {Players(net)}")
                 : WhyNot(net, Tr("The host"), items)
                 ?? (!net.Connected ? (net.Lost ? Tr("Lost the host. Reconnecting over UDP...") : Tr("Looking for the host over UDP..."))
                 : Sync.JoinStatus == "rejoining" ? Tr("Reconnected: reloading the host's world...")
@@ -212,7 +212,7 @@ internal static unsafe partial class Menu
                 status = Tr("Creating a Steam lobby...");
                 break;
             case Session.Phase.Hosting:
-                status = Trf($"Hosting. {Players(net!)}") + (inMenu ? "\n" + Tr("Start or continue a game: friends join your world.") : "");
+                status = ErrorLine + Trf($"Hosting. {Players(net!)}") + (inMenu ? "\n" + Tr("Start or continue a game: friends join your world.") : "");
                 items.Add((Tr("Invite friends"), Session.Invite));
                 items.Add((Tr("Stop hosting"), Session.Leave));
                 break;
@@ -394,7 +394,7 @@ internal static unsafe partial class Menu
             {
                 var mine = Session.LocalAddresses();
                 items.Add((Tr("Stop hosting"), Session.Leave));
-                return Trf($"Hosting by IP address on UDP port {Session.Port}. {Players(net)}") + "\n" + OwnPassword(items) + "\n" +
+                return ErrorLine + Trf($"Hosting by IP address on UDP port {Session.Port}. {Players(net)}") + "\n" + OwnPassword(items) + "\n" +
                        (mine.Count > 0 ? Trf($"Friends on your network (or VPN) type: {string.Join("  /  ", mine)}") + "\n" : "") +
                        Trf($"Over the internet they type your public IP, and your router must forward UDP port {Session.Port} to this PC.") +
                        (inMenu ? "\n" + Tr("Start or continue a game: friends join your world.") : "");
@@ -422,7 +422,7 @@ internal static unsafe partial class Menu
                 items.Add((Tr("Host by IP address"), () => { _view = View.Main; Session.HostByIp(); }));
                 string password = OwnPassword(items);
                 items.Add((Tr("Back"), Back));
-                return steamNote + (Session.LastError.Length > 0 ? Session.LastError + "\n" : "") +
+                return steamNote + ErrorLine +
                        Tr("Steam: your Steam friends join from their panel.") + "\n" +
                        Trf($"IP address: friends type your IP address (UDP port {Session.Port}).") + " " + password;
             case View.Join when inMenu:
@@ -432,7 +432,7 @@ internal static unsafe partial class Menu
                 items.Add((typing ? $"IP: {typed}_" : typed.Length > 0 ? Trf($"IP: {typed}  (click to change)") : Tr("IP: click to type the address"), OpenAddressBox));
                 if (!typing && typed.Length > 0) items.Add((Trf($"Connect to {typed}"), () => Session.JoinByIp(typed)));
                 items.Add((Tr("Back"), Back));
-                return steamNote + (Session.LastError.Length > 0 ? Session.LastError + "\n" : "") +
+                return steamNote + ErrorLine +
                        (typing ? Tr("Type the host's IP address, then press Enter to connect (Esc cancels).")
                                        : Trf($"The host's IP address, like 192.168.1.20 (add :port if it isn't {Session.Port})."));
             }
@@ -443,6 +443,8 @@ internal static unsafe partial class Menu
                 return steamNote + (Session.LastError.Length > 0 ? Session.LastError : Tr("Host a game, or join a friend's by their IP address."));
         }
     }
+
+    private static string ErrorLine => Session.LastError.Length > 0 ? Session.LastError + "\n" : "";
 
     private static string Players(Net net)
     {

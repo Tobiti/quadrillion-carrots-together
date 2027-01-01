@@ -94,6 +94,7 @@ internal static class Session
     private static void Start(Net net)
     {
         Net = net;
+        if (net.IsHost) WorldCopies.Want();
         net.OnOtherVersion = (name, version) =>
             Chat.Notice(Trf($"{name} couldn't join: their multiplayer mod is version {version}, yours is {Mod.Version}. Everyone needs the newest QCMP-Setup.exe from {Mod.Home}."));
         Sync.Attach(net);
@@ -291,6 +292,7 @@ internal static class Session
     public static void Leave()
     {
         Log.Info($"session: leaving ({State})");
+        if (State == Phase.Hosting) LastError = "";
         CancelPending();
         if (Net != null)
         {
@@ -318,6 +320,7 @@ internal static class Session
     {
         if (SteamMode) SteamTick(scene);
         IpTick();
+        CopyTick();
         Tweaks.Tick();
         if (Chat.FieldDone is string typed)
         {
@@ -343,6 +346,16 @@ internal static class Session
             Log.Info($"session: saves back to {(SaveRedirect.Length > 0 ? SaveRedirect : "the normal save folder")}");
             Sync.ReloadSave();
         }
+    }
+
+    /// <summary>A copy of the world from before friends come in. Not of a friend's world that goes on here after they left: that isn't
+    /// the player's own, and the next one they join replaces it.</summary>
+    private static void CopyTick()
+    {
+        if (State != Phase.Hosting || _clientWorld || !Mod.InGameplay) return;
+        if (WorldCopies.Tick(Mod.WorldSavePath, Path.Combine(Mod.PlayerDataDir, "world-copies")) is not { } problem) return;
+        LastError = Trf($"Your world couldn't be copied as a backup ({problem.Message}) You can play on: the game saves it as always.");
+        Chat.Notice(LastError); // the Multiplayer screen shows it too
     }
 
     private static void SteamTick(string scene)
@@ -528,6 +541,7 @@ internal static class Session
         w.WriteString("pending", PendingLobby.ToString());
         w.WriteString("error", LastError);
         w.WriteString("save_redirect", SaveRedirect);
+        w.WriteString("world_copy", WorldCopies.Last);
         w.WriteBoolean("ip_session", IpSession);
         w.WriteString("last_address", LastAddress);
         w.WriteNumber("friends_in_lobbies", Friends.Count);

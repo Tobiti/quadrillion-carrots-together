@@ -102,7 +102,8 @@ Playing together through Steam has been tried out with a friend, and works. If s
 issue.
 
 By hand: unzip `QCMP-mod.zip` into the game folder (Steam: right-click the game > Manage > Browse local files), so that
-`version.dll` sits next to `Quadrillion_Carrots.exe` with the `QCMP` folder beside it. To uninstall, delete those two.
+`version.dll` sits next to `Quadrillion_Carrots.exe` with the `QCMP` folder beside it. To uninstall, delete those two;
+first move the [copies of your world](#copies-of-your-world) out of `QCMP\world-copies` if you want to keep them.
 
 ## Play
 
@@ -260,6 +261,27 @@ You are recognised by `qcmp-player-id.txt` next to it; keep that file if you mov
 
 If someone doesn't come back, the host can have their things: in the world, open the Multiplayer screen, choose **Take over
 an absent player's things** and then the player. Should they return after all, they start with an empty inventory.
+
+## Copies of your world
+
+What friends do in your world goes into your save. So when you host, the mod first copies your world, as it was last saved, to
+`QCMP\world-copies` in the game folder: a folder named after the date and time, with `World.bin` and, if friends were there
+before, the `qcmp-players-<run>.json` that belongs to it. The last ten copies stay, and the first of each day for a week. Rename
+a folder and the mod never deletes it. If a copy can't be made, you can host all the same, and the game tells you.
+Setup's uninstall leaves the copies where they are.
+
+To put one back:
+
+1. Close the game.
+2. Open `%USERPROFILE%\AppData\LocalLow\OWN IT SOLUTIONS\Quadrillion Carrots\Game` and copy what is in there somewhere else, in
+   case you want it again.
+3. Delete the `qcmp-players-....json` files there, and copy everything from the copy's folder over it, so that it replaces
+   `World.bin`.
+4. Start the game and press Continue. If Steam asks which files to use, choose the ones on this PC.
+
+The game itself keeps the three states before the last save, in `Quadrillion Carrots.recovery` beside `Quadrillion Carrots`. They
+are often only minutes old. Leave them alone: the game takes the newest of them by itself when `World.bin` is missing or broken,
+so replace that file, don't just delete it. Friends' own PCs remember what they have: what they picked up since then they keep.
 
 ## When something goes wrong
 

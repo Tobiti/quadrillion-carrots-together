@@ -201,7 +201,7 @@
  "Remove {0} from\n{1}?\n\nThe game and your saves are not touched.": "Retirer {0} de\n{1} ?\n\nLe jeu et vos sauvegardes ne sont pas touchés.",
  "Quadrillion Carrots is running. Close the game, then press Retry.": "Quadrillion Carrots est ouvert. Fermez le jeu, puis cliquez sur Recommencer.",
  "{0} is removed.": "{0} est désinstallé.",
- "The QCMP folder still holds your multiplayer data (friends' worlds you played in, your player id, the mods you put in QCMP\\mods); delete it if you don't need it.": "Le dossier QCMP contient encore vos données multijoueur (les mondes d'amis où vous avez joué, votre identifiant de joueur, les mods placés dans QCMP\\mods) ; supprimez-le si vous n'en avez plus besoin.",
+ "The QCMP folder still holds your multiplayer data (copies of your world from before friends came in, friends' worlds you played in, your player id, the mods you put in QCMP\\mods); delete it if you don't need it.": "Le dossier QCMP contient encore vos données multijoueur (les copies de votre monde d'avant l'arrivée d'amis, les mondes d'amis où vous avez joué, votre identifiant de joueur, les mods placés dans QCMP\\mods) ; supprimez-le si vous n'en avez plus besoin.",
  "Pick the Quadrillion Carrots folder (with Quadrillion_Carrots.exe)": "Choisissez le dossier de Quadrillion Carrots (avec Quadrillion_Carrots.exe)",
  "Play": "Jouer",
  "Character": "Personnage",
@@ -434,5 +434,6 @@
  "The game closes now. The update is installed, and then the game starts again.": "Le jeu va se fermer. La mise à jour s'installe, puis le jeu redémarre.",
  "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows n'a pas lancé la mise à jour. Fermez le jeu et utilisez le dernier QCMP-Setup.exe de {0}.",
  "Couldn't reach GitHub. Check your internet connection and try again.": "GitHub est injoignable. Vérifiez votre connexion internet et réessayez.",
- "You have the newest version ({0}). If a friend has another one, they have to update.": "Vous avez la dernière version ({0}). Si un ami en a une autre, c'est à lui de mettre à jour."
+ "You have the newest version ({0}). If a friend has another one, they have to update.": "Vous avez la dernière version ({0}). Si un ami en a une autre, c'est à lui de mettre à jour.",
+ "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "Impossible de faire une copie de sauvegarde de votre monde ({0}) Vous pouvez continuer à jouer : le jeu l'enregistre comme toujours."
 }

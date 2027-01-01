@@ -141,6 +141,7 @@ internal static unsafe partial class Sync
     private static string _playersRunId = "";                                    // the run _players and the gifts belong to; "" until they are read
     private static readonly List<Saved> _saves = [];                             // what went with the last world saves, newest first
     private static double _loadedAt = -1;                                        // Saved.At of the save this world was loaded from
+    private static byte[]? _playersFile;                                         // what PlayersPath has in it, null if there is none
 
     public static long InvReportsStored;
 
@@ -259,11 +260,18 @@ internal static unsafe partial class Sync
         _playersRunId = "";
         _players.Clear();
         _saves.Clear();
+        _playersFile = null;
         _loadedAt = PlaySeconds(worldSave);
+        WorldCopies.Newest = null;
+        WorldCopies.Want();
         if (worldSave == 0) return; // a new world: which one is known once it is saved
         _runId = RunIdOf(worldSave);
         if (_net is not { IsHost: false }) LoadPlayers();
+        NoteNewest(_loadedAt);
     }
+
+    /// <summary>For the copy of the world, which is made on another thread.</summary>
+    private static void NoteNewest(double at) => WorldCopies.Newest = new(Guid.Parse(_runId), at, _playersFile);
 
     private static string RunIdOf(nint worldSave) => new Guid(new ReadOnlySpan<byte>((void*)(worldSave + _runIdOff), 16)).ToString("N");
 
@@ -285,11 +293,12 @@ internal static unsafe partial class Sync
         });
         if (_saves.Count > KeptSaves) _saves.RemoveAt(KeptSaves);
         SavePlayers();
+        NoteNewest(_saves[0].At);
     }
 
     // ---------------------------------------------------------------- host
 
-    private static string PlayersPath => Path.Combine(Path.GetDirectoryName(Mod.WorldSavePath)!, $"qcmp-players-{_runId}.json");
+    private static string PlayersPath => Path.Combine(Path.GetDirectoryName(Mod.WorldSavePath)!, WorldCopies.PlayersFile(_runId));
 
     /// <summary>The sidecar is written when the world is captured, the world itself a little later: if the game goes down in
     /// between, or that write fails, it's the save before that is loaded again.</summary>
@@ -342,13 +351,15 @@ internal static unsafe partial class Sync
         _playersRunId = _runId;
         _players.Clear();
         _saves.Clear();
+        _playersFile = null;
         Emotes.Node.Gifts = [];
         Emotes.Node.Deals = [];
         try
         {
             if (File.Exists(PlayersPath))
             {
-                using var doc = JsonDocument.Parse(OldFiles.Players(PlayersPath, _loadedAt));
+                _playersFile = OldFiles.Players(PlayersPath, _loadedAt);
+                using var doc = JsonDocument.Parse(_playersFile);
                 var all = doc.RootElement.GetProperty("saves").EnumerateArray().Select(Saved.FromJson).ToList();
                 var fits = all.Find(s => s.At == _loadedAt);
                 var use = fits ?? all[0]; // a backup was put back, or the world went on without the mod: the last that is known
@@ -385,8 +396,9 @@ internal static unsafe partial class Sync
                 w.WriteEndArray();
                 w.WriteEndObject();
             }
+            _playersFile = ms.ToArray();
             var tmp = PlayersPath + ".tmp";
-            File.WriteAllBytes(tmp, ms.ToArray());
+            File.WriteAllBytes(tmp, _playersFile);
             File.Move(tmp, PlayersPath, overwrite: true);
         }
         catch (Exception e) { Log.Error("players: writing " + PlayersPath, e); }
@@ -436,6 +448,7 @@ internal static unsafe partial class Sync
         // The first one says what the player came with, before doing anything here: that goes with the saves so far, too.
         foreach (var s in _saves) s.Players[pid] = inv;
         SavePlayers();
+        NoteNewest(_saves[0].At);
     }
 
     // ---------------------------------------------------------------- client
