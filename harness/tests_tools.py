@@ -126,16 +126,19 @@ def _same(h, c, what: str, was: dict) -> bool:
     return ok & _check(now == was, f"{what}: nothing had to be put right" + (f", but {was} -> {now}" if now != was else ""))
 
 
-def _upgrade(h, c, which: str, levels: int = 3) -> bool:
-    """So many levels of every upgrade whose id begins like that, and the ultimate, for both."""
+def _upgrade(h, c, which: str, levels: int = 20, ultimate: bool = False) -> bool:
+    """So many levels of every upgrade whose id begins like that, for both. The ultimate is for whoever has all levels of the others."""
     for _ in range(levels):
-        for u in h.call("upgrades", timeout_ms=15000)["items"]:
-            if u["id"].startswith(which) and ("coins" in u or "Ultimate" in u["id"] and not u["level"]):  # without a price: as far as it goes
-                h.call("upgrade", id=u["id"])
+        left = [u for u in h.call("upgrades", timeout_ms=15000)["items"]
+                if u["id"].startswith(which) and ("coins" in u or "Ultimate" in u["id"] and not u["level"])]  # without a price: as far as it goes
+        if not left:
+            break
+        for u in left:
+            h.call("upgrade", id=u["id"])
     mine = lambda ctl: {k: n for k, n in _objects(ctl)["upgrades"].items() if k.startswith(which)}
     _wait(lambda: mine(h) == mine(c), 5)
     has = mine(c)
-    return _check(has and has == mine(h) and all(has.values()), f"both have {has}")
+    return _check(has and has == mine(h) and all(has.values()) and (not ultimate or any("Ultimate" in k for k in has)), f"both have {has}")
 
 
 def _start():
@@ -195,7 +198,7 @@ def test_drones(keep: bool = False) -> bool:
         home, patches = h.call("state")["player"]["pos"], _patches(h)
         for ctl in (h, c):
             ctl.call("equip", tool=AIR_STRIKE)
-        ok &= _upgrade(h, c, "AirStrikeUpgrades/", 1)
+        ok &= _upgrade(h, c, "AirStrikeUpgrades/", ultimate=True)
 
         def strike(ctl, at) -> bool:
             """Until this player's drones fly with something in them."""
