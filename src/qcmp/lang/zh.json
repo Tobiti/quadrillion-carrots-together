@@ -201,7 +201,7 @@
  "Remove {0} from\n{1}?\n\nThe game and your saves are not touched.": "要从以下位置移除 {0} 吗？\n{1}\n\n游戏和你的存档不会受到影响。",
  "Quadrillion Carrots is running. Close the game, then press Retry.": "Quadrillion Carrots 正在运行。请关闭游戏，然后按“重试”。",
  "{0} is removed.": "{0} 已移除。",
- "The QCMP folder still holds your multiplayer data (friends' worlds you played in, your player id, the mods you put in QCMP\\mods); delete it if you don't need it.": "QCMP 文件夹中仍保留着你的多人游戏数据（你玩过的好友世界、你的玩家 ID、你放入 QCMP\\mods 的模组）。如果不需要，可以将其删除。",
+ "The QCMP folder still holds your multiplayer data (copies of your world from before friends came in, friends' worlds you played in, your player id, the mods you put in QCMP\\mods); delete it if you don't need it.": "QCMP 文件夹中仍保留着你的多人游戏数据（好友进入前你的世界的副本、你玩过的好友世界、你的玩家 ID、你放入 QCMP\\mods 的模组）。如果不需要，可以将其删除。",
  "Pick the Quadrillion Carrots folder (with Quadrillion_Carrots.exe)": "选择 Quadrillion Carrots 文件夹（包含 Quadrillion_Carrots.exe）",
  "Play": "联机",
  "Character": "角色",
@@ -434,5 +434,6 @@
  "The game closes now. The update is installed, and then the game starts again.": "游戏即将关闭。更新安装完成后，游戏会重新启动。",
  "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows 未能启动更新。请关闭游戏，并使用 {0} 上最新的 QCMP-Setup.exe。",
  "Couldn't reach GitHub. Check your internet connection and try again.": "无法连接 GitHub。请检查网络连接后重试。",
- "You have the newest version ({0}). If a friend has another one, they have to update.": "你已是最新版本（{0}）。如果好友的版本不同，需要对方更新。"
+ "You have the newest version ({0}). If a friend has another one, they have to update.": "你已是最新版本（{0}）。如果好友的版本不同，需要对方更新。",
+ "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "无法为你的世界制作备份副本（{0}）。你可以继续玩：游戏会照常保存它。"
 }

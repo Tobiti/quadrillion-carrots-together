@@ -106,6 +106,12 @@ is game-derived and stays out of the repository.
   `harness/realsaves.py`, which copies the real saves before a test, watches them, and stops and restores on any change.
   After a game update run `harness/names/savecheck` BEFORE the first launch: it runs the game's own storage code with
   the real hooks in a scratch folder.
+- `FileRecovery` writes a save beside `World.bin` and swaps the two (`File.Replace`), so that file is whole at any time; the one before goes
+  into the history, which has three. At the start it takes `World.bin` if it can read it, and the newest of the history only if not. It refuses
+  to write over a file that changed since it last saw it: put a save back only while the game is closed (savecheck does all of that).
+- `World.bin` has the run's Guid in it as 16 raw bytes, once, and `TotalPlaySeconds` as a raw double. That is how WorldCopies.cs knows
+  on another thread, without the game's code, whether a file is that world at that save.
+- Steam Cloud takes `World.bin` along, but not `qcmp-players-<run>.json`.
 
 ## Carrot desync (2026-12-16)
 - `SaveDugUpCarrot` on a carrot that is already dug up only runs `ForgetDugUpCarrot`: it takes it off `_savedDugUpCarrots`,

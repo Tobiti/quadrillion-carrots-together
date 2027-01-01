@@ -17,6 +17,8 @@
   The mod asks GitHub once per start whether there is a newer version, when you open that screen. Turn it off with
   `update_check = 0` in qcmp.ini, or under Options.
 - The setup only downloads from GitHub's own servers, and only files of this project's releases.
+- New: when you host, the mod first copies your world, as it was last saved, to `QCMP\world-copies`: the last ten stay, and the
+  first of each day for a week. The README says how to put one back.
 
 ## 1.0.2.3 (2027-01-01)
 

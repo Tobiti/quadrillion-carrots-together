@@ -201,7 +201,7 @@
  "Remove {0} from\n{1}?\n\nThe game and your saves are not touched.": "{0} şu klasörden kaldırılsın mı?\n{1}\n\nOyuna ve kayıtlarına dokunulmaz.",
  "Quadrillion Carrots is running. Close the game, then press Retry.": "Quadrillion Carrots çalışıyor. Oyunu kapat, sonra Yeniden Dene düğmesine bas.",
  "{0} is removed.": "{0} kaldırıldı.",
- "The QCMP folder still holds your multiplayer data (friends' worlds you played in, your player id, the mods you put in QCMP\\mods); delete it if you don't need it.": "QCMP klasöründe hâlâ çok oyunculu verilerin var (oynadığın arkadaş dünyaları, oyuncu kimliğin, QCMP\\mods içine koyduğun modlar); ihtiyacın yoksa klasörü sil.",
+ "The QCMP folder still holds your multiplayer data (copies of your world from before friends came in, friends' worlds you played in, your player id, the mods you put in QCMP\\mods); delete it if you don't need it.": "QCMP klasöründe hâlâ çok oyunculu verilerin var (arkadaşların girmeden önceki dünyanın kopyaları, oynadığın arkadaş dünyaları, oyuncu kimliğin, QCMP\\mods içine koyduğun modlar); ihtiyacın yoksa klasörü sil.",
  "Pick the Quadrillion Carrots folder (with Quadrillion_Carrots.exe)": "Quadrillion Carrots klasörünü seç (içinde Quadrillion_Carrots.exe olan)",
  "Play": "Oyna",
  "Character": "Karakter",
@@ -434,5 +434,6 @@
  "The game closes now. The update is installed, and then the game starts again.": "Oyun şimdi kapanıyor. Güncelleme yüklenir, sonra oyun yeniden başlar.",
  "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows güncellemeyi başlatmadı. Oyunu kapat ve {0} adresindeki en yeni QCMP-Setup.exe dosyasını kullan.",
  "Couldn't reach GitHub. Check your internet connection and try again.": "GitHub'a ulaşılamadı. İnternet bağlantını kontrol edip tekrar dene.",
- "You have the newest version ({0}). If a friend has another one, they have to update.": "En yeni sürüm sende ({0}). Bir arkadaşında başka sürüm varsa onun güncellemesi gerekir."
+ "You have the newest version ({0}). If a friend has another one, they have to update.": "En yeni sürüm sende ({0}). Bir arkadaşında başka sürüm varsa onun güncellemesi gerekir.",
+ "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "Dünyanın yedek kopyası alınamadı ({0}) Oynamaya devam edebilirsin: oyun onu her zamanki gibi kaydediyor."
 }

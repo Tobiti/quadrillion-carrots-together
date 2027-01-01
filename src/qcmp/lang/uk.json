@@ -201,7 +201,7 @@
  "Remove {0} from\n{1}?\n\nThe game and your saves are not touched.": "Видалити {0} з папки\n{1}?\n\nГру й ваші збереження не буде змінено.",
  "Quadrillion Carrots is running. Close the game, then press Retry.": "Гру Quadrillion Carrots запущено. Закрийте її та натисніть «Повторити».",
  "{0} is removed.": "Мод {0} видалено.",
- "The QCMP folder still holds your multiplayer data (friends' worlds you played in, your player id, the mods you put in QCMP\\mods); delete it if you don't need it.": "У папці QCMP лишилися ваші дані мережевої гри (світи друзів, у яких ви грали, ваш ідентифікатор гравця, моди з QCMP\\mods); видаліть її, якщо вона вам не потрібна.",
+ "The QCMP folder still holds your multiplayer data (copies of your world from before friends came in, friends' worlds you played in, your player id, the mods you put in QCMP\\mods); delete it if you don't need it.": "У папці QCMP лишилися ваші дані мережевої гри (копії вашого світу, зроблені до приходу друзів, світи друзів, у яких ви грали, ваш ідентифікатор гравця, моди з QCMP\\mods); видаліть її, якщо вона вам не потрібна.",
  "Pick the Quadrillion Carrots folder (with Quadrillion_Carrots.exe)": "Виберіть папку Quadrillion Carrots (з файлом Quadrillion_Carrots.exe)",
  "Play": "Грати",
  "Character": "Персонаж",
@@ -434,5 +434,6 @@
  "The game closes now. The update is installed, and then the game starts again.": "Зараз гра закриється. Оновлення встановиться, і гра запуститься знову.",
  "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows не запустила оновлення. Закрийте гру й запустіть найновіший QCMP-Setup.exe з {0}.",
  "Couldn't reach GitHub. Check your internet connection and try again.": "Не вдалося зв'язатися з GitHub. Перевірте з'єднання з інтернетом і спробуйте ще раз.",
- "You have the newest version ({0}). If a friend has another one, they have to update.": "У вас найновіша версія ({0}). Якщо у друга інша, оновитися потрібно йому."
+ "You have the newest version ({0}). If a friend has another one, they have to update.": "У вас найновіша версія ({0}). Якщо у друга інша, оновитися потрібно йому.",
+ "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "Не вдалося зробити резервну копію вашого світу ({0}) Можна грати далі: гра зберігає його як завжди."
 }

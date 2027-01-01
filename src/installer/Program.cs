@@ -34,7 +34,7 @@ internal static unsafe class Program
     private const string Manifest = @"QCMP\install-manifest.json";
     private const string DevManifest = @"QCMP\deploy-manifest.json"; // python harness/qc.py deploy
     // Player data the mod keeps in QCMP: never deleted by an uninstall.
-    private static readonly string[] PlayerData = ["client-save", "qcmp-inventory", "qcmp-player-id.txt"];
+    private static readonly string[] PlayerData = ["client-save", "world-copies", "qcmp-inventory", "qcmp-player-id.txt"];
 
     private static bool _silent, _noRegistry, _update;
     private static readonly StringBuilder LogText = new();
@@ -361,7 +361,7 @@ internal static unsafe class Program
         if (!_noRegistry) Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
         Log("uninstalled" + (kept ? "; kept player data in QCMP" : ""));
         return Trf($"{Title} is removed.") + (kept
-            ? "\n\n" + Tr("The QCMP folder still holds your multiplayer data (friends' worlds you played in, your player id, the mods you put in QCMP\\mods); delete it if you don't need it.")
+            ? "\n\n" + Tr("The QCMP folder still holds your multiplayer data (copies of your world from before friends came in, friends' worlds you played in, your player id, the mods you put in QCMP\\mods); delete it if you don't need it.")
             : "");
     }
 

@@ -201,7 +201,7 @@
  "Remove {0} from\n{1}?\n\nThe game and your saves are not touched.": "다음 위치에서 {0}을(를) 제거할까요?\n{1}\n\n게임과 저장 데이터는 그대로 유지됩니다.",
  "Quadrillion Carrots is running. Close the game, then press Retry.": "Quadrillion Carrots가 실행 중입니다. 게임을 종료한 후 ‘다시 시도’를 누르세요.",
  "{0} is removed.": "{0} 제거가 완료되었습니다.",
- "The QCMP folder still holds your multiplayer data (friends' worlds you played in, your player id, the mods you put in QCMP\\mods); delete it if you don't need it.": "QCMP 폴더에 멀티플레이 데이터(플레이했던 친구의 월드, 플레이어 ID, QCMP\\mods에 넣은 모드)가 남아 있습니다. 필요 없으면 삭제하세요.",
+ "The QCMP folder still holds your multiplayer data (copies of your world from before friends came in, friends' worlds you played in, your player id, the mods you put in QCMP\\mods); delete it if you don't need it.": "QCMP 폴더에 멀티플레이 데이터(친구가 들어오기 전 내 월드의 사본, 플레이했던 친구의 월드, 플레이어 ID, QCMP\\mods에 넣은 모드)가 남아 있습니다. 필요 없으면 삭제하세요.",
  "Pick the Quadrillion Carrots folder (with Quadrillion_Carrots.exe)": "Quadrillion Carrots 폴더(Quadrillion_Carrots.exe가 있는 폴더)를 선택하세요",
  "Play": "플레이",
  "Character": "캐릭터",
@@ -434,5 +434,6 @@
  "The game closes now. The update is installed, and then the game starts again.": "이제 게임이 종료됩니다. 업데이트가 설치된 후 게임이 다시 시작됩니다.",
  "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows에서 업데이트를 시작하지 못했습니다. 게임을 종료하고 {0}의 최신 QCMP-Setup.exe를 사용하세요.",
  "Couldn't reach GitHub. Check your internet connection and try again.": "GitHub에 연결할 수 없습니다. 인터넷 연결을 확인하고 다시 시도하세요.",
- "You have the newest version ({0}). If a friend has another one, they have to update.": "최신 버전({0})입니다. 친구의 버전이 다르면 친구가 업데이트해야 합니다."
+ "You have the newest version ({0}). If a friend has another one, they have to update.": "최신 버전({0})입니다. 친구의 버전이 다르면 친구가 업데이트해야 합니다.",
+ "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "월드의 백업 사본을 만들 수 없습니다 ({0}). 계속 플레이할 수 있습니다. 게임은 평소처럼 월드를 저장합니다."
 }

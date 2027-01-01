@@ -101,7 +101,8 @@ The mod gives each test game a controller of its own for that (`{"cmd":"pad"}`, 
 `python harness/padplay.py MINUTES SEED` has three players play by controller only and compares their worlds after every round, as
 `harness/soak.py` does for players who do far more, but by commands.
 `dotnet run -c Release --project harness/emotecheck` checks their messages and thousands of cut-off gifts without the game,
-the emotes that mods bring, and that files of older versions (`OldFiles.cs`) keep everyone's inventory. `test modemotes` plays
+the emotes that mods bring, that files of older versions (`OldFiles.cs`) keep everyone's inventory, and the copies of the host's world
+(`WorldCopies.cs`): which ones stay, and saves, full disks and crashes in the middle of one. `test copies` puts one back. `test modemotes` plays
 mods' emotes with two players: the wheel's pages, sounds, messages between mods.
 `test avatar` checks the other player's figure (walk, crouch, jump, pulling, held tools) and saves screenshots of each pose.
 `test worlds` has the host change worlds under a friend and a friend start one of their own while waiting, `test handover`

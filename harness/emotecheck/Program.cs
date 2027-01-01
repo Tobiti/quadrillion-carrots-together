@@ -1,5 +1,5 @@
 // Emotes, interactions and giving carrots (EmoteNode.cs) between a host and three clients, and the files that inventories are
-// in (FileChecks.cs). No game needed:
+// in (FileChecks.cs), and the copies of the world (CopyChecks.cs). No game needed:
 //   dotnet run -c Release --project harness/emotecheck
 // The network here does what the real one can do: any delay, everything on its way lost with a connection, a connection
 // replaced without the host noticing. Players crash back to their last saved inventory, lose that file, fill up.
@@ -292,6 +292,7 @@ Check(miscounted == 0 && underway > 1000, $"{known} times the host knew every in
 
 PadChecks.Run(Check);
 FileChecks.Run(Check);
+CopyChecks.Run(Check);
 
 Console.WriteLine(bad == 0 ? "all good" : $"{bad} FAILED");
 return bad;

@@ -41,10 +41,22 @@ Updating: press "Update now" on the Multiplayer screen in the game, or run QCMP-
 downloads the newest version (or copy the new files over the old ones; keep your QCMP\qcmp.ini if you changed it).
 If a friend has another version, joining says so: update both to the same one.
 
+Copies of your world
+--------------------
+When you host, the mod first copies your world, as it was last saved, to QCMP\world-copies\<date and time>. The last ten copies
+stay, and the first of each day for a week; rename a folder and the mod never deletes it. To put one back:
+1. Close the game.
+2. Open %USERPROFILE%\AppData\LocalLow\OWN IT SOLUTIONS\Quadrillion Carrots\Game and copy what is in there somewhere else.
+3. Delete the qcmp-players-....json files there, and copy everything from the copy's folder over it: it replaces World.bin.
+4. Start the game and press Continue. If Steam asks which files to use, choose the ones on this PC.
+Leave "Quadrillion Carrots.recovery" alone. The game keeps three older states in there, often only minutes old, and takes
+the newest of them when World.bin is missing or broken: so replace that file, don't just delete it.
+
 Uninstall
 ---------
 Delete version.dll and the QCMP folder from the game folder. Nothing else in the game is changed.
-Your single-player save stays where the game keeps it.
+Your single-player save stays where the game keeps it. Copies of your world are in QCMP\world-copies: move them somewhere
+else first if you want to keep them.
 
 Licenses
 --------

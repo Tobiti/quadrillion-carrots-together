@@ -503,6 +503,8 @@ def test_setup(keep: bool = False) -> bool:
         # Player data the mod made while playing stays; everything else goes.
         (tmp / "QCMP" / "client-save" / "Game").mkdir(parents=True)
         (tmp / "QCMP" / "client-save" / "Game" / "World.bin").write_bytes(b"friend's world")
+        (tmp / "QCMP" / "world-copies" / "2027-01-31_20-15-00").mkdir(parents=True)
+        (tmp / "QCMP" / "world-copies" / "2027-01-31_20-15-00" / "World.bin").write_bytes(b"a copy of the player's own")
         (tmp / "QCMP" / "logs").mkdir()
         (tmp / "QCMP" / "logs" / "qcmp-game-1.log").write_text("log")
         (tmp / "QCMP" / "boot.log").write_text("boot")
@@ -522,7 +524,8 @@ def test_setup(keep: bool = False) -> bool:
         player = {p for p in after if p.parts[0] == "QCMP"}
         ok &= _check({k: v for k, v in after.items() if k not in player} == before,
                      f"uninstall puts the folder back (diff: {sorted(map(str, (set(after) - player) ^ set(before)))})")
-        ok &= _check(player == {Path("QCMP/client-save/Game/World.bin")}, f"only player data is left in QCMP: {sorted(map(str, player))}")
+        ok &= _check(player == {Path("QCMP/client-save/Game/World.bin"), Path("QCMP/world-copies/2027-01-31_20-15-00/World.bin")},
+                     f"only player data is left in QCMP: {sorted(map(str, player))}")
         ok &= _check((outside / "keep.txt").exists() and log.read_text().count(": ignoring '") >= 6, "files outside of the mod stay, whatever the list says")
 
         # Another mod takes version.dll over after the install: it stays when ours goes, and an update keeps it aside.
@@ -543,7 +546,8 @@ def test_setup(keep: bool = False) -> bool:
         ok &= _check(_setup("/uninstall", *base, log=log) == 0, "uninstalls when the game is gone")
         ok &= _check(proxy.read_bytes() == b"a fourth one", "another mod's version.dll is left alone")
         left = sorted(str(p.relative_to(tmp / "QCMP")).replace("\\", "/") for p in (tmp / "QCMP").rglob("*") if p.is_file())
-        ok &= _check(left == ["client-save/Game/World.bin", "mods/mine.zip"], f"the player's zips stay, the loader's own files go: {left}")
+        ok &= _check(left == ["client-save/Game/World.bin", "mods/mine.zip", "world-copies/2027-01-31_20-15-00/World.bin"],
+                     f"the player's zips stay, the loader's own files go: {left}")
 
         if qc.EXE.exists():
             r = _setup("/S", "/find", log=log)
@@ -574,7 +578,7 @@ def test_setupover(keep: bool = False) -> bool:
     log.unlink(missing_ok=True)
     files = lambda d: {p.relative_to(d).as_posix(): p.read_bytes() for p in d.rglob("*") if p.is_file()}
     yours = {"QCMP/mods/mine.zip": b"zip", "QCMP/client-save/Game/World.bin": b"friend's world", "QCMP/qcmp-inventory/a.json": b"{}",
-             "QCMP/qcmp-player-id.txt": b"me"}
+             "QCMP/qcmp-player-id.txt": b"me", "QCMP/world-copies/2027-01-31_20-15-00/World.bin": b"a copy of the player's own"}
 
     def unpack(game: Path, version: str) -> None:
         setupshot.unpack(zip_, version, game)
