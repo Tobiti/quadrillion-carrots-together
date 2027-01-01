@@ -12,10 +12,11 @@ from pad import EYES, Pad
 from tests import _begin_client, _check, _dist, _joined, _log, _start_host, _wait
 from tests_chat import _chat
 from tests_emotes import VK_ESCAPE, VK_RETURN, _em
+from tests_map import _PLACE, _marks
 from tests_movers import _robots
 
-COLORS = [(255, 140, 26), (64, 140, 255)]  # PlayerColors.cs: the host's, the client's
-PIN = 64 / 1080  # its height on the screen
+_COLORS = [(255, 140, 26), (64, 140, 255)]  # PlayerColors.cs: the host's, the client's
+_PIN = 64 / 1080  # its height on the screen
 
 
 def _pg(ctl) -> dict:
@@ -130,8 +131,8 @@ def test_pings(keep: bool = False) -> bool:
         check("client" in said and any(f"{metres + off} m" in said for off in (-1, 0, 1)), f"with the name and the distance: {said!r}")
         check(s["drawn"] and not there["edge"] and there["by_game"][2] > 0 and abs(there["x"] - there["by_game"][0]) + abs(there["y"] - there["by_game"][1]) < 0.01,
               f"on the screen where the game has that place: {there['x']:.3f} {there['y']:.3f}, {there['by_game']}")
-        rgb = _pixel(shot("host", "one"), there["x"], there["y"] + 0.855 * PIN)
-        check(all(abs(a - b) < 40 for a, b in zip(rgb, COLORS[1])), f"in the client's colour: {rgb}")
+        rgb = _pixel(shot("host", "one"), there["x"], there["y"] + 0.855 * _PIN)
+        check(all(abs(a - b) < 40 for a, b in zip(rgb, _COLORS[1])), f"in the client's colour: {rgb}")
         check([_pg(x)["sounds"] - n for x, n in zip((h, c), sounds)] == [1, 1], "and each has heard it once")
         shot("client", "own")
         h.call("look", yaw=there_yaw + 180, pitch=0)
@@ -183,6 +184,12 @@ def test_pings(keep: bool = False) -> bool:
             time.sleep(0.6)
             check(_press(c) == 0, f"in {menu}: nothing")
             check(bool(_wait(lambda: _mark(c, 0), 2)) and not _pg(c)["drawn"], "and the host's mark isn't drawn over it")
+            if button == "select":
+                seen = _wait(lambda: [m for m in _marks(c, _PLACE) if m["shown"]], 2)
+                x, z, wide, deep = c.call("map")["world"]
+                at = (_mark(c, 0) or {}).get("at")
+                check(at and seen and len(seen) == 1 and abs(seen[0]["at"][0] - (at[0] - x) / wide) + abs(seen[0]["at"][1] - (at[2] - z) / deep) < 0.01
+                      and all(abs(a * 255 - b) < 2 for a, b in zip(seen[0]["color"], _COLORS[0])), f"but on it, there and in the host's colour: {seen}, {at}")
             shot("client", "in_" + menu.split()[-1])
             for close in ("b", button, "b"):
                 if not _em(c)["walks"]:

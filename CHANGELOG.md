@@ -4,6 +4,8 @@
 
 **Everyone needs this version.** It doesn't play together with older ones.
 
+- New: your friends are on the game's map, each with an arrow in their colour that shows where they look, and their name. As with
+  everything on it, you see them on the layer they are in: the surface, the cave or the island.
 - New: point at a place. Press the middle mouse button, and for 8 seconds everyone sees a mark in your colour where you looked, with your
   name and how far it is, through walls and from afar, and on the map. Change the key in the game's Settings, at the bottom of the Controls
   tab, or with `ping_key` in qcmp.ini. With a controller choose **Point here** on the emote wheel.
