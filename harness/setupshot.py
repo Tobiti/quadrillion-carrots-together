@@ -6,6 +6,7 @@ import ctypes as C
 import ctypes.wintypes as W
 import hashlib
 import http.server
+import io
 import json
 import os
 import subprocess
@@ -13,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 from PIL import Image
@@ -27,7 +29,7 @@ for f, r, a in ((u.CreateDesktopW, W.HANDLE, [W.LPCWSTR, C.c_void_p, C.c_void_p,
                 (g.CreateCompatibleDC, W.HDC, [W.HDC]), (g.CreateDIBSection, W.HANDLE, [W.HDC, C.c_void_p, W.UINT, C.POINTER(C.c_void_p), W.HANDLE, W.DWORD]),
                 (g.SelectObject, W.HANDLE, [W.HDC, W.HANDLE])):
     f.restype, f.argtypes = r, a
-PRIMARY, REMOVE, CHANGE, STATUS, INSTALLED, SUPPORT, LANGUAGE, UNOFFICIAL, LANGUAGES = 100, 101, 102, 110, 112, 120, 122, 123, 200
+PRIMARY, REMOVE, CHANGE, STATUS, INSTALLED, LATEST, SUPPORT, SOURCE, LANGUAGE, UNOFFICIAL, LANGUAGES = 100, 101, 102, 110, 112, 117, 120, 121, 122, 123, 200
 CODES = "en fr de es it pt pl tr ru uk ja ko zh".split()  # as in Window.cs
 
 
@@ -97,11 +99,27 @@ class Setup:
             raise TimeoutError("the setup didn't close")
 
 
-class GitHub:
-    """A stand-in for the releases page: `version`, its zip, and what goes wrong with it."""
+def stamped(zip_: bytes, version: str) -> bytes:
+    """The mod's zip as it would be if it were `version`: qcmp.dll says so in its properties. (Nobody loads it.)"""
+    out, name = io.BytesIO(), "ProductVersion\0".encode("utf-16-le")
+    with zipfile.ZipFile(io.BytesIO(zip_)) as old, zipfile.ZipFile(out, "w") as new:
+        for e in old.namelist():
+            data = bytearray(old.read(e))
+            if e == "QCMP/qcmp.dll":
+                at = data.index(name) + len(name)
+                at += data[at:at + 4].startswith(b"\0\0") * 2  # the value starts at a multiple of 4
+                value = (version + "\0").encode("utf-16-le")
+                data[at:at + len(value)] = value
+            new.writestr(e, bytes(data))
+    return out.getvalue()
 
-    def __init__(self, version: str, zip_: bytes, slow: float = 0, wrong: bool = False):
+
+class GitHub:
+    """A stand-in for the releases page: `version`, its zip, and what goes wrong with it; or only an `answer` (HTTP status, text)."""
+
+    def __init__(self, version: str = "", zip_: bytes = b"", slow: float = 0, wrong: bool = False, answer: tuple[int, str] | None = None):
         me = self
+        zip_ = stamped(zip_, version) if zip_ else zip_
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *_):
@@ -109,9 +127,9 @@ class GitHub:
 
             def do_GET(self):
                 sha = hashlib.sha256(b"else" if wrong else zip_).hexdigest()
-                body = zip_ if self.path == "/zip" else json.dumps({"tag_name": "v" + version, "assets": [
+                body = zip_ if self.path == "/zip" else answer[1].encode() if answer else json.dumps({"tag_name": "v" + version, "assets": [
                     {"name": "QCMP-mod.zip", "digest": "sha256:" + sha, "browser_download_url": me.url + "/zip"}]}).encode()
-                self.send_response(200)
+                self.send_response(answer[0] if answer else 200)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 step = max(1, len(body) // 20)
@@ -177,6 +195,24 @@ def main(out: Path) -> int:
         s.click(PRIMARY)
         s.wait(lambda: dll.stat().st_size > 1000 and s.enabled(PRIMARY), "the repair")
         check(True, "repairs a broken file")
+
+    def by_hand(version: str) -> None:
+        with zipfile.ZipFile(io.BytesIO(stamped(zip_, version))) as z:
+            z.extractall(game)
+
+    nothing = GitHub(answer=(404, '{"message": "Not Found"}'))
+    for other, offer in (("0.9.9", "Update to"), (newer, "Install")):  # an older one, and one of another project that counts on its own
+        by_hand(other)
+        with Setup(*base, f"/releases={nothing.url}/latest") as s:
+            ready(s)
+            check(s.text(INSTALLED) == f"Installed: {other}" and s.text(PRIMARY) == f"{offer} version {mine}", f"{other} unpacked by hand over it: offers {mine} again")
+            check(s.text(LATEST) == f"Latest version: {mine}", "no release on GitHub yet: this setup's is the newest")
+            s.picture(out / f"2-over-{other}.png")
+            s.click(PRIMARY)
+            done(s)
+            check(s.text(PRIMARY) == "Repair" and s.text(INSTALLED) == f"Installed: {mine}", "and installs it")
+            owner = qc.repository().split("/")[0]
+            check(s.text(SOURCE) == ("GitHub" if owner == "ImRyuma" else f"GitHub: ImRyuma, fork by {owner}"), "says whose mod it is")
 
     hub = GitHub(mine, zip_)
     with Setup(*base, f"/releases={hub.url}/latest") as s:

@@ -16,7 +16,7 @@ namespace QcmpSetup;
 ///   QCMP-Setup.exe                      a window (Window.cs) to install, update, repair or uninstall
 ///   QCMP-Setup.exe /uninstall           uninstall (what Windows' "Installed apps" runs)
 ///   /S                                  silent: no questions, no message boxes (exit code 0 = done)
-///   /update                             with /S: install the newest version from GitHub if it's newer than this setup's
+///   /update                             with /S: install the newest version from GitHub (see Repository) if it's newer than this setup's
 ///   /releases=<url>                     where to look for it (tests)
 ///   /D=&lt;game folder&gt;                    the folder with Quadrillion_Carrots.exe (skips the Steam lookup)
 ///   /noregistry                         don't touch the "Installed apps" entry (tests)
@@ -41,6 +41,13 @@ internal static unsafe class Program
 
     public static string Version =>
         Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
+
+    /// <summary>OWNER/NAME on GitHub of the project that made this setup, from the REPOSITORY file. Newer versions come only from there.</summary>
+    public static string Repository => Encoding.UTF8.GetString(Resource("REPOSITORY")).Trim();
+
+    /// <summary>The mod's author, and who changed it if this setup is a fork's.</summary>
+    public static string Publisher => Repository.Split('/')[0] is var owner && owner == Author ? Author : $"{Author}, fork by {owner}";
+    public const string Author = "ImRyuma";
 
     [STAThread]
     private static int Main(string[] args)
@@ -84,7 +91,7 @@ internal static unsafe class Program
 
     private static int Run(bool uninstall, string? dir, string[] args)
     {
-        Log($"QCMP setup {Version}, {(uninstall ? "uninstall" : "install")}, args: {string.Join(' ', args)}");
+        Log($"QCMP setup {Version} of {Repository}, {(uninstall ? "uninstall" : "install")}, args: {string.Join(' ', args)}");
         if (args.Any(a => a.Equals("/find", StringComparison.OrdinalIgnoreCase)))
             return FindGame() is string found ? Done("game: " + found) : Fail("game not found"); // tests: the Steam lookup only
         var self = Environment.ProcessPath!;
@@ -154,8 +161,29 @@ internal static unsafe class Program
         return true;
     }
 
-    /// <summary>The version of the mod in this folder; null when it isn't there, "" when it's unknown (copied by hand).</summary>
-    public static string? InstalledVersion(string dir) => File.Exists(Path.Combine(dir, "QCMP", "qcmp.dll")) ? LoadManifest(dir).Version : null;
+    /// <summary>The version of the mod in this folder; null when it isn't there, "" when it's unknown. The file itself knows best:
+    /// another version, also another project's, may have been unpacked by hand over what the setup installed.</summary>
+    public static string? InstalledVersion(string dir)
+    {
+        var dll = Path.Combine(dir, "QCMP", "qcmp.dll");
+        return File.Exists(dll) ? VersionIn(dll) ?? LoadManifest(dir).Version : null;
+    }
+
+    /// <summary>The version that Windows shows in a dll's properties. Found by hand, as .NET's own way loads version.dll, and would
+    /// take one that lies next to the setup.</summary>
+    private static string? VersionIn(string dll)
+    {
+        try
+        {
+            var bytes = File.ReadAllBytes(dll).AsSpan();
+            var name = Encoding.Unicode.GetBytes("ProductVersion\0");
+            int at = bytes.IndexOf(name);
+            if (at < 0) return null;
+            var value = Encoding.Unicode.GetString(bytes.Slice(at + name.Length, 64)).TrimStart('\0').Split('\0')[0];
+            return System.Version.TryParse(value, out _) ? value : null;
+        }
+        catch (Exception e) { Log($"no version in {dll}: {e.Message}"); return null; }
+    }
 
     /// <summary>The version inside this setup: works without internet.</summary>
     public static Package Bundled() => new(Version, Resource("QCMP-mod.zip"));
@@ -174,8 +202,8 @@ internal static unsafe class Program
         void Place(string rel, byte[] data)
         {
             var path = Path.Combine(dir, rel);
-            // version.dll is a name other mods use as well: only what's in the file says whose it is now.
-            bool ours = rel == "version.dll" ? LooksLikeOurProxy(path) : m.Created.Contains(rel) || m.Backups.ContainsKey(rel);
+            // version.dll is a name other mods use as well: only what's in the file says whose it is now. The QCMP folder is ours.
+            bool ours = rel != "version.dll" || LooksLikeOurProxy(path);
             if (File.Exists(path) && !ours)
             {
                 if (File.ReadAllBytes(path).AsSpan().SequenceEqual(data)) { m.Created.Add(rel); return; }
@@ -471,7 +499,7 @@ internal static unsafe class Program
         using var k = Registry.CurrentUser.CreateSubKey(UninstallKey);
         k.SetValue("DisplayName", Title);
         k.SetValue("DisplayVersion", version);
-        k.SetValue("Publisher", "ImRyuma");
+        k.SetValue("Publisher", Publisher);
         k.SetValue("InstallLocation", dir);
         k.SetValue("DisplayIcon", setup);
         k.SetValue("UninstallString", $"\"{setup}\" /uninstall");
@@ -512,12 +540,13 @@ internal static unsafe class Program
 
     private const string OldSuffix = ".qcmp-old";
 
-    /// <summary>Old files that were in use when they were replaced: gone as soon as nothing uses them any more.</summary>
+    /// <summary>Old files that were in use when they were replaced: gone as soon as nothing uses them any more. And what a zip
+    /// unpacked by hand leaves next to the game: the setup has it as QCMP\README.txt.</summary>
     private static void RemoveOldFiles(string dir)
     {
         foreach (var d in new[] { dir, Path.Combine(dir, "QCMP") })
             if (Directory.Exists(d))
-                foreach (var f in Directory.GetFiles(d, "*" + OldSuffix))
+                foreach (var f in Directory.GetFiles(d, "*" + OldSuffix).Append(Path.Combine(d, "QCMP-INSTALL.txt")))
                     try { File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("still in use: " + f); }
     }
 

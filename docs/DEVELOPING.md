@@ -7,7 +7,8 @@ The game is expected in Steam's default folder; set `QC_GAME_DIR` if it's elsewh
 How it works: `version.dll` (src/proxy, C) is a proxy the game loads from its own folder. It loads `QCMP\qcmp.dll`
 (src/qcmp, C# compiled to native code with NativeAOT), which finds the game's classes through the IL2CPP runtime API
 and hooks game methods with [MinHook](https://github.com/TsudaKageyu/minhook) (third_party/minhook). The setup
-(src/installer) embeds both in `QCMP-mod.zip`, and downloads that file of the newest release when there is one. `harness/` drives two copies of the game through a local control port to test it.
+(src/installer) embeds both in `QCMP-mod.zip`, and downloads that file of the newest release, in the repository that the file `REPOSITORY`
+names, when that has a higher version. `harness/` drives two copies of the game through a local control port to test it.
 
 1. Build (`python harness/qc.py build`) or take `build/version.dll` and `build/QCMP/qcmp.dll`.
 2. `python harness/qc.py deploy` copies them into the game folder (it backs up anything it replaces and
@@ -16,11 +17,23 @@ and hooks game methods with [MinHook](https://github.com/TsudaKageyu/minhook) (t
 3. `python harness/qc.py build` also makes `build/QCMP-Setup.exe` (src/installer);
    `python harness/qc.py package` makes `build/QCMP-mod.zip` for players. Deploying over a settings file from
    before Steam multiplayer (it had `role = off`) upgrades it and keeps the old one as `qcmp.ini.old`.
-4. Releasing: change `VERSION` (MAJOR.MINOR.PATCH), add a `CHANGELOG.md` entry, build, test, package, commit and
+4. Releasing: change `VERSION` (MAJOR.MINOR.PATCH, in a fork a fourth number: see below), add a `CHANGELOG.md` entry, build, test, package, commit and
    tag `v<version>`. Pushing the tag to GitHub builds the setup and the zip there and publishes them as a Release
    with that version's changelog (`.github/workflows/release.yml`). The mod, the setup and Windows' Installed apps all take the version from that file. Bump
    `Net.ProtocolVersion` whenever the network messages change: a host then turns away older mods and tells them
    which version it has.
+
+### What the setup looks for
+
+`REPOSITORY` holds one line, OWNER/NAME on GitHub. The setup asks that repository, and no other, for its latest release. It
+takes the version from the tag, which has to be `v` and what is in `VERSION`, and the mod from the file `QCMP-mod.zip`; drafts
+and pre-releases don't count. Without a release, without internet or if the answer is of no use, it installs the version it contains.
+
+**In a fork**, put your own repository there, or the setups you give out replace your version with the one they find here. The
+setup and its text then say whose mod it is and whose fork; leave the credits and the [licence](../LICENSE) as they are. Give your
+versions a fourth number (1.0.2.1 is newer than 1.0.2 and older than 1.0.3), so that they don't pass for versions of the
+original. Both go to the same place in the game folder: who runs the setup of the one over the other changes to that, and
+keeps settings, mods and saves. The setup sees from `qcmp.dll` which version is there, and offers its own when it's another.
 
 ## Languages
 
@@ -38,7 +51,7 @@ per-player inventories (rejoin, host quitting) and buying tools/upgrades and tak
 flying carrots (`test flight`), carrot boxes (`test boxes`, `test boxjoin`), robots (`test robots`) and mandragoras (`test creatures`). Logs and screenshots go to `runs/`.
 `test reconnect` crashes and restarts the host, freezes the client and stops hosting; `test safety` checks bad
 settings and the mod switched off; `test install` deploys and undeploys into a scratch folder and checks the zip; `test setup` installs, updates and
-uninstalls with QCMP-Setup.exe in a scratch folder.
+uninstalls with QCMP-Setup.exe in a scratch folder, `test setupover` does so over other versions of the mod and with releases that are of no use.
 `python harness/setupshot.py FOLDER` drives the setup's window (install, repair, update, a damaged download) on a hidden
 desktop and photographs it. `python harness/film.py movie out.webp 4 walk run wave hug` draws the players' animations
 without the game, with the code and the meshes that the mod uses; harness/avatarcheck checks them.
