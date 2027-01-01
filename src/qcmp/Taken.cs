@@ -11,6 +11,8 @@ namespace Qcmp;
 /// 3. None left there: it was sold since, or is in a box or with a friend, and will be sold there. Then one is paid back as in 1.
 /// What the host stores of their inventory goes without that carrot from the start, so it doesn't come back when they leave before
 /// they have heard of it.
+/// A carrot is told at once, and the bag it is in only four times a second. If the connection breaks in between, the host puts it
+/// into the bag it stores (Unreported). Boxes that two players sold are settled in the same way (Boxes.cs).
 /// </summary>
 internal static unsafe partial class Sync
 {
@@ -39,6 +41,8 @@ internal static unsafe partial class Sync
         GoneForAll.Clear();
         _told.Clear();
         Late.Clear();
+        Unreported.Clear();
+        GoneBoxes.Clear();
         ToGiveBack.Clear();
         SoldOver.Clear();
         _coinsOwed = _lateSeen = 0;
@@ -60,6 +64,7 @@ internal static unsafe partial class Sync
         }
         GoneForAll[(manager, pid)] = MyId;
         Send(EvCarrotTaken, w => { w.Write(name); w.Write(pid); w.Write(field); w.Write(coins); });
+        _tookSinceReport = true;
         return true;
     }
 
@@ -75,9 +80,14 @@ internal static unsafe partial class Sync
 
     private static bool ApplyTakenEvent(byte origin, Ev kind, BinaryReader r)
     {
-        if (kind == EvCarrotTaken) _told.Add((origin, r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadSingle()));
+        if (kind == EvCarrotTaken)
+        {
+            var (name, pid, field, coins) = (r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadSingle());
+            _told.Add((origin, name, pid, field, coins));
+            if (coins == 0) NowInBagOf(origin, name, pid, field);
+        }
         else if (kind == EvCarrotLate) ToGiveBack.Add((r.ReadInt32(), r.ReadInt32()));
-        else if (kind == EvCarrotUnsold) CountUnsold(r.ReadInt32());
+        else if (kind == EvCarrotUnsold) CountUnsold(r.ReadInt32(), r.ReadInt32());
         else return false;
         return true;
     }
@@ -106,7 +116,12 @@ internal static unsafe partial class Sync
                 {
                     if (!GoneForAll.TryAdd((m, t.pid), t.by) && GoneForAll[(m, t.pid)] is var first && first != t.by)
                     {
-                        if (first != Nobody) { late.Add((t.by, t.field, t.coins)); continue; }
+                        if (first != Nobody)
+                        {
+                            Unreported.RemoveAll(u => u.by == t.by && u.manager == t.manager && u.pid == t.pid);
+                            late.Add((t.by, t.field, t.coins));
+                            continue;
+                        }
                         GoneForAll[(m, t.pid)] = t.by;
                     }
                     var key = (t.manager, t.pid);
@@ -147,6 +162,37 @@ internal static unsafe partial class Sync
             n++;
         }
         return n;
+    }
+
+    // ---------------------------------------------------------------- not reported yet
+
+    /// <summary>Host: carrots the others told they took since the last report of their bag. The next one has them in it.</summary>
+    private static readonly List<(byte by, string player, string manager, int pid, int field)> Unreported = [];
+    /// <summary>Client: the host waits for a report, also if the bag is as it was (one in, one sold).</summary>
+    private static bool _tookSinceReport;
+
+    private static void NowInBagOf(byte player, string manager, int pid, int field)
+    {
+        if (_net is { IsHost: true } net && net.Peers.TryGetValue(player, out var peer) && peer.PlayerId is { } id) Unreported.Add((player, id, manager, pid, field));
+    }
+
+    /// <summary>Host: what the others have is needed now: a world is saved, or the lever counts. Their next report comes too late.</summary>
+    private static void SettleUnreported()
+    {
+        TakeTold();
+        foreach (var player in Unreported.Select(u => u.player).Distinct().ToList()) SettleUnreported(player);
+    }
+
+    private static void SettleUnreported(string player)
+    {
+        var fields = Unreported.Where(u => u.player == player).Select(u => u.field).ToList();
+        if (fields.Count == 0) return;
+        Unreported.RemoveAll(u => u.player == player);
+        if (!_players.TryGetValue(player, out var inv)) return;
+        inv = inv.WithAllOf(new PlayerInv()); // the old one also belongs to the last save
+        int put = fields.Count(inv.PutIn);
+        _players[player] = inv;
+        Log.Info($"players: {put} carrot(s) that {inv.Name} took last are in their bag, before they report it");
     }
 
     // ---------------------------------------------------------------- too late
@@ -202,6 +248,7 @@ internal static unsafe partial class Sync
     /// what they spent before they heard that it was too late still has to be paid back.</summary>
     private static void SettleLate(string player)
     {
+        SettleUnreported(player);
         foreach (var l in Late.Where(l => l.Player == player && l.Spent).ToList()) Unsell(l.Field, CarrotPrice());
         Late.RemoveAll(l => l.Player == player);
     }
@@ -219,22 +266,27 @@ internal static unsafe partial class Sync
         return Inventory() is not 0 and var inv ? Il2Cpp.UnboxValue<float>(Il2Cpp.Invoke(_carrotCost, inv, (nint)(&one))) * Tweaks.Active(Option.Coins) : 0;
     }
 
-    /// <summary>A carrot was sold once too often: its coins go, and the field counts one less, in every game.</summary>
-    private static void Unsell(int field, float coins)
+    /// <summary>Carrots of a field were sold once too often: these coins go, and the field counts so many less, in every game. Not
+    /// with Send: a box sold twice is found while the message about it is applied.</summary>
+    private static void Unsell(int field, float coins, int n = 1)
     {
-        CarrotsUnsold++;
-        Send(EvCarrotUnsold, w => w.Write(field));
-        CountUnsold(field);
+        CarrotsUnsold += n;
+        if (_net != null && InHostsWorld) _net.SendEvent(Packet(EvCarrotUnsold, w => { w.Write(field); w.Write(n); }));
+        CountUnsold(field, n);
         _coinsOwed += coins;
     }
 
-    private static void CountUnsold(int id)
+    private static void CountUnsold(int id, int n)
     {
         var field = id < 0 ? 0 : FindField(id);
         if (field == 0) return;
-        if (SoldOver.GetValueOrDefault(id) is > 0 and var over) { SoldOver[id] = over - 1; return; }
+        if (SoldOver.GetValueOrDefault(id) is > 0 and var over)
+        {
+            SoldOver[id] = Math.Max(0, over - n);
+            if ((n -= over) <= 0) return;
+        }
         // Below zero if the one that counts twice isn't sold yet (it is in a box): the game adds to that as to any number.
-        int sold = --*(int*)(field + _fieldTargetOff);
+        int sold = *(int*)(field + _fieldTargetOff) -= n;
         ref int shown = ref *(int*)(field + _fieldCollectedOff);
         // The number on the sign runs after it, but only upwards. A field that is finished stays so: its rewards are out.
         if (shown <= sold || shown <= 0 || Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_fieldGetIsComplete, field)) != 0) return;
@@ -253,8 +305,8 @@ internal static unsafe partial class Sync
             ToGiveBack.Clear();
             if (_invApplied) StoreInventory(); // together with what was paid back: the host must not do so again
         }
-        if (Late.Count > 0)
-            foreach (var player in Late.Select(l => l.Player).Distinct().ToList())
+        if (Late.Count + Unreported.Count > 0)
+            foreach (var player in Late.Select(l => l.Player).Concat(Unreported.Select(u => u.player)).Distinct().ToList())
                 if (_net is not { IsHost: true } net || net.Peers.Values.All(p => p.PlayerId != player)) SettleLate(player);
         if (_coinsOwed <= 0 || Inventory() is not (not 0 and var inv) || Coins(inv) < _coinsOwed) return; // spent already: as soon as there is enough again
         CorrectWallet(inv, -_coinsOwed);

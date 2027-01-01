@@ -20,6 +20,8 @@ namespace Qcmp;
 ///     then is there again, and what they picked up since then they keep (it's in the world again, too).
 ///   - A sale takes the carrots out of the bag half a second before it pays. Until then they are reported as still in it,
 ///     or they would be gone without coins if the connection broke in between.
+///   - Whatever else changes the inventory is reported in the packet that tells what it was for (InventoryTick). Only carrots
+///     aren't, while harvesting there would be too many reports: the host makes up for those (Unreported in Taken.cs).
 /// </summary>
 internal static unsafe partial class Sync
 {
@@ -51,7 +53,7 @@ internal static unsafe partial class Sync
             for (int f = 0; f < fields.Length; f++) fields[f] = of(ByField.ElementAtOrDefault(f), o.ByField.ElementAtOrDefault(f));
             return new PlayerInv
             {
-                Rev = Math.Max(Rev, o.Rev), Name = Name, ByField = fields, Gifts = Gifts,
+                Rev = Math.Max(Rev, o.Rev), Name = Name, ByField = fields, Gifts = Gifts, InWorld = InWorld,
                 Carrots = fields.Sum() + of(Carrots - ByField.Sum(), o.Carrots - o.ByField.Sum()), // and those of no field
                 Mandragoras = of(Mandragoras, o.Mandragoras), Ultimate = of(Ultimate, o.Ultimate), Keys = of(Keys, o.Keys),
             };
@@ -63,6 +65,15 @@ internal static unsafe partial class Sync
             if (field < 0 ? Carrots <= ByField.Sum() : ByField.ElementAtOrDefault(field) <= 0) return false;
             if (field >= 0) ByField[field]--;
             Carrots--;
+            return true;
+        }
+
+        /// <summary>Puts one carrot of this field in (-1: of none). False if there is no such field.</summary>
+        public bool PutIn(int field)
+        {
+            if (field >= ByField.Length) return false;
+            if (field >= 0) ByField[field]++;
+            Carrots++;
             return true;
         }
 
@@ -141,6 +152,8 @@ internal static unsafe partial class Sync
     private static PlayerInv? _lastSent;
     private static long _invRev, _nextInvCheckMs;
     public static string InvSource = "none";  // where the client's inventory came from: local | host | both | fresh
+    /// <summary>Tests only (control "tune": hold_reports): as if the connection broke just before each report.</summary>
+    public static bool HoldReports;
 
     private static void InitPlayers()
     {
@@ -393,7 +406,7 @@ internal static unsafe partial class Sync
     /// <summary>Host: after a client's world went out, tell it which run this is and what it owned here.</summary>
     private static void SendInventoryAssignment(Peer peer)
     {
-        if (peer.PlayerId is { } id) SettleLate(id);
+        if (peer.PlayerId is { } id) { TakeTold(); SettleLate(id); }
         var stored = InvOf(peer);
         // This world only went on since the player's last report: that's what they get. If the world was loaded since then,
         // the client's own copy may be newer than the world: it decides, by the higher revision.
@@ -414,6 +427,7 @@ internal static unsafe partial class Sync
         var inv = PlayerInv.Read(r);
         if (_players.TryGetValue(pid, out var old) && old.Rev > inv.Rev) return;
         TakeTold(); // whose its carrots are came before it
+        Unreported.RemoveAll(u => u.player == pid);
         TakeOutLate(pid, inv);
         inv.InWorld = true;
         _players[pid] = inv;
@@ -539,18 +553,23 @@ internal static unsafe partial class Sync
                  $"mandragoras={chosen.Mandragoras} ultimate={chosen.Ultimate}");
     }
 
-    /// <summary>Client: report inventory changes to the host and keep the local copy up to date.</summary>
-    private static void ClientInventoryTick(bool inGameplay)
+    /// <summary>Client: report inventory changes to the host and keep the local copy up to date. Once per frame, before anything goes
+    /// out: with what the last frame told it makes one packet, and the host gets both or neither.</summary>
+    public static void InventoryTick(bool inGameplay)
     {
         // Cut off, this world will be replaced by the host's: what happens to the inventory meanwhile doesn't count either.
-        if (!_net!.Connected || !InHostsWorld || _resync) return;
-        if (!_invApplied || !inGameplay || NowMs < _nextInvCheckMs) return;
+        if (_net is not { IsHost: false, Connected: true } || !InHostsWorld || _resync) return;
+        if (!_invApplied || !inGameplay || HoldReports || NowMs < _nextInvCheckMs) return;
         _nextInvCheckMs = NowMs + 250;
         if (WorldBusy()) return;
         var cur = CaptureWithSales();
-        if (cur == null || (_lastSent != null && cur.SameAs(_lastSent))) return;
+        if (cur == null || (!_tookSinceReport && _lastSent != null && cur.SameAs(_lastSent))) return;
         StoreInventory();
     }
+
+    /// <summary>What changes an inventory by more than a carrot, or moves it all into a box.</summary>
+    private static bool ChangesInventory(Ev kind) => kind is Ev.GateUnlocked or Ev.FieldKeyClaimed or Ev.UpgradeUnlocked
+        or Ev.TeleportStoneActivated or Ev.ChainStoneActivated or Ev.RabbitHoleFed or EvMandraCaught or EvBoxSpawn;
 
     private static void StoreInventory()
     {
@@ -562,6 +581,7 @@ internal static unsafe partial class Sync
         cur.Rev = ++_invRev;
         cur.Name = Mod.PlayerName;
         _lastSent = cur;
+        _tookSinceReport = false;
         SaveLocalInv(cur);
         if (_net is { Connected: true })
             _net.SendEvent(Packet((Ev)EvInvReport, cur.Write));

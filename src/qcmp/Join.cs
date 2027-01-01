@@ -288,7 +288,6 @@ internal static unsafe partial class Sync
                 ApplyAssignedInventory();
             }
         }
-        ClientInventoryTick(inGameplay);
     }
 
     private static void HostJoinTick(bool inGameplay)
@@ -341,7 +340,7 @@ internal static unsafe partial class Sync
     [UnmanagedCallersOnly]
     private static void CaptureWorldSaveHook(nint self, nint save, nint pose, nint method) // pose: Pose?, by reference
     {
-        try { TakeTold(); } // it goes without what the others have taken
+        try { SettleUnreported(); } // it goes without what the others have taken, and that is in their bags
         catch (Exception e) { Log.Error("CaptureWorldSave pre", e); }
         ((delegate* unmanaged<nint, nint, nint, nint, void>)_captureWorldOrig)(self, save, pose, method);
         try

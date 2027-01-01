@@ -1,5 +1,14 @@
 # Changelog
 
+## Next
+
+**Everyone needs this version.** It doesn't play together with older ones.
+
+- Fixed: a box of carrots that two players grabbed and sold at the same moment was paid twice.
+- Fixed: a carrot, key or mandragora picked up just before the connection broke could be lost. It is in your bag when you come
+  back, also if the host saved or pulled the lever for lost carrots at that moment.
+- Fixed: coins that were paid twice stayed when the host pulled the lever for lost carrots right after that.
+
 ## 1.0.2.3 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones or with the original mod. Whoever has another one is

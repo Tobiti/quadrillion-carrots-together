@@ -414,6 +414,7 @@ internal static unsafe partial class Sync
         w.WriteNumber("given_back", CarrotsGivenBack);
         w.WriteNumber("unsold", CarrotsUnsold);
         w.WriteNumber("late_open", Late.Count);
+        w.WriteNumber("unreported", Unreported.Count);
         w.WriteNumber("blast_pickups_sent", BlastPickupsSent);
         w.WriteNumber("robot_collects", RobotCollects);
         w.WriteNumber("harvests_sent", HarvestsSent);

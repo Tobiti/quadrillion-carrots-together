@@ -123,7 +123,13 @@ is game-derived and stays out of the repository.
   is about to refuse. `PlayerInv.LateSeen` says which refusals a report already goes without.
 - `Field.AddCollect` cuts off at the field's total, and `Field.Update` only counts the shown number up: hence `SoldOver` and
   `CountUnsold`.
-- Not settled: a box that two players grab and sell within the delay.
+- A box that two players grab and sell within the delay is settled in the same way: `GoneBoxes` is the host's record of who had it
+  first and what was in it, `BoxDespawn` says if it was sold. Every sale of a box (`SellPoint.TrySellBox`, `SellPoint.Interact`,
+  `Robot.SellBox`) empties it with `CarrotBox.RemoveCarrots` before `DespawnCarrotBox`, so its contents are read there.
+- `CarrotTaken` goes out at once, the bag up to 250 ms later. If the connection breaks between the two, or the host saves or pulls
+  the lever there, the host puts the carrots into the bag it stores (`Unreported`). So a client must report after every pickup,
+  also if the bag is the same again. Keys, mandragoras and the like: their report goes out with the event (`ChangesInventory`).
+- Not settled: when the host quits while the news of such a clash is still on its way, the save has the coins of both sales.
 - The game sells in one more place: a moving carrot below `WorldService.RespawnPlaneHeight` is paid and removed
   (`CullInteractiveCarrots`, every frame, without `TrySellDynamicCarrot`). Elsewhere than in the game that may sell it, it
   lies down there for 10 s (`Fallen`): if nobody told of it by then, the host is paid for it.

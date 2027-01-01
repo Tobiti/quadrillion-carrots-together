@@ -46,7 +46,7 @@ internal static class Guard
                 break;
             case 61: r.Text(); r.Carrot(); r.Field(); r.Need(r.Number() >= 0); break; // CarrotTaken
             case 94: r.Need(host); r.Int(); r.Field(); break; // CarrotLate
-            case 95: r.Field(); break; // CarrotUnsold
+            case 95: r.Field(); r.Count(1); break; // CarrotUnsold
             case 73: r.Place(); r.Numbers(3); r.Blast(); r.Byte(); break; // Explosion
             case 81: r.Text(); r.Carrot(); r.Pose(); break; // CarrotMoved
             case 82: r.Need(!host); r.Text(); r.Int(); r.Int(); r.Skip(r.Short() * 8); break; // CarrotAsk
@@ -113,7 +113,7 @@ internal static class Guard
 
             // boxes: the first byte of an id is the player who made it, and everyone claims boxes for themselves only
             case 62: r.Need((byte)(r.Int() >> 24) == from); r.Place(); r.Numbers(4); r.Count(0); r.Counts(); break; // BoxSpawn
-            case 63: r.Int(); break; // BoxDespawn
+            case 63: r.Int(); r.Byte(); break; // BoxDespawn
             case 64: r.Int(); r.Need(r.Byte() == from); r.Count(0); r.Counts(); r.Byte(); break; // BoxOwner
             case 65: // BoxTable
                 r.Need(host);
