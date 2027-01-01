@@ -84,6 +84,8 @@ def test_restore(keep: bool = False) -> bool:
 
     try:
         hp, _, h, c = _shared_reset()
+        _tune(c, auto_join=True)
+        had = folder.is_dir()  # from the test before, and the menu has seen them already
         shutil.rmtree(folder, ignore_errors=True)
         for p in game.glob("qcmp-*"):  # of the worlds of earlier tests
             p.unlink()
@@ -94,7 +96,7 @@ def test_restore(keep: bool = False) -> bool:
         h.call("mp_button", label="")
         h.call("mp_press", label="Play")
         time.sleep(1.5)
-        ok &= _check(BUTTON not in _mp(h)["panel_buttons"], "no copies: no button")
+        ok &= had or _check(BUTTON not in _mp(h)["panel_buttons"], "no copies: no button")
         close()
         host(fresh=True)
         pid = join()
