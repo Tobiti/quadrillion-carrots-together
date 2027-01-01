@@ -288,7 +288,7 @@ unsafe static class Check
         var said = Logs();
         int came = said.IndexOf("[Test] player 2 came", StringComparison.Ordinal);
         Is(said.Contains("[Test] player 1 came") && came > 0 && said.IndexOf("[Test] player 2 left", StringComparison.Ordinal) > came, "who comes and goes");
-        Is(said.Contains("message from 1: all") && said.Contains("message from 2: ") && !said.Contains("private") && !said.Contains("message from 7") && !said.Contains("not from the host") && said.Contains("message from 1: by the host"), "a mod only gets what is for it");
+        Is(said.Contains("message from 1: all") && said.Contains("message from 2: ") && !said.Contains(": private") && !said.Contains("message from 7") && !said.Contains("not from the host") && said.Contains("message from 1: by the host"), "a mod only gets what is for it");
         Is(t.Contains("chat: False True") && said.Contains("chat 1 hello") && said.Contains("chat 0 /fly"), "chat, and a command that isn't sent");
         Is(said.Contains("emote 1 wave -1") && said.Contains("emote 1 hug 2") && said.Split("key 71 down").Length == 2 && said.Split("key 71 up").Length == 2 && !said.Contains("key 72"), "emotes, and a key once however long it's held");
         Zip("A-Test.zip", ("manifest.json", Text(Manifest("test", "9.0.0"))), ("a.dll", _dll));

@@ -82,7 +82,8 @@ is game-derived and stays out of the repository.
 - `Sync.Inventory()` reads `WorldService.Inventory`: FindAnyObjectByType sometimes returned nothing right after a load.
 - Clients redirect only `World*` save files (own settings/achievements/NG+ stay); `save_dir` redirects everything
   (`save_all = 0` for the world-only mode in tests), also with role = off.
-- Deploy upgrades pre-Steam qcmp.ini files (role = off, name = Player) and keeps qcmp.ini.old; `qc.py package` makes the zip.
+- The mod itself brings an old qcmp.ini up to date (`OldFiles.Settings`), also for who unzips it by hand. Pre-Steam files (role = off,
+  name = Player) are written anew and kept as qcmp.ini.TIME.old; any other only gets what is new at its end. `qc.py package` makes the zip.
 
 ## Scrambled names (game update of 2026-12-15, Steam build 27417433, Unity 6000.6.11f1)
 - `global-metadata.dat` is encrypted (Cpp2IL can't read it) and most method names and some class names are scrambled
@@ -189,6 +190,7 @@ Read in the game's code:
 - The maps (Player, UI, HUD, Safe) are switched by `InputMapChanger` (TryMyGames.UIManager): `OnInputChanged` sets each one as the
   screen on top asks for it, whatever it was before, in the first frame after `_isDirty` is set. So the mod can switch maps off
   and get them back right, also if a menu came up meanwhile. A device that is off can't be read, so for a controller it's the maps.
+  The chat and the boxes for an address or a password do both: keyboard and mouse off, and the maps if there is a controller.
 - After a button of a controller the game locks the mouse pointer in its menus too (`_canShowMouse`): a locked pointer doesn't mean
   that the player walks around. `IsActionMapRequested("Player")` does.
 - The release build lacks code it doesn't use, such as `InputControl.ReadValueAsObject`. `EvaluateMagnitude` of a stick's four sides is there.

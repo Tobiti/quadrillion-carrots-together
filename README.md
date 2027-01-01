@@ -76,7 +76,7 @@ middle of a game.
 ## Install
 
 You need Windows and your own copy of the game on Steam. This version is for game build 27552034 (20 December 2026);
-after a game update that it doesn't know, the mod says so and stays off until there is a new version.
+after a game update that it doesn't know, the mod says so, stays off, and asks whether to look for a newer version.
 
 1. Download `QCMP-Setup.exe` from the [latest release](../../releases/latest).
 2. Run it and press **Install**. It finds the game through Steam, and **Change** picks another folder. Windows may warn
@@ -298,7 +298,9 @@ so replace that file, don't just delete it. Friends' own PCs remember what they 
   are corrected within a couple of seconds.
 - **Settings mistakes** (unknown role, a UDP port that's taken, a host name that doesn't exist) never stop the
   game: it runs as single player and the Multiplayer screen says what's wrong.
-- Logs are in `QCMP\logs` (the last 30 starts).
+- Logs are in `QCMP\logs` (the last 30 starts). To send them to somebody, press **Pack the logs for sending** under
+  **Options**: it puts a zip on your desktop (on a Steam Deck: in the `QCMP` folder). Names, IP addresses, Steam numbers, the
+  Windows user name and the chat aren't in it.
 
 ## Under the hood
 

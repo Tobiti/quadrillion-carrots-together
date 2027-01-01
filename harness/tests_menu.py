@@ -1,8 +1,10 @@
 """The Multiplayer screen with real keys and clicks (main menu and pause menu), and pictures of the other players'
 figures. Sends real input to the foreground window."""
 
+import os
 import shutil
 import time
+import zipfile
 
 import qc
 import winshot
@@ -85,6 +87,15 @@ def test_menu(keep: bool = False) -> bool:
         r = c.call("mp_button", label="Reset to default")
         winshot.click(win, round(r["x"]), round(r["y"]))
         ok &= _check(shown("Chat: on"), "a real click on Reset to default puts the options back")
+        c.call("mp_press", label="Pack the logs for sending")
+        done = _wait(lambda: "The logs are in saves\\QCMP-logs-" in _mp(c)["panel_status"], 20)
+        shot("logs")
+        text = ""
+        for path in (qc.RUNS / "menu" / "saves").glob("QCMP-logs-*.zip"):
+            with zipfile.ZipFile(path) as z:
+                text += "".join(name + "\n" + z.read(name).decode() for name in z.namelist())
+        left = [w for w in ("private: ", "\\Users\\", os.environ["USERNAME"]) if w.lower() in text.lower()]
+        ok &= _check(bool(done) and "log started: " in text and not left, f"the logs are packed for others, without who plays here ({len(text)} characters, left: {len(left)})")
         key(ESC, 1)
         ok &= _check(not _mp(c)["panel_open"], "Esc goes back to the main menu")
         qc.kill_all()

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -21,7 +22,8 @@ internal sealed class Releases(string repository, string program, string version
     public static readonly string HandoverFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "QCMP-Update");
     public const string HandoverNote = "game.txt", SetupName = "QCMP-Setup.exe";
 
-    internal sealed record Found(string Version, string Address, string Sha256);
+    /// <summary>Build: of the game, that this version is for (Il2Cpp.BuildStamp); 0 = its page doesn't say.</summary>
+    internal sealed record Found(string Version, string Address, string Sha256, uint Build = 0);
 
     /// <summary>The newest release. Tests put a server on this PC here.</summary>
     public string Url = $"https://api.github.com/repos/{repository}/releases/latest";
@@ -53,7 +55,8 @@ internal sealed class Releases(string repository, string program, string version
                     var from = a.GetProperty("browser_download_url").GetString()!;
                     if (!Ours(new Uri(from))) throw new InvalidDataException($"{file} isn't in this project's releases: {from}");
                     log($"newest version on GitHub: {newest}");
-                    return new(newest, from, sha["sha256:".Length..]);
+                    var page = json.RootElement.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "";
+                    return new(newest, from, sha["sha256:".Length..], BuildIn(page));
                 }
             throw new InvalidDataException($"version {newest} has no {file}");
         }
@@ -73,6 +76,13 @@ internal sealed class Releases(string repository, string program, string version
         if (!Matches(new MemoryStream(data), found.Sha256)) throw new InvalidDataException("the file doesn't match its checksum");
         log($"downloaded version {found.Version} ({data.Length} bytes)");
         return data;
+    }
+
+    /// <summary>"For build 27552034 of the game (2026-12-20, 6b280839).": made_for in harness/qc.py makes that line for a release's page.</summary>
+    internal static uint BuildIn(string page)
+    {
+        int at = page.LastIndexOf(" of the game (", StringComparison.Ordinal), end = at < 0 ? -1 : page.IndexOf(')', at);
+        return end - 8 > at && uint.TryParse(page.AsSpan(end - 8, 8), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var build) ? build : 0;
     }
 
     public static bool Matches(Stream file, string sha256) =>

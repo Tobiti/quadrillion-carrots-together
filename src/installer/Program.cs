@@ -231,7 +231,26 @@ internal static unsafe class Program
     }
 
     /// <summary>The version inside this setup: works without internet.</summary>
-    public static Package Bundled() => new(Version, Resource("QCMP-mod.zip"));
+    public static Package Bundled() => new(Version, Resource("QCMP-mod.zip"), Build);
+
+    /// <summary>The build of the game that the version in this setup is for: the mod's own Names.cs reads it in the same place.</summary>
+    public static readonly uint Build = Convert.ToUInt32(Encoding.UTF8.GetString(Resource("names.txt")).Split('\n').First(l => l.StartsWith("b "))[2..].Trim(), 16);
+
+    /// <summary>The build of the game in this folder, as the mod looks at it when it starts (Il2Cpp.BuildStamp): when it was made. 0 = can't tell.</summary>
+    public static uint GameBuild(string dir)
+    {
+        try
+        {
+            using var r = new BinaryReader(File.OpenRead(Path.Combine(dir, "GameAssembly.dll")));
+            r.BaseStream.Position = 0x3C;
+            r.BaseStream.Position = r.ReadInt32() + 8L;
+            return r.ReadUInt32();
+        }
+        catch (Exception e) { Log("can't tell the game's build: " + e.Message); return 0; }
+    }
+
+    /// <summary>The build of the game in this folder if a mod made for that one stays off in it (Mod.Boot), else 0.</summary>
+    public static uint OtherBuild(string dir, uint build) => build != 0 && GameBuild(dir) is var game && game != build ? game : 0;
 
     // ---------------------------------------------------------------- install
 
@@ -262,7 +281,7 @@ internal static unsafe class Program
             Log("installed " + rel);
         }
 
-        string template = "";
+        byte[] settings = [];
         using (var zip = new ZipArchive(new MemoryStream(package.Zip)))
             foreach (var e in zip.Entries)
             {
@@ -273,32 +292,16 @@ internal static unsafe class Program
                 using var from = e.Open();
                 var data = new MemoryStream();
                 from.CopyTo(data);
-                if (rel == @"QCMP\qcmp.ini") template = Encoding.UTF8.GetString(data.ToArray());
+                if (rel == @"QCMP\qcmp.ini") settings = data.ToArray();
                 else Place(rel, data.ToArray());
             }
 
-        // Settings: a new file, the player's own file as it is, or an old-format one upgraded (keeping their choices).
+        // Settings: a new file, or the player's own as it is. The mod adds what is new in it when it starts (OldFiles.Settings).
         var ini = Path.Combine(qdir, "qcmp.ini");
-        if (!File.Exists(ini))
-        {
-            WriteAtomic(ini, Encoding.UTF8.GetBytes(template));
-            m.Created.Add(@"QCMP\qcmp.ini");
-            Log("installed QCMP\\qcmp.ini");
-        }
-        else
-        {
-            m.Created.Add(@"QCMP\qcmp.ini");
-            var old = File.ReadAllText(ini);
-            var upgraded = UpgradeIni(old, template);
-            if (upgraded != old)
-            {
-                File.Copy(ini, ini + ".old", overwrite: true);
-                m.Created.Add(@"QCMP\qcmp.ini.old");
-                WriteAtomic(ini, Encoding.UTF8.GetBytes(upgraded));
-                Log("upgraded QCMP\\qcmp.ini (old one in qcmp.ini.old)");
-            }
-            else Log("kept QCMP\\qcmp.ini");
-        }
+        bool own = File.Exists(ini);
+        if (!own) WriteAtomic(ini, settings);
+        m.Created.Add(@"QCMP\qcmp.ini");
+        Log((own ? "kept" : "installed") + " QCMP\\qcmp.ini");
 
         // A copy of the setup for uninstalling later.
         var setupCopy = Path.Combine(qdir, "QCMP-Setup.exe");
@@ -312,6 +315,7 @@ internal static unsafe class Program
         SaveManifest(dir, m);
         if (!_noRegistry) Register(dir, setupCopy, package.Version);
         Log("installed " + package.Version);
+        if (OtherBuild(dir, package.Build) is not 0 and var game) Log($"it is for build {package.Build:x8} of the game, and this is {game:x8}: the mod will stay off");
     }
 
     // ---------------------------------------------------------------- uninstall
@@ -339,8 +343,9 @@ internal static unsafe class Program
         Delete(Path.Combine(dir, @"QCMP\qcmp.dll"));
         if (!m.Backups.ContainsKey("version.dll") && !othersProxy) Delete(proxy);
         var qdir = Path.Combine(dir, "QCMP");
-        foreach (var f in new[] { "qcmp.ini", "qcmp.ini.old", "README.txt", "boot.log", "install-manifest.json", "deploy-manifest.json" })
+        foreach (var f in new[] { "qcmp.ini", "README.txt", "boot.log", "install-manifest.json", "deploy-manifest.json" })
             Delete(Path.Combine(qdir, f));
+        if (Directory.Exists(qdir)) foreach (var f in Directory.GetFiles(qdir, "qcmp.ini.*old")) Delete(f); // as it was before the mod changed it
         var setupCopy = Path.Combine(qdir, "QCMP-Setup.exe");
         bool setupLater = false;
         try { Delete(setupCopy); }
@@ -437,48 +442,6 @@ internal static unsafe class Program
         var j = new JsonObject { ["version"] = m.Version, ["created"] = created, ["backups"] = backups };
         WriteAtomic(Path.Combine(dir, Manifest), Encoding.UTF8.GetBytes(j.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
         Delete(Path.Combine(dir, DevManifest)); // merged into ours
-    }
-
-    // ---------------------------------------------------------------- settings upgrade (same rules as qc.py deploy)
-
-    private static readonly string[] IniKeys = ["role", "host", "port", "name", "control_port", "join", "save_dir"];
-
-    private static Dictionary<string, string> ParseIni(string text)
-    {
-        var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var raw in text.Split('\n'))
-        {
-            var line = raw.Trim();
-            if (line.Length == 0 || line[0] is '#' or ';' or '[' || !line.Contains('=')) continue;
-            var eq = line.IndexOf('=');
-            d[line[..eq].Trim().ToLowerInvariant()] = line[(eq + 1)..].Trim();
-        }
-        return d;
-    }
-
-    /// <summary>Settings from before Steam multiplayer (role = off, name = Player hid the panel and the Steam name):
-    /// rewrite from the current template, keeping what the player chose. Anything else is the player's: kept.</summary>
-    internal static string UpgradeIni(string old, string template)
-    {
-        if (!old.Contains("# role: off | host | client")) return old;
-        var keep = ParseIni(old);
-        if (keep.TryGetValue("role", out var role) && role.Equals("off", StringComparison.OrdinalIgnoreCase)) keep.Remove("role");
-        if (keep.TryGetValue("name", out var name) && name == "Player") keep.Remove("name");
-        var nl = template.Contains("\r\n") ? "\r\n" : "\n";
-        var lines = new List<string>();
-        foreach (var raw in template.Replace("\r\n", "\n").Split('\n'))
-        {
-            var line = raw;
-            var s = raw.Trim();
-            if (s.Contains('='))
-            {
-                var key = s.TrimStart('#').Split('=')[0].Trim().ToLowerInvariant();
-                if (IniKeys.Contains(key) && keep.TryGetValue(key, out var v) && (!s.StartsWith('#') || key == "save_dir"))
-                    line = $"{key} = {v}";
-            }
-            lines.Add(line);
-        }
-        return string.Join(nl, lines).TrimEnd() + nl;
     }
 
     // ---------------------------------------------------------------- finding the game

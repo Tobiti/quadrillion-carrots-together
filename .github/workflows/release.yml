@@ -36,7 +36,7 @@ jobs:
         id: notes
         shell: python
         run: |
-          import os, re, subprocess
+          import os, re, subprocess, sys
           version = open("VERSION").read().strip()
           text = open("CHANGELOG.md", encoding="utf-8").read()
           m = re.search(r"^## " + re.escape(version) + r"(?![\d.])[^\n]*\n(.*?)(?=^## |\Z)", text, re.S | re.M)
@@ -51,6 +51,9 @@ jobs:
               "To install by hand, unzip **QCMP-mod.zip** into the game folder. Everyone who plays together needs "
               "the same version."
           )
+          sys.path.insert(0, "harness")
+          import qc
+          notes += "\n\n" + qc.made_for()  # the setup reads there which build of the game this version is for
           open("release-notes.md", "w", encoding="utf-8").write(notes)
           ref = os.environ["GITHUB_REF"]
           tag = ref[len("refs/tags/"):] if ref.startswith("refs/tags/") else "v" + version

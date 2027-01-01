@@ -137,7 +137,33 @@ internal static unsafe partial class Menu
     {
         for (int i = Option.MaxPlayers; i < Option.All.Length; i++) AddOption(i);
         AddButton(Tr("Reset to default"), () => Tweaks.Reset(Option.MaxPlayers, Option.All.Length - 1));
-        return Saved(Tr("The two numbers of players count for games you host."));
+        AddButton(Tr("Pack the logs for sending"), PackLogs);
+        return Saved(Tr("The two numbers of players count for games you host.") + _packing switch
+        {
+            null => "",
+            { IsCompleted: false } => "\n" + Tr("Packing the logs..."),
+            { IsCompletedSuccessfully: true } p => "\n" + Trf($"The logs are in {p.Result} now. Names, addresses, Steam numbers and the chat aren't in them: you can send this file to others."),
+            var p => "\n" + Trf($"The logs couldn't be packed: {Session.Why(p.Exception!.InnerException!)}"),
+        });
+    }
+
+    private static Task<string>? _packing;
+
+    /// <summary>When something goes wrong in a game with friends, it takes everyone's logs to find out why.</summary>
+    private static void PackLogs()
+    {
+        if (_packing is { IsCompleted: false }) return;
+        string[] own = [Environment.UserName, Environment.MachineName, Environment.UserDomainName, Path.GetFileName(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), Session.Password];
+        var (folder, name) = (Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"QCMP-logs-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
+        // With Proton (Steam Deck) the desktop is one that nobody sees.
+        if (Mod.ForTests || !Directory.Exists(folder) || NativeLibrary.TryGetExport(NativeLibrary.Load("ntdll"), "wine_get_version", out _)) folder = Mod.PlayerDataDir;
+        _packing = Task.Run(() =>
+        {
+            try { LogPack.Write(Path.Combine(folder, name), Mod.Folder, Path.GetDirectoryName(Log.FileName)!, own); }
+            catch (Exception e) { Log.Error("packing the logs", e); throw; }
+            Log.Info($"logs packed: {folder}\\{name}");
+            return Path.GetFileName(folder) + "\\" + name;
+        });
     }
 
     private static string Saved(string status) => Tweaks.SaveError.Length > 0 ? status + "\n" + Tweaks.SaveError : status;

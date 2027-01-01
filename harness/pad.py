@@ -31,9 +31,10 @@ class Pad:
         self.measured = [False, False]
 
     def hold(self, ms: int = 150, buttons=(), left=(0, 0), right=(0, 0), lt: float = 0, rt: float = 0) -> dict:
-        """Holds this for so long, instead of what was held before. What the player was like just before: "player", "target"."""
+        """Holds this for so long, instead of what was held before. What the player was like just before: "player", "target" (at the
+        main menu there is none)."""
         r = self.c.call("pad", ms=ms, buttons=list(buttons), left=_stick(*left), right=_stick(*right), lt=lt, rt=rt)
-        if not r.get("ok") or not r.get("player"):
+        if not r.get("ok"):
             raise RuntimeError(f"pad: {r}")
         return r
 
@@ -130,22 +131,17 @@ class Pad:
         """Uses the tool until done(): bare hands pull with every press, other tools while RT is held, so both in turns."""
         end = time.time() + timeout
         while time.time() < end:
-            for _ in range(15):
+            for n in range(15):
                 self.hold(60, rt=1)
                 time.sleep(0.12)
-            if done():
-                return True
+                if n % 5 == 4 and done():
+                    return True
             self.hold(2500, rt=1)
-            time.sleep(2.6)
-            if done():
-                return True
+            stop = min(time.time() + 2.6, end)
+            while time.time() < stop:
+                time.sleep(0.3)
+                if done():
+                    self.let_go()
+                    return True
+        self.let_go()
         return False
-
-
-def all_off(*ctls) -> None:
-    """At the end of a test: the next ones have the keyboard and real controllers. It doesn't matter if a game is gone by then."""
-    for ctl in ctls:
-        try:
-            Pad(ctl).off()
-        except OSError:
-            pass

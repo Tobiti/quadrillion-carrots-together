@@ -30,11 +30,11 @@ public static unsafe class Mod
         .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Mod).Assembly)?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
     /// <summary>Where this mod is on GitHub: OWNER/NAME, from the REPOSITORY file.</summary>
-    private static readonly string Repository = ReadRepository();
-    private static string ReadRepository()
+    private static readonly string Repository = Resource("REPOSITORY").Trim();
+    private static string Resource(string name)
     {
-        using var r = new StreamReader(typeof(Mod).Assembly.GetManifestResourceStream("REPOSITORY")!);
-        return r.ReadToEnd().Trim();
+        using var r = new StreamReader(typeof(Mod).Assembly.GetManifestResourceStream(name)!);
+        return r.ReadToEnd();
     }
     /// <summary>Where players get it. The original's setup brings the original's version, and the two don't play together.</summary>
     public static string Home => "github.com/" + Repository;
@@ -46,6 +46,8 @@ public static unsafe class Mod
     public static string PlayerName => _cfg.Name;
     /// <summary>A copy of the game that only runs for a test.</summary>
     public static bool ForTests => _cfg.SaveDirSet;
+    /// <summary>The QCMP folder in the game's.</summary>
+    public static string Folder => _modDir;
     /// <summary>Where this player's own multiplayer files live (player id, inventory copies): the configured save
     /// folder (tests give each copy its own), else the QCMP folder. Never the game's own save folder.</summary>
     public static string PlayerDataDir => _cfg.SaveDir.Length > 0 ? _cfg.SaveDir : _modDir;
@@ -62,6 +64,8 @@ public static unsafe class Mod
             _modDir = modDir;
             _cfg = Config.Load(modDir);
             Log.Init(modDir, _cfg.Tag);
+            if (UpdateSettings(Path.Combine(modDir, "qcmp.ini"))) _cfg = Config.Load(modDir);
+            foreach (var own in new[] { _cfg.Name, _cfg.HostAddress, _cfg.SaveDir }) Log.Private(own);
             Log.Info($"QCMP {Version} starting (protocol {Net.ProtocolVersion}), {_cfg}");
             if (_cfg.Warning.Length > 0) Log.Warn(_cfg.Warning);
             Net.TimeoutMs = _cfg.TimeoutSec * 1000;
@@ -85,6 +89,12 @@ public static unsafe class Mod
         }
     }
 
+    private static bool UpdateSettings(string ini)
+    {
+        try { return OldFiles.Settings(ini, Resource("qcmp.ini")); }
+        catch (Exception e) { Log.Error("the settings stay as they are", e); return false; }
+    }
+
     /// <summary>The game runs without us: nothing sends its saves elsewhere, so it must be able to write them where it always does.
     /// Not with save_dir set: that is there to keep a copy of the game away from the player's own. False if they may still be guarded.</summary>
     private static bool NormalSaves()
@@ -105,7 +115,7 @@ public static unsafe class Mod
     }
 
     /// <summary>A message in the language of Windows: the game's isn't known yet.</summary>
-    private static void Tell(Func<string> text)
+    private static void Tell(Func<string> text, Action? ifYes = null)
     {
         // In the tests nobody clicks it away (the variable: also when it was the settings that couldn't be read), and with
         // role = off nobody waits for Multiplayer.
@@ -113,9 +123,19 @@ public static unsafe class Mod
         try
         {
             Lang.UseWindows();
-            Notice.Show(text());
+            Notice.Show(text(), ifYes);
         }
         catch (Exception e) { Log.Error("notice", e); }
+    }
+
+    /// <summary>The Multiplayer screen with its "Update now" isn't there in a build that the mod isn't for. But the setup is that installed the mod.</summary>
+    private static void TellUpdated()
+    {
+        var setup = Path.Combine(_modDir, Releases.SetupName);
+        bool there = File.Exists(setup); // not if the mod was unpacked by hand
+        Tell(() => Tr("Quadrillion Carrots was updated, and this version of the multiplayer mod is for another version of the game.\n\nThe game runs without the mod until you install a newer version of it.")
+                + "\n\n" + (there ? Tr("Look for a newer version now?") : Trf($"You get it with the newest QCMP-Setup.exe from {Home}.")),
+            there ? () => Updates.StartWithWindows(setup) : null);
     }
 
     /// <summary>The start failed. Half a mod is worse than none: without the hooks of the saves, a client would take its own
@@ -152,7 +172,7 @@ public static unsafe class Mod
                 // The scrambled names may stand for anything else now, also in what writes the saves: touch nothing.
                 Log.Error($"this is another build of the game ({build:x8}) than the one this version of the mod is for ({made:x8}): the mod stays off");
                 NormalSaves();
-                Tell(() => Tr("Quadrillion Carrots was updated, and this version of the multiplayer mod is for another version of the game.\n\nThe game runs without the mod until you install a newer version of it."));
+                TellUpdated();
                 return;
             }
             if (Il2Cpp.IsInitialized) Log.Warn("il2cpp already initialized when we got here (late attach)");
@@ -587,6 +607,7 @@ public static unsafe class Mod
                     w.WriteBoolean("lost", _net.Lost);
                     w.WriteBoolean("host_left", _net.HostLeft);
                     w.WriteNumber("reconnects", _net.Reconnects);
+                    w.WriteNumber("long_breaks", _net.Breaks.Count);
                     w.WriteNumber("session", _net.IsHost ? _net.SessionId : _net.HostSession);
                     w.WriteString("host_version", _net.IsHost ? Version : _net.HostVersion);
                     w.WriteString("rejected_by", _net.RejectedBy);

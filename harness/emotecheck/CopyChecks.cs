@@ -46,7 +46,7 @@ internal static class CopyChecks
 
         // The clock goes wrong. What is from the "future" can't be judged, and what was just made is always the newest.
         check(Are(Left([.. three, new(2001, 1, 1)], new(2001, 1, 1)), [.. three, new(2001, 1, 1)]), "the clock falls back to 2001: nothing goes, least of all the one just made");
-        check(Are(Left([new(2099, 1, 1), .. three], three[^1]).ToList(), [new(2099, 1, 1), .. Left(three, three[^1]).Select(n => DateTime.ParseExact(n, Format, null))]), "one from 2099 takes nobody's place");
+        check(Are(Left([new(2099, 1, 1), .. three], three[^1]), [new(2099, 1, 1), .. Left(three, three[^1]).Select(n => DateTime.ParseExact(n, Format, null))]), "one from 2099 takes nobody's place");
 
         string[] others = ["my world", "2027-03-10_18-00-00 before the boss", "2027-03-10_18-00-00 - Copy", "2027-03-10_18-00-00.part", "2027-13-10_18-00-00", "2027-3-10_18-00-00",
             "2027-03-10", "2027-03-10 18-00-00", " 2027-03-10_18-00-00", "2026-02-30_10-00-00", "0000-00-00_00-00-00", "", ".", ".."];
@@ -201,11 +201,11 @@ internal static class CopyChecks
         WorldCopies.Write = RealWrite;
         check(There()[^1].EndsWith(".part") && Make(t.AddDays(21)) == "made " + Name(t.AddDays(21).AddSeconds(1)) && !There().Any(n => n.EndsWith(".part")), "what a crash left isn't taken for a copy, and goes with the next one");
         File.WriteAllText(copies + " file", "");
-        var (real, blocked) = (copies, 0);
+        var real = copies;
         copies += " file";
-        if (Fails(t) is IOException) blocked++;
+        bool blocked = Fails(t) is IOException;
         copies = real;
-        check(blocked == 1, "the folder can't be made: an error");
+        check(blocked, "the folder can't be made: an error");
 
         // What isn't the mod's. Eleven newer ones push all of these out of the last ten.
         Fresh();

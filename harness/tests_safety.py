@@ -12,7 +12,7 @@ from pathlib import Path
 
 import qc
 import winshot
-from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _converge, _in_gameplay, _log, _new_game, _skip, _stand_up, _world
+from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _converge, _in_gameplay, _kill_proc, _log, _new_game, _skip, _stand_up, _world
 
 
 def _net(ctl) -> dict:
@@ -77,7 +77,7 @@ def test_reconnect(keep: bool = False) -> bool:
 
         # 1. The host crashes. The client notices, keeps playing on its own, and its offline coins don't count.
         _log("killing the host")
-        qc_kill(hp)
+        _kill_proc(hp)
         s = c.wait_for(lambda s: (s.get("net") or {}).get("lost"), "client notices the host is gone", timeout=20)
         ok &= _check(_in_gameplay(s), "client still in its game after losing the host")
         c.call("earn", amount=7)
@@ -199,13 +199,6 @@ def _reconnect_shared() -> bool:
                     pass
     _log("PASS" if ok else "FAIL")
     return bool(ok)
-
-
-def qc_kill(proc) -> None:
-    import subprocess
-    qc.say_heard(proc.pid)
-    subprocess.run(["taskkill", "/F", "/PID", str(proc.pid)], capture_output=True)
-    time.sleep(2)
 
 
 def _mod_log(tag: str) -> str:
@@ -409,19 +402,10 @@ def test_install(keep: bool = False) -> bool:
         ini = tmp / "QCMP" / "qcmp.ini"
         ok &= _check(qc.parse_ini(ini.read_text()).get("role") == "steam", "a new install defaults to role = steam")
 
-        # A settings file from before Steam multiplayer gets upgraded, keeping the player's own choices.
-        ini.write_text(OLD_INI)
+        ini.write_text(OLD_INI)  # the mod itself brings it up to date when it starts: noticecheck.py and emotecheck have that
+        ini.with_name("qcmp.ini.20270101-120000.old").write_text("as the mod leaves one")
         qc.deploy()
-        v = qc.parse_ini(ini.read_text())
-        ok &= _check(v.get("role") == "steam" and v.get("host") == "10.1.2.3" and v.get("port") == "1234" and v.get("name") == "",
-                     f"old settings upgraded (role={v.get('role')} host={v.get('host')} name={v.get('name')!r})")
-        ok &= _check((tmp / "QCMP" / "qcmp.ini.old").read_text() == OLD_INI, "old settings kept in qcmp.ini.old")
-        custom = ini.read_text().replace("role = steam", "role = off")
-        ini.write_text(custom)
-        qc.deploy()
-        ok &= _check(ini.read_text() == custom, "a current settings file is never changed (role = off stays)")
-        ok &= _check(qc.upgrade_ini(OLD_INI.replace("role = off", "role = host"), (qc.ROOT / "dist" / "qcmp.ini").read_text())
-                     .count("role = host") == 1, "an old UDP host setup stays a UDP host")
+        ok &= _check(ini.read_text() == OLD_INI, "a settings file that is there is left alone")
         ok &= _check(not (tmp / "version.dll.qcmp-backup.qcmp-backup").exists(), "redeploying doesn't back up our own files")
 
         qc.undeploy()
@@ -449,8 +433,8 @@ def _setup(*args, log: Path) -> int:
 
 
 def test_setup(keep: bool = False) -> bool:
-    """QCMP-Setup.exe in a scratch game folder (no game needed): install over another mod's version.dll and an old
-    settings file, update, uninstall with the copy it leaves in QCMP (keeping player data), and the Steam lookup."""
+    """QCMP-Setup.exe in a scratch game folder (no game needed): install over another mod's version.dll and the player's
+    settings, update, uninstall with the copy it leaves in QCMP (keeping player data), and the Steam lookup."""
     ok = True
     tmp = Path(tempfile.mkdtemp(prefix="qcmp-setup-"))
     outside = Path(tempfile.mkdtemp(prefix="qcmp-outside-"))
@@ -471,15 +455,11 @@ def test_setup(keep: bool = False) -> bool:
         ok &= _check((tmp / "QCMP" / "qcmp.dll").read_bytes() == (qc.BUILD / "qcmp" / "qcmp.dll").read_bytes(), "qcmp.dll installed")
         ok &= _check((tmp / "QCMP" / "QCMP-Setup.exe").exists() and (tmp / "QCMP" / "README.txt").exists(), "setup copy and README in QCMP")
         ok &= _check(not (tmp / "steam_appid.txt").exists(), "no steam_appid.txt for players")
-        v = qc.parse_ini((tmp / "QCMP" / "qcmp.ini").read_text())
-        ok &= _check(v.get("role") == "steam" and v.get("host") == "10.1.2.3" and v.get("name") == "",
-                     f"old settings upgraded, choices kept (role={v.get('role')} host={v.get('host')} name={v.get('name')!r})")
-        ok &= _check((tmp / "QCMP" / "qcmp.ini.old").read_text() == OLD_INI, "old settings kept in qcmp.ini.old")
+        ok &= _check((tmp / "QCMP" / "qcmp.ini").read_text() == OLD_INI, "settings that are there are left alone")
+        (tmp / "QCMP" / "qcmp.ini.20270101-120000.old").write_text("as the mod leaves one")
 
-        custom = (tmp / "QCMP" / "qcmp.ini").read_text().replace("role = steam", "role = off")
-        (tmp / "QCMP" / "qcmp.ini").write_text(custom)
         ok &= _check(_setup(*base, log=log) == 0, "installing again (update) exits 0")
-        ok &= _check((tmp / "QCMP" / "qcmp.ini").read_text() == custom, "an update keeps the player's settings")
+        ok &= _check((tmp / "QCMP" / "qcmp.ini").read_text() == OLD_INI, "an update keeps the player's settings")
         ok &= _check((tmp / "version.dll.qcmp-backup").read_bytes() == b"someone else's version.dll"
                      and not (tmp / "version.dll.qcmp-backup.qcmp-backup").exists(), "an update doesn't back up our own files")
 

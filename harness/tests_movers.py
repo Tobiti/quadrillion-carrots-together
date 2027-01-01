@@ -8,8 +8,8 @@ import time
 
 import qc
 import winshot
-from pad import Pad, all_off
-from tests import HOST_CTRL, _carrots, _dist, _joined, _log, _new_game, _open_gates, _peer, _skip, _stand_up, _world, start_pair
+from pad import Pad
+from tests import HOST_CTRL, _carrots, _check, _dist, _joined, _log, _new_game, _open_gates, _peer, _skip, _stand_up, _wait, _world, start_pair
 
 
 def _host_only():
@@ -48,12 +48,12 @@ def _flight(ctl, near, radius=12.0):
 def _landed(a, b, at, radius=12.0) -> tuple:
     """What lies there in both games, as soon as nothing flies any more and it is the same, or after 10 seconds as it is then."""
     time.sleep(1)  # a blast launches them one after the other
-    deadline = time.time() + 9
-    while True:
-        x, y = _flight(a, at, radius), _flight(b, at, radius)
-        if time.time() > deadline or not x["flying"] + y["flying"] and all(x[k] == y[k] for k in ("lying", "lying_hash", "ground_hash")):
-            return x, y
-        time.sleep(0.4)
+    look = lambda: (_flight(a, at, radius), _flight(b, at, radius))
+
+    def there():
+        x, y = look()
+        return not x["flying"] + y["flying"] and all(x[k] == y[k] for k in ("lying", "lying_hash", "ground_hash")) and (x, y)
+    return _wait(there, 9) or look()
 
 
 def test_flight(keep: bool = False) -> bool:
@@ -127,7 +127,6 @@ def test_flight(keep: bool = False) -> bool:
         _log(f"FAIL: {e}")
         ok = False
     finally:
-        all_off(h, c)
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")
@@ -165,7 +164,6 @@ def _at_rest(ctl, *ids) -> None:
 
 def test_boxes(keep: bool = False) -> bool:
     """A carrot box spawned, carried, dropped and sold by different players is the same box for both."""
-    from tests import _check  # defined after tests.py imports this module
     ok = True
     hp, cp, h, c = start_pair()
     try:
@@ -345,7 +343,7 @@ def test_robots(keep: bool = False) -> bool:
             if not res.get("purchased"):
                 _log(f"FAIL: {who} couldn't buy robot {r['id'][:8]}")
                 ok = False
-        _wait_for(lambda: all(x[r["id"]]["purchased"] for x in (_robots(h)[0], _robots(c)[0]) for r in near), 5)
+        _wait(lambda: all(x[r["id"]]["purchased"] for x in (_robots(h)[0], _robots(c)[0]) for r in near), 5)
         # Already bought elsewhere: pressing E on the other side mustn't sell it again.
         coins = _world(h)["coins"]
         for i, r in enumerate(near[:2]):
@@ -432,7 +430,7 @@ def test_robotrest(keep: bool = False) -> bool:
             return (_robots(h)[1]["robot_poses_sent"] - a) / (time.time() - t) / len(near)
 
         start = places()
-        ok &= _check(_wait_for(lambda: walked(start), 40), "a bought robot walks")
+        ok &= _check(_wait(lambda: walked(start), 40), "a bought robot walks")
         still(True)
         time.sleep(1)
         cp, c = _start_client()
@@ -447,11 +445,11 @@ def test_robotrest(keep: bool = False) -> bool:
         # Their last steps get lost: nothing the host sends arrives until they stand again.
         still(False)
         start = places()
-        ok &= _check(_wait_for(lambda: walked(start), 40), "a robot walks again")
+        ok &= _check(_wait(lambda: walked(start), 40), "a robot walks again")
         start = places()
         _tune(c, timeout=30)  # the client hears nothing for a while: that isn't a lost host
         _tune(h, sim_kbps=100_000, sim_loss=1.0)
-        _wait_for(lambda: walked(start), 8)
+        _wait(lambda: walked(start), 8)
         still(True)
         time.sleep(1.5)
         _log(f"while nothing arrives: up to {apart():.2f} m off")
@@ -489,7 +487,7 @@ def test_robotbox(keep: bool = False) -> bool:
         for held in (False, True):
             me = c.call("state")["player"]["pos"]
             bid = h.call("spawn_box", pos=[me[0] + 1.5, me[1] + 1.5, me[2]], amount=5)["id"]
-            if not _wait_for(lambda: bid in _boxes(c), 10):
+            if not _wait(lambda: bid in _boxes(c), 10):
                 _log("FAIL: the client has no box")
                 return False
             time.sleep(1.5)
@@ -516,11 +514,11 @@ def test_robotbox(keep: bool = False) -> bool:
             else:
                 _log("FAIL: the robot couldn't take it")
                 ok = False
-            if not _wait_for(lambda: bid not in _boxes(c), 10):
+            if not _wait(lambda: bid not in _boxes(c), 10):
                 _log("FAIL: the client keeps a box that is gone")
                 ok = False
             nxt = h.call("spawn_box", pos=[me[0] + 1.5, me[1] + 1.5, me[2]], amount=5)["id"]
-            _wait_for(lambda: nxt in _boxes(c), 10)
+            _wait(lambda: nxt in _boxes(c), 10)
             time.sleep(1.5)
             r = c.call("box", id=nxt, action="carry")
             if not r.get("carried"):
@@ -608,7 +606,7 @@ def test_creatures(keep: bool = False) -> bool:
             ok = False
         r = c.call("creature", id=cid, action="catch")
         _log(f"client catches it: {r}")
-        _wait_for(lambda: cid not in _creatures(h) and cid not in _creatures(c), 6)
+        _wait(lambda: cid not in _creatures(h) and cid not in _creatures(c), 6)
         time.sleep(0.5)  # and what it gives has arrived
         a, b = _creatures(h).get(cid), _creatures(c).get(cid)
         _log(f"after catching: host={a} client={b}")
@@ -745,7 +743,7 @@ def test_creaturesfar(keep: bool = False) -> bool:
             time.sleep(0.5)
         time.sleep(1.5)
         c.call("creature", id=cid, action="catch")
-        _wait_for(lambda: cid not in _creatures(h) and cid not in _creatures(c), 6)
+        _wait(lambda: cid not in _creatures(h) and cid not in _creatures(c), 6)
         time.sleep(0.5)  # and what it gives has arrived
         got = [x.call("inventory")["inventory"].get("mandragoras") for x in (h, c)]
         _log(f"caught: host and client have {got}")
@@ -811,7 +809,7 @@ def test_drops(keep: bool = False) -> bool:
                 ok = False
         # Dug up for the client, while the host has them nowhere, neither in the ground nor dug up.
         gone, dug = h.call("lose_planted", pos=at, count=2)["lost"], c.call("lose_planted", pos=at, count=2, dug=True)["lost"]
-        same = _wait_for(lambda: _dug_by_world(h) == _dug_by_world(c), 50)
+        same = _wait(lambda: _dug_by_world(h) == _dug_by_world(c), 50)
         _log(f"nowhere at the host {gone}, dug up for the client {dug}: dug up now {_dug_by_world(h)} and {_dug_by_world(c)}")
         if len(gone) != 2 or gone != dug or not same:
             _log("FAIL: the host doesn't know that they were dug up")
@@ -849,7 +847,7 @@ def test_robotcarry(keep: bool = False) -> bool:
         for o in others:
             h.call("robot_call", id=o, method="Interact")
         # 1.0.8: the client must be able to lift a robot the host is busy running (its copy is a frozen puppet).
-        busy = _wait_for(lambda: _robots(h)[0][rid]["state"] not in ("IdleState", ""), 30)
+        busy = _wait(lambda: _robots(h)[0][rid]["state"] not in ("IdleState", ""), 30)
         _log(f"robot state on the host: {_robots(h)[0][rid]['state']} (busy: {busy}); client puppets {_robots(c)[1]['robots_puppeted']}")
         # Control: the host, who runs the robot, lifts it and puts it back down (the same commands the client uses).
         hpos = _robots(h)[0][rid]["pos"]
@@ -871,7 +869,7 @@ def test_robotcarry(keep: bool = False) -> bool:
             ok = False
         far = [pos[0] + 12, pos[1] + 0.5, pos[2] + 6]
         c.call("teleport", pos=far)
-        _wait_for(lambda: _dist((there := _robots(h)[0][rid]["pos"]), _robots(c)[0][rid]["pos"]) <= 2.0 and _dist(there, pos) >= 5, 6)
+        _wait(lambda: _dist((there := _robots(h)[0][rid]["pos"]), _robots(c)[0][rid]["pos"]) <= 2.0 and _dist(there, pos) >= 5, 6)
         cpos, hpos = _robots(c)[0][rid]["pos"], _robots(h)[0][rid]["pos"]
         _log(f"carried: client sees it at {cpos}, host at {hpos} ({_dist(cpos, hpos):.2f} m apart)")
         if _dist(cpos, hpos) > 2.0 or _dist(hpos, pos) < 5:
@@ -879,8 +877,6 @@ def test_robotcarry(keep: bool = False) -> bool:
             ok = False
         # The robots nobody carries: once one has walked a few metres on the host, the client must have seen it walk.
         seen, ran = _robots(c)[0], _robots(h)[0]
-
-        from tests import _wait  # defined after tests.py imports this module
 
         def walked() -> list:
             now = _robots(h)[0]
@@ -892,7 +888,7 @@ def test_robotcarry(keep: bool = False) -> bool:
 
         if gone := _wait(walked, 60):
             o = gone[0]
-            good = _wait_for(follows, 6)
+            good = _wait(follows, 6)
             _log(f"meanwhile robot {o[:8]} is at {_robots(h)[0][o]['pos']} on the host and at {_robots(c)[0][o]['pos']} on the client")
             if not good:
                 _log("FAIL: the other robots stand still for the client while it carries one")
@@ -961,7 +957,6 @@ def test_robotcarry(keep: bool = False) -> bool:
         _log(f"FAIL: {e}")
         ok = False
     finally:
-        all_off(c)
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")
@@ -1018,7 +1013,6 @@ def test_pause(keep: bool = False) -> bool:
         _log(f"FAIL: {e}")
         ok = False
     finally:
-        all_off(h)
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")
@@ -1053,7 +1047,7 @@ def test_elevator(keep: bool = False) -> bool:
                 if a["floor"] != floor or b["floor"] != floor:
                     return False
                 return not lift["enabled"] or (not a["moving"] and not b["moving"] and _dist(a["pos"], b["pos"]) < 0.3)
-            res = _wait_for(same, timeout)
+            res = _wait(same, timeout)
             a, b = _lifts(h)[lid], _lifts(c)[lid]
             _log(f"after {who}'s call to floor {floor}: host floor {a['floor']} at {a.get('pos')}, "
                  f"client floor {b['floor']} at {b.get('pos')}")
@@ -1094,7 +1088,7 @@ def test_elevator(keep: bool = False) -> bool:
 def test_elevatorjoin(keep: bool = False) -> bool:
     """An elevator called while someone is still loading the world goes where it was called: the one who joins doesn't send
     it back to the floor in their copy of the world."""
-    from tests import _begin_client, _check, _in_gameplay, _start_host  # defined after tests.py imports this module
+    from tests import _begin_client, _in_gameplay, _start_host  # defined after tests.py imports this module
     ok = True
     try:
         hp, h = _start_host(fresh=True)
@@ -1107,14 +1101,14 @@ def test_elevatorjoin(keep: bool = False) -> bool:
         sent = h.call("state")["net"]["join"]["worlds_sent"]
         cp, c = _begin_client()
         # The world is on its way, with the elevator at its old floor in it.
-        ok &= _check(_wait_for(lambda: h.call("state")["net"]["join"]["worlds_sent"] > sent, 240), "the host sent its world")
+        ok &= _check(_wait(lambda: h.call("state")["net"]["join"]["worlds_sent"] > sent, 240), "the host sent its world")
         _log(f"host calls elevator {lid} from floor {lift['floor']} to {floor}: {h.call('elevator_call', id=lid, floor=floor)}")
-        ok &= _check(_wait_for(lambda: _lifts(h)[lid]["floor"] == floor, 2), "the host's elevator is on its way there")
+        ok &= _check(_wait(lambda: _lifts(h)[lid]["floor"] == floor, 2), "the host's elevator is on its way there")
         early = c.call("state")
         ok &= _check(not _in_gameplay(early) or early["net"]["join"]["status"] != "joined", "the client is still loading then")
         calls = c.call("elevators", timeout_ms=60000)["calls_sent"]
         c.wait_for(_joined, "client joined", timeout=240)
-        same = _wait_for(lambda: _lifts(c)[lid]["floor"] == floor, 15)
+        same = _wait(lambda: _lifts(c)[lid]["floor"] == floor, 15)
         time.sleep(3)
         hf, cf, more = _lifts(h)[lid]["floor"], _lifts(c)[lid]["floor"], c.call("elevators")["calls_sent"] - calls
         ok &= _check(same and hf == floor and cf == floor and more == 0,
@@ -1147,7 +1141,7 @@ def test_explosion(keep: bool = False) -> bool:
             sent0, _ = counts(a)
             _, shown0 = counts(b)
             _log(f"{name} grenade goes off: {a.call('explode', pos=[me[0] + 4, me[1], me[2]])}")
-            seen = _wait_for(lambda: counts(b)[1] == shown0 + 1, 8)
+            seen = _wait(lambda: counts(b)[1] == shown0 + 1, 8)
             time.sleep(1)
             sent, shown = counts(a)[0], counts(b)[1]
             _log(f"{name}: sent {sent - sent0}, the other side showed {shown - shown0}")
@@ -1186,7 +1180,7 @@ def test_blastpickup(keep: bool = False) -> bool:
             res = c.call("dig", pos=at, radius=2.5, tool=tool)
             if not res.get("ok"):
                 continue
-            if _wait_for(lambda: _world(c).get("carrots", 0) > carrots0, 3):
+            if _wait(lambda: _world(c).get("carrots", 0) > carrots0, 3):
                 used = tool
                 res["picked_up"] = _world(c).get("carrots", 0) - carrots0
                 break
@@ -1213,19 +1207,9 @@ def test_blastpickup(keep: bool = False) -> bool:
     return bool(ok)
 
 
-def _wait_for(pred, timeout: float):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if pred():
-            return True
-        time.sleep(0.3)
-    return False
-
-
 def test_beacon(keep: bool = False) -> bool:
     """The robot beacon is one for everyone: whoever places it last, both games show only that one and the host's
     robots go to it."""
-    from tests import _check, _wait  # defined after tests.py imports this module
     ok = True
     hp, cp, h, c = start_pair()
     try:

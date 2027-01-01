@@ -287,6 +287,8 @@ internal static unsafe partial class Sync
     /// <summary>Host: blocks that clients asked for. to = -1: only those named, with their bits; from is a number that goes back with them.
     /// Else the hashes of all from..to that differ.</summary>
     private static List<(byte origin, string name, int from, int to, Dictionary<int, uint> theirs)> _asks = [];
+    private static bool _toldOff; // that the check stopped for a manager
+    public static bool UnreadableForTest;
     private static float _nextLook, _nextAnswer;
     private static int _messageNo, _fixFrame, _fixedPlanted;
     private static long _lookTicks, _lookWorst, _looks, _blocksAsked, _blocksSent;
@@ -298,6 +300,7 @@ internal static unsafe partial class Sync
         NotLaunched.Clear();
         Checks.Clear();
         _asks.Clear();
+        _toldOff = false;
     }
 
     private static ManagerCheck CheckOf(string name) => Checks.TryGetValue(name, out var c) ? c : Checks[name] = new();
@@ -328,11 +331,16 @@ internal static unsafe partial class Sync
     private static bool Fill(CarrotView view, nint manager, string name, ManagerCheck c, bool all = false)
     {
         if (c.Misses >= MaxMisses) return false;
-        if (!ReadBitSet(*(nint*)(manager + _cmbCollectedOff), view))
+        if (UnreadableForTest || !ReadBitSet(*(nint*)(manager + _cmbCollectedOff), view))
         {
             if (++c.Misses is 1 or MaxMisses)
                 Log.Warn($"carrot check: can't read the list of dug-up carrots of '{name}' " +
                          (c.Misses == 1 ? "right now, trying again" : "in this game version; the check is off for it"));
+            if (c.Misses == MaxMisses && !_toldOff)
+            {
+                _toldOff = true;
+                Chat.Notice(Tr("The mod can't compare the carrots with the other players' any more. If some are missing, or only you see them, go back to the main menu and into this world again."));
+            }
             return false;
         }
         c.Misses = 0;

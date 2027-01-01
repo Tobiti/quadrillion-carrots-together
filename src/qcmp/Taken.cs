@@ -195,7 +195,7 @@ internal static unsafe partial class Sync
         inv = inv.WithAllOf(new PlayerInv { ByField = new int[world == 0 ? 0 : WorldFields(world).Count] });
         int put = fields.Count(inv.PutIn);
         _players[player] = inv;
-        Log.Info($"players: {put} carrot(s) that {inv.Name} took last are in their bag, before they report it");
+        Log.Info($"players: {put} carrot(s) that {Log.Private(inv.Name)} took last are in their bag, before they report it");
     }
 
     // ---------------------------------------------------------------- too late

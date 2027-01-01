@@ -9,6 +9,7 @@ import http.server
 import io
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -151,7 +152,7 @@ def unpack(zip_: bytes, version: str, game: Path) -> None:
 class GitHub:
     """A stand-in for the releases page: `version`, its zip, and what goes wrong with it; or only an `answer` (HTTP status, text)."""
 
-    def __init__(self, version: str = "", zip_: bytes = b"", slow: float = 0, wrong: bool = False, answer: tuple[int, str] | None = None, setup: bytes = b""):
+    def __init__(self, version: str = "", zip_: bytes = b"", slow: float = 0, wrong: bool = False, answer: tuple[int, str] | None = None, setup: bytes = b"", page: str = ""):
         me = self
         self.fetched = False  # the setup
         zip_ = stamped(zip_, version) if zip_ else zip_
@@ -162,7 +163,7 @@ class GitHub:
 
             def do_GET(self):
                 sha = hashlib.sha256(b"else" if wrong else zip_).hexdigest()
-                body = zip_ if self.path == "/zip" else answer[1].encode() if answer else json.dumps({"tag_name": "v" + version, "assets": [
+                body = zip_ if self.path == "/zip" else answer[1].encode() if answer else json.dumps({"tag_name": "v" + version, "body": page, "assets": [
                     {"name": "QCMP-mod.zip", "digest": "sha256:" + sha, "browser_download_url": me.url + "/zip"},
                     {"name": "QCMP-Setup.exe", "digest": "sha256:" + hashlib.sha256(setup).hexdigest(), "browser_download_url": me.url + "/setup"}]}).encode()
                 if self.path == "/setup":
@@ -225,12 +226,15 @@ def main(out: Path) -> int:
         s.click(PRIMARY)
         done(s)
         check(s.text(STATUS).startswith("Done!") and dll.exists(), "installs it")
+        ini = game / "QCMP" / "qcmp.ini"
+        check(ini.read_bytes() == (qc.ROOT / "dist" / "qcmp.ini").read_bytes(), "with its settings")
+        ini.write_bytes(mine_ini := "role = off\nname = Möhre\n".encode())
         check(s.text(PRIMARY) == "Repair" and s.enabled(REMOVE), "then offers to repair or uninstall")
         s.picture(out / "2-installed.png")
         dll.write_bytes(b"broken")
         s.click(PRIMARY)
         s.wait(lambda: dll.stat().st_size > 1000 and s.enabled(PRIMARY), "the repair")
-        check(True, "repairs a broken file")
+        check(ini.read_bytes() == mine_ini, "repairs a broken file, and leaves the player's settings alone")
 
     nothing = GitHub(answer=(404, '{"message": "Not Found"}'))
     for other, offer in (("0.9.9", "Update to"), (newer, "Install")):  # an older one, and one of another project that counts on its own
@@ -269,6 +273,32 @@ def main(out: Path) -> int:
         done(s)
         check("download failed" in s.text(STATUS) and newer in s.text(INSTALLED), "refuses a file that doesn't match its checksum")
         s.picture(out / "5-failed.png")
+
+    # After an update of the game. Its GameAssembly.dll only has to say when it was made.
+    stamp = int(qc.game_stamp(), 16)
+    of = lambda build: (game / "GameAssembly.dll").write_bytes(b"MZ".ljust(0x3C, b"\0") + struct.pack("<I4sII", 0x40, b"PE\0\0", 0, build))
+    made_for = lambda build: "What's new: a button of the game (the big one)\n\n" + qc.made_for(f"{build:08x}")
+    newer_mod, for_newer, no_mod = "Check your internet connection", "Let Steam update the game first", "There is no version of the mod for your version of the game yet"
+    for name, build, hub, said in (
+            ("this build of the game", stamp, GitHub(mine, zip_, page=made_for(stamp)), ""),
+            ("a newer one, without internet", stamp + 9, None, newer_mod),
+            ("a newer one, and no newer version of the mod", stamp + 9, GitHub(mine, zip_, page=made_for(stamp)), no_mod),
+            ("a newer one, and the newest version is for an older one too", stamp + 9, GitHub("10.0.0", zip_, page=made_for(stamp + 5)), no_mod),
+            ("a newer one, and the newest version is for it", stamp + 9, GitHub("10.0.1", zip_, page=made_for(stamp + 9)), ""),
+            ("a newer one, and the newest version doesn't say what it is for", stamp + 9, GitHub("10.0.2", zip_), ""),
+            ("one that is too old for the newest version", stamp, GitHub("10.0.3", zip_, page=made_for(stamp + 9)), for_newer)):
+        of(build)
+        with Setup(*base, f"/releases={hub.url + '/latest' if hub else NOWHERE}") as s:
+            ready(s)
+            before = s.text(STATUS)
+            s.click(PRIMARY)
+            s.wait(lambda: s.text(STATUS) != before or said, "the start")
+            done(s)
+            after = s.text(STATUS)
+            check(said in before and bool(before) == bool(said) and (said in after if said else after.startswith("Done!")), f"{name}: {before!r}, then {after[:40]!r}")
+            if said:
+                s.picture(out / f"8-{'internet' if said == newer_mod else 'older' if said == for_newer else 'none'}.png")
+    (game / "GameAssembly.dll").unlink()
 
     for lang in ("ja", "de", "ru"):
         with Setup(*base, f"/releases={NOWHERE}", lang=lang) as s:

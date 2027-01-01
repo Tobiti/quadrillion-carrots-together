@@ -26,12 +26,12 @@ def _maker():
 
 
 def test_modemotes(keep: bool = False) -> bool:
-    folder = qc.GAME_DIR / "QCMP" / "mods"
+    folder = qc.MODS
     horn = qc.ROOT / "build" / "examples" / "HornExample.zip"
     if not horn.exists():
         _log(f"FAIL: build {horn} first (examples/build.cmd horn HornExample)")
         return False
-    if folder.exists() and any(p.name not in (".cache", "data") for p in folder.iterdir()):
+    if qc.own_mods():
         _log(f"FAIL: {folder} isn't empty; this test doesn't touch your own mods")
         return False
     if (folder / "data" / "HornExample" / "honks.txt").exists():
