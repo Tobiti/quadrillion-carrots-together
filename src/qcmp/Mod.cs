@@ -550,6 +550,9 @@ public static unsafe class Mod
     public static nint PlayerObject(int id) => id == (_net?.MyId ?? 0) ? LivePlayer() is not 0 and var p ? Unity.ComponentGameObject(p) : 0
         : id is >= 0 and < 255 && Avatars.TryGetValue((byte)id, out var av) && av.Alive ? av.Object : 0;
 
+    /// <summary>What another player's figure holds; 0 if it holds nothing, or isn't there.</summary>
+    public static nint ToolObject(byte id) => Avatars.TryGetValue(id, out var av) && av.Alive ? av.ToolObject : 0;
+
     public static void PlayEmote(byte player, byte emote)
     {
         if (player == _net?.MyId) OwnBody.PlayEmote(emote);

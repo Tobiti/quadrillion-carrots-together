@@ -279,6 +279,7 @@ class W(byte me, bool more = true)
         Part.Bits => B(_more ? (byte)5 : (byte)0).Raw(_more ? 16 : 0),
         Part.Level => I(3, 0, 10_001),
         Part.Blast => F(6, -1, 5000),
+        Part.Speed => Vec(1001, -5000),
         Part.Damage => Any(float.PositiveInfinity, float.NaN, -5),
         Part.NotNegative => F(0, -1),
         Part.Positive => F(35, 0, -1),

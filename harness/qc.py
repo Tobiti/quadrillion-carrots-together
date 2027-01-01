@@ -524,7 +524,7 @@ SHARED = {
     "two": ["carrotcheck", "takenonce", "alone", "inventory", "boss", "bossloot", "settlebig", "copies", "bossjoin", "soldonce", "lastpickup",
             "presence", "tweaks", "economy", "hatch", "world", "explosion",  # SAME_WORLD
             "paytwice", "emotes", "update", "door", "contest", "propeller", "interactables", "worlds", "race", "robotrest", "handover", "robots",
-            "friendhosts", "tally", "objectives", "ipjoin", "reconnect", "hold", "bigjoin", "robotcollect", "boxonce", "pausemenu", "creaturesfar", "join",
+            "friendhosts", "tally", "objectives", "ipjoin", "reconnect", "hold", "grenades", "bigjoin", "robotcollect", "boxonce", "pausemenu", "creaturesfar", "join",
             "boxjoin", "map", "avatar", "emotepad", "boxes", "robotbox", "tool", "robotcarry", "flight", "drops", "buysellpoint", "fieldsettle",
             "toughness", "creatures", "elevator", "chat", "pad", "beacon", "pings", "expansion", "purchases", "carrots", "badnet", "pause",
             "elevatorjoin", "blastpickup", "popup"],

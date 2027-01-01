@@ -169,6 +169,16 @@ and takes out what isn't so any more.
 - The mod itself brings an old qcmp.ini up to date (`OldFiles.Settings`), also for who unzips it by hand. Pre-Steam files (role = off,
   name = Player) are written anew and kept as qcmp.ini.TIME.old; any other only gets what is new at its end. `qc.py package` makes the zip.
 
+## Grenades of the others
+- Every grenade starts in `GrenadeProjectile.Launch(velocity, tool, radius, isCluster, lifetime, onExplosion)`: the launcher's, the three it splits into, and
+  the bombs of an air strike (told apart by the tool's class). It has no drag and goes off at the first contact after 0.05 s. In water it only sinks with
+  a splash, and no explosion is told.
+- Unity's physics change the speed first, then the place. After time t the fall is g*t*(t + 0.02)/2, not g*t*t/2: 0.36 m more after 3 s.
+- `GrenadeLauncher_Fire` is a 2D sound: played "at a place" it is equally loud everywhere. A clone of the `SoundEffect` with `Is3D`, `MinDistance` and
+  `MaxDistance` set works with the same `AudioService.PlayAt` (read from the code, not heard yet).
+- To clone a game object for its looks only, instantiate it under an inactive parent so that no script awakes, then `DestroyImmediate` the scripts first, then
+  colliders and Rigidbody.
+
 ## Pointing at places
 - The game aims through the static class `bn` (our name `PlayerAim`): `bym(Camera)` is the ray through the crosshair, whose height depends on a setting.
   The camera is `Game.get_Camera()`.

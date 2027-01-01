@@ -12,6 +12,11 @@
   Who leaves and comes back goes on counting, and the page stays until the next session, also at the main menu.
 - New: your friends are on the game's map, each with an arrow in their colour that shows where they look, and their name. As with
   everything on it, you see them on the layer they are in: the surface, the cave or the island.
+- New: point at a place. Press the middle mouse button, and for 8 seconds everyone sees a mark in your colour where you looked, with your
+  name and how far it is, through walls and from afar, and on the map. Change the key in the game's Settings, at the bottom of the Controls
+  tab, or with `ping_key` in qcmp.ini. With a controller choose **Point here** on the emote wheel.
+- New: you see and hear your friends fire the grenade launcher, and their grenades fly through the air until they go off. Before, there
+  was only the explosion.
 - When the host's Steam loses its connection for a while, everyone played on, but new friends didn't find the game any more and
   invitations led nowhere. Now the host's game goes back into its Steam lobby by itself, or makes a new one and the friends come along.
   Who is in the game notices nothing. An invitation from before leads to the friend's present game, if Steam says whose it was.
@@ -20,9 +25,6 @@
   had no internet for up to about three minutes.
 - Fixed: hosting or joining that was cancelled before Steam had answered could leave you in a Steam lobby that nobody plays in.
 - Friends who play together are one line in the list of games to join, not one for each of them.
-- New: point at a place. Press the middle mouse button, and for 8 seconds everyone sees a mark in your colour where you looked, with your
-  name and how far it is, through walls and from afar, and on the map. Change the key in the game's Settings, at the bottom of the Controls
-  tab, or with `ping_key` in qcmp.ini. With a controller choose **Point here** on the emote wheel.
 
 ## 1.0.2.5 (2027-01-01)
 

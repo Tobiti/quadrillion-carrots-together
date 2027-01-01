@@ -23,6 +23,7 @@ internal sealed class Group(string key, string name = "", By? by = null)
 ///   - Elevators: everybody rides their own, and opens the hatches with the same lever.
 ///   - Propellers and the beacon: everybody has their own. Robots go by the host's.
 ///   - What everyone did (Tally.cs): nothing in the world goes by it. Without it there is no harvest contest either.
+///   - Grenades of the others: one only sees them go off.
 /// Nothing else may be missing: creatures, robots, loose carrots, rafts and the like change what is saved, and would go apart from world
 /// to world. If one of their names isn't there the mod doesn't start. In doubt a new part belongs to those.
 /// </summary>
@@ -34,6 +35,7 @@ internal static class Groups
         Propellers = new("propellers", "Shared propellers", By.Propellers),
         Beacon = new("beacon", "The shared beacon", By.Beacons),
         Tally = new("tally", "What everyone did this evening", By.Tally),
+        Shots = new("shots", "Seeing friends' grenades fly", By.Shots),
         Intro = new("intro", "Skipping the intro"),
         OwnBody = new("own_body", "See your own body"),
         Map = new("map", "Friends on the map"),
@@ -41,7 +43,7 @@ internal static class Groups
         Goodbye = new("goodbye"), // the others wait for a timeout then
         Menu = new("menu"); // only without Steam: with it there is no playing together without the menu
 
-    public static readonly Group[] All = [Boss, Elevators, Propellers, Beacon, Tally, Intro, OwnBody, Map, Pings, Goodbye, Menu];
+    public static readonly Group[] All = [Boss, Elevators, Propellers, Beacon, Tally, Shots, Intro, OwnBody, Map, Pings, Goodbye, Menu];
 
     /// <summary>Starts one of them: with all of its hooks or, if anything fails, with none. False: it is off.</summary>
     public static bool Start(Group group, Action init)

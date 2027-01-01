@@ -353,6 +353,7 @@ internal static unsafe partial class Sync
                 if (world == 0) return true;
                 Il2Cpp.Invoke(_explosionVfx, world, (nint)(&p), (nint)(&n), (nint)(&radius), (nint)(&sound));
                 ExplosionsShown++;
+                ShotWentOff(_remoteBy, p);
                 return true;
             }
             case Ev.CarrotMoved:
