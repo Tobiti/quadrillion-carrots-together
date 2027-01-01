@@ -71,8 +71,8 @@ def test_carryon(keep: bool = False) -> bool:
         h.call("tweaks", set={"friends_may_host": 1})
         ok &= _check(bool(_wait(lambda: _mp(a)["world_of"] == _mp(b)["world_of"] == "three-host", 15)), "the host allows it: both friends hear it")
         h.call("earn", amount=40)
-        h.call("set_inv", carrots=5, keys=3)
-        for ctl, field, n in ((a, 35, 4), (b, 35, 2)):
+        h.call("add_key", amount=3)
+        for ctl, field, n in ((h, 35, 5), (a, 35, 4), (b, 35, 2)):
             ctl.call("collect", field=field, amount=n)
         b.call("add_key", amount=1)
         _save(h, saves[0] / "Game" / "World.bin")

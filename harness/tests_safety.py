@@ -223,8 +223,9 @@ def test_hold(keep: bool = False) -> bool:
             _tune(ctl, timeout=4, hold=120)
             ctl.call("add_key", amount=3)
         h.call("earn", amount=200_000)
-        ok &= _settled(h, c, "earning")
         gates = sorted((g for g in h.call("list", kind="gate")["items"] if not g["unlocked"]), key=lambda g: tests._dist(g["pos"], me))
+        gates.remove(tests._open_gate(h, gates))  # the others only open once the first one is
+        ok &= _settled(h, c, "earning")
         slots = [s for s in h.call("slots")["items"] if not s["purchased"]]
         was = _net(c)["reconnects"]
         opened = lambda ctl, g: g["id"] in _objects(ctl)["gates_unlocked"]
@@ -261,13 +262,13 @@ def test_hold(keep: bool = False) -> bool:
         c.call("earn", amount=7)
         h.call("earn", amount=11)
         c.call("collect", field=35, amount=4)
-        c.call("interact", kind="gate", id=gates[0]["id"])
-        h.call("interact", kind="gate", id=gates[1]["id"])
+        by_c = tests._open_gate(c, gates)
+        by_h = tests._open_gate(h, [g for g in gates if g is not by_c])
         time.sleep(1)
-        ok &= _check(opened(c, gates[0]) and not opened(h, gates[0]) and opened(h, gates[1]) and not opened(c, gates[1]), "neither hears of the other")
+        ok &= _check(opened(c, by_c) and not opened(h, by_c) and opened(h, by_h) and not opened(c, by_h), "neither hears of the other")
         h.call("save")
         back(t0, 20)
-        ok &= _check(all(opened(ctl, g) for ctl in (h, c) for g in gates[:2]), "both gates are open for both")
+        ok &= _check(all(opened(ctl, g) for ctl in (h, c) for g in (by_c, by_h)), "both gates are open for both")
         ok &= _check(abs(_world(h)["coins"] - coins - 18) < 0.01, f"both got their coins once: {coins} -> {_world(h)['coins']}")
         ok &= _changed("20 s", "the host", hs, _stuff(h), keys=-1)
         ok &= _changed("20 s", "the client", cs, _stuff(c), keys=-1)
@@ -278,13 +279,14 @@ def test_hold(keep: bool = False) -> bool:
         # 2. Both open the same gate and buy the same tool.
         hs, cs, hw, cw = _stuff(h), _stuff(c), _world(h), _world(c)
         t0 = cut()
+        left = [g for g in gates if g not in (by_c, by_h)]
         for ctl in (c, h):  # the client first: the host's counts all the same
-            ctl.call("interact", kind="gate", id=gates[2]["id"])
+            left = [tests._open_gate(ctl, left)]
             ctl.call("buy_tool", tool=slots[0]["tool"])
             time.sleep(3)
         back(t0, 60)
         price, paid = _world(h)["coins_paid"] - hw["coins_paid"], hw["coins"] - _world(h)["coins"]
-        ok &= _check(all(opened(ctl, gates[2]) and slots[0]["tool"] in _objects(ctl)["tools_unlocked"] for ctl in (h, c)), "both have the gate and the tool")
+        ok &= _check(all(opened(ctl, left[0]) and slots[0]["tool"] in _objects(ctl)["tools_unlocked"] for ctl in (h, c)), "both have the gate and the tool")
         ok &= _check(price > 0 and abs(paid - price) < 0.01, f"the tool was paid once: {paid} coins gone for a price of {price}")
         ok &= _check(_world(c)["payments_returned"] == cw["payments_returned"] + 2, "the client took back what it paid for both")
         ok &= _changed("60 s", "the host", hs, _stuff(h), keys=-1)

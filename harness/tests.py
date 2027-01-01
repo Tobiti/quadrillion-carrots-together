@@ -628,6 +628,21 @@ def _open_gates(h, n: int = 6) -> None:
         time.sleep(0.2)
 
 
+def _open_gate(ctl, gates: list) -> dict | None:
+    """The player opens the first of these gates that opens, and it is returned. Many lie between two zones that are both closed, and
+    one only opens from the side of a zone that is open."""
+    for gate in gates:
+        for x, z in ((0, 0), (4, 0), (-4, 0), (0, 4), (0, -4)):
+            if x or z:
+                ctl.call("teleport", pos=[gate["pos"][0] + x, gate["pos"][1] + 1, gate["pos"][2] + z])
+                time.sleep(0.5)
+            ctl.call("interact", kind="gate", id=gate["id"])
+            if next(g for g in ctl.call("list", kind="gate")["items"] if g["id"] == gate["id"])["unlocked"]:
+                _log(f"gate {gate['id']} opened from {x}, {z}")
+                return gate
+    return None
+
+
 def _new_game(ctl, name: str) -> None:
     """Press New Game, until the load starts."""
     for attempt in range(6):

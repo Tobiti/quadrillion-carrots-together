@@ -360,7 +360,7 @@ internal static unsafe partial class Sync
                 var name = r.ReadString();
                 int pid = r.ReadInt32();
                 var pose = ReadPose(r);
-                PendingMoves[(name, pid)] = (pose, NotLaunched.Remove((name, pid)), Unity.RealTime + 20f);
+                PendingMoves[(name, pid)] = (pose, NotLaunched.Remove((name, pid)), _remoteBy, Unity.RealTime + 20f);
                 return true;
             }
         }

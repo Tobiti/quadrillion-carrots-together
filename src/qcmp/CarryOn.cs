@@ -130,7 +130,7 @@ internal static partial class Session
         try
         {
             LastError = "";
-            if (!home) Directory.CreateDirectory(folder);
+            if (!home) Directory.CreateDirectory(Path.Combine(folder, "Game")); // the players are written before the game makes it
             if (host && Net != null) Leave(); // it still waits for the host
             if (home) Sync.KeepStateOf(OwnSave!);
             (_moved, _arrived) = ((SaveRedirect, Sync.WorldOf, Environment.TickCount64), null);

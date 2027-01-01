@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import qc
 import tests
 import winshot
-from tests import _blasts, _check, _dist, _log, _peer, _skip, _wait, start_pair
+from tests import _blasts, _check, _dist, _log, _open_gate, _peer, _skip, _wait, start_pair
 
 
 def _things(ctl) -> dict:
@@ -42,20 +42,9 @@ def test_objectives(keep: bool = False) -> bool:
         c.call("add_key")
         me = c.call("state")["player"]["pos"]
 
-        def opened(gate) -> bool:
-            for x, z in ((0, 0), (4, 0), (-4, 0), (0, 4), (0, -4)):  # it only opens from the side of a zone that is open
-                if x or z:
-                    c.call("teleport", pos=[gate["pos"][0] + x, gate["pos"][1] + 1, gate["pos"][2] + z])
-                    time.sleep(0.5)
-                c.call("interact", kind="gate", id=gate["id"])
-                if next(g for g in c.call("list", kind="gate")["items"] if g["id"] == gate["id"])["unlocked"]:
-                    _log(f"gate {gate['id']} opened from {x}, {z}, client: {get(c)['steps']}")
-                    return True
-            return False
-
         # Many gates lie between two zones that are both closed: those near the start don't.
         gates = sorted((g for g in c.call("list", kind="gate")["items"] if not g["unlocked"]), key=lambda g: _dist(g["pos"], me))
-        if not any(opened(g) for g in gates[:6]):
+        if not _open_gate(c, gates[:6]):
             _log("FAIL: none of the six nearest gates opens")
             ok = False
         same("a gate opened by the client")
