@@ -2,6 +2,7 @@
 
     python harness/langcheck.py            what is missing, left over or has other values than the English
     python harness/langcheck.py --list     the English texts, as JSON
+    python harness/langcheck.py --write    writes src/proxy/notice.h: the one message that version.dll has to have itself
 """
 import json
 import re
@@ -10,6 +11,7 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 LANG = SRC / "qcmp" / "lang"
+NOTICE = SRC / "proxy" / "notice.h"
 LITERAL = r'"((?:[^"\\]|\\.)*)"'
 
 
@@ -68,8 +70,18 @@ def texts() -> list[str]:
     return list(found)
 
 
+def notice(english: list[str]) -> str:
+    """The message that the mod didn't start, for version.dll: it also has to say so when qcmp.dll can't be loaded."""
+    text = next(t for t in english if t.startswith("The multiplayer mod didn't start."))
+    said = {"en": text} | {p.stem: json.loads(p.read_text(encoding="utf-8")).get(text, text) for p in sorted(LANG.glob("*.json"))}
+    quoted = lambda s: json.dumps(s, ensure_ascii=False).replace("{0}", r"%s\\boot.log")
+    return "".join(["// Made by harness/langcheck.py --write from the translations in src/qcmp/lang.\n"] + [f"{{L{quoted(c)}, L{quoted(t)}}},\n" for c, t in said.items()])
+
+
 def main() -> int:
     english = texts()
+    if "--write" in sys.argv:
+        NOTICE.write_text(notice(english), encoding="utf-8")
     if "--list" in sys.argv:
         print(json.dumps(english, ensure_ascii=False, indent=1))
         return 0
@@ -85,6 +97,9 @@ def main() -> int:
         print(f"{path.name}: {len(there)} of {len(english)} texts, {len(problems)} problems")
         for p in problems[:20]:
             print("  " + p)
+    if not NOTICE.exists() or NOTICE.read_text(encoding="utf-8") != notice(english):
+        bad += 1
+        print("src/proxy/notice.h: out of date, run langcheck.py --write")
     return 1 if bad else 0
 
 

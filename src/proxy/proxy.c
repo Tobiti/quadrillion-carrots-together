@@ -288,7 +288,38 @@ static void boot_log(const wchar_t *dir, const char *msg) {
     CloseHandle(h);
 }
 
-static DWORD WINAPI boot_thread(LPVOID unused) {
+// ---- the message ----
+// qcmp.dll says itself if it can't start. This is for when it isn't even loaded. Notice.cs says why the box is like this.
+#define TITLE L"Quadrillion Carrots Together"
+static const struct { const wchar_t *lang, *text; } g_notice[] = {
+#include "notice.h"
+};
+
+static void CALLBACK on_top(HWND w, UINT m, UINT_PTR id, DWORD t) {
+    (void)w; (void)m; (void)id; (void)t;
+    SetWindowPos(FindWindowW(L"#32770", TITLE), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+static DWORD give_up(const wchar_t *dir, const char *why) {
+    boot_log(dir, why);
+    wchar_t lang[85] = L"", text[1025];
+    // In the tests nobody clicks it away, and with role = off nobody waits for Multiplayer. (qcmp.ini is only read in qcmp.dll.)
+    GetEnvironmentVariableW(L"QCMP_ROLE", lang, 85);
+    if (!lstrcmpiW(lang, L"off") || GetEnvironmentVariableW(L"QCMP_SAVE_DIR", text, 1025)) return 1;
+    // Whoever deleted the QCMP folder wants no mod, and only forgot this DLL.
+    if (GetFileAttributesW(dir) == INVALID_FILE_ATTRIBUTES) return 1;
+    if (!GetEnvironmentVariableW(L"QCMP_LANG", lang, 85)) LCIDToLocaleName(GetUserDefaultUILanguage(), lang, 85, 0);
+    wchar_t *region = wcschr(lang, L'-');
+    if (region) *region = 0;
+    int i = sizeof g_notice / sizeof *g_notice - 1; // the first one is English
+    while (i > 0 && lstrcmpiW(lang, g_notice[i].lang)) i--;
+    wsprintfW(text, g_notice[i].text, dir);
+    SetTimer(NULL, 0, 1000, on_top);
+    MessageBoxW(NULL, text, TITLE, MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST); // this thread has nothing else to do
+    return 1;
+}
+
+__declspec(dllexport) DWORD WINAPI boot_thread(LPVOID unused) { // exported for harness/noticecheck
     (void)unused;
     wchar_t dir[MAX_PATH], dll[MAX_PATH];
     GetModuleFileNameW(g_self, dir, MAX_PATH);
@@ -302,17 +333,20 @@ static DWORD WINAPI boot_thread(LPVOID unused) {
         boot_log(dir, "QCMP_DISABLE set, not loading mod");
         return 0;
     }
-    if (MH_Initialize() != MH_OK) { boot_log(dir, "MH_Initialize failed"); return 1; }
+    if (MH_Initialize() != MH_OK) return give_up(dir, "MH_Initialize failed");
 
+    DWORD mode;
+    SetThreadErrorMode(SEM_FAILCRITICALERRORS, &mode); // Windows has a box of its own for a damaged file
     HMODULE mod = LoadLibraryW(dll);
+    DWORD error = GetLastError();
+    SetThreadErrorMode(mode, NULL);
     if (!mod) {
-        char m[128]; wsprintfA(m, "LoadLibrary(qcmp.dll) failed: %lu", GetLastError());
-        boot_log(dir, m);
-        return 1;
+        char m[128]; wsprintfA(m, "LoadLibrary(qcmp.dll) failed: %lu", error);
+        return give_up(dir, m);
     }
     typedef int (*init_t)(QcHostApi *, const wchar_t *);
     init_t init = (init_t)GetProcAddress(mod, "qcmp_init");
-    if (!init) { boot_log(dir, "qcmp_init export missing"); return 1; }
+    if (!init) return give_up(dir, "qcmp_init export missing");
     boot_log(dir, "calling qcmp_init");
     int rc = init(&g_api, dir);
     char m[64]; wsprintfA(m, "qcmp_init returned %d", rc);

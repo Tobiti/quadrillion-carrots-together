@@ -59,20 +59,48 @@ public static unsafe class Mod
         }
         catch (Exception e)
         {
-            try { Log.Error("init", e); } catch { }
+            try
+            {
+                if (Log.FileName.Length == 0) Log.Init(_modDir, _cfg.Tag); // the settings couldn't be read
+                Log.Error("init", e);
+            }
+            catch { }
+            TellNotStarted(NormalSaves());
             return 1;
         }
     }
 
-    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int MessageBoxW(nint window, string text, string title, uint type);
-
     /// <summary>The game runs without us: nothing sends its saves elsewhere, so it must be able to write them where it always does.
-    /// Not with save_dir set: that is there to keep a copy of the game away from the player's own.</summary>
-    private static void NormalSaves()
+    /// Not with save_dir set: that is there to keep a copy of the game away from the player's own. False if they may still be guarded.</summary>
+    private static bool NormalSaves()
     {
-        if (_cfg.SaveDirSet) return;
-        try { Saves.Guard("", false); }
-        catch (Exception e) { Log.Error("save guard", e); }
+        if (_cfg.SaveDirSet) return false;
+        if (_cfg.SaveDir.Length == 0 || Hooks.Api.Version == 0) return true; // they never were
+        try { Saves.Guard("", false); return true; }
+        catch (Exception e) { Log.Error("save guard", e); return false; }
+    }
+
+    /// <summary>Without this, the player only wonders where Multiplayer is. gone: nothing of the mod is left in the game.</summary>
+    private static void TellNotStarted(bool gone)
+    {
+        var log = Log.FileName.Length > 0 ? Log.FileName : Path.Combine(_modDir, "boot.log");
+        Tell(() => gone
+            ? Trf($"The multiplayer mod didn't start. The game runs normally without it, and your saves are fine.\n\nThe log says why:\n{log}")
+            : Trf($"The multiplayer mod didn't start properly and couldn't be turned off either. Please quit the game and start it again.\n\nThe log says why:\n{log}"));
+    }
+
+    /// <summary>A message in the language of Windows: the game's isn't known yet.</summary>
+    private static void Tell(Func<string> text)
+    {
+        // In the tests nobody clicks it away (the variable: also when it was the settings that couldn't be read), and with
+        // role = off nobody waits for Multiplayer.
+        if (_cfg.SaveDirSet || _cfg.Role == "off" || Environment.GetEnvironmentVariable("QCMP_SAVE_DIR") is { Length: > 0 }) return;
+        try
+        {
+            Lang.UseWindows();
+            Notice.Show(text());
+        }
+        catch (Exception e) { Log.Error("notice", e); }
     }
 
     /// <summary>The start failed. Half a mod is worse than none: without the hooks of the saves, a client would take its own
@@ -80,8 +108,9 @@ public static unsafe class Mod
     private static void StandAside()
     {
         if (_cfg.SaveDirSet) { Hooks.GoLive(); return; } // whatever there is of the redirect, and the guard stays
-        if (!Hooks.AllOff()) return;
-        NormalSaves();
+        bool off = Hooks.AllOff();
+        TellNotStarted(off && NormalSaves());
+        if (!off) return;
         try { _net?.Dispose(); }
         catch (Exception e) { Log.Error("session", e); }
         Log.Info("the game runs without the mod");
@@ -108,8 +137,7 @@ public static unsafe class Mod
                 // The scrambled names may stand for anything else now, also in what writes the saves: touch nothing.
                 Log.Error($"this is another build of the game ({build:x8}) than the one this version of the mod is for ({made:x8}): the mod stays off");
                 NormalSaves();
-                Lang.UseWindows();
-                MessageBoxW(0, Tr("Quadrillion Carrots was updated, and this version of the multiplayer mod is for another version of the game.\n\nThe game runs without the mod until you install a newer version of it."), "Quadrillion Carrots Together", 0x50040); // information, in front
+                Tell(() => Tr("Quadrillion Carrots was updated, and this version of the multiplayer mod is for another version of the game.\n\nThe game runs without the mod until you install a newer version of it."));
                 return;
             }
             if (Il2Cpp.IsInitialized) Log.Warn("il2cpp already initialized when we got here (late attach)");
@@ -120,7 +148,7 @@ public static unsafe class Mod
         catch (Exception e)
         {
             Log.Error("boot failed", e);
-            NormalSaves();
+            TellNotStarted(NormalSaves());
         }
     }
 
@@ -190,7 +218,7 @@ public static unsafe class Mod
                 catch (Exception e) { Log.Error("Application.Quit hook", e); }
                 if (Session.SaveRedirect.Length > 0) Log.Info($"saves redirected: {_persistentPath} -> {Session.SaveRedirect}");
                 try { Menu.Init(); }
-                catch (Exception e) { Log.Error("multiplayer panel unavailable", e); }
+                catch (Exception e) when (!Session.SteamMode) { Log.Error("multiplayer panel unavailable", e); } // with Steam there is no playing together without it
                 try { OwnBody.Init(); }
                 catch (Exception e) { Log.Error("own body unavailable", e); }
             }

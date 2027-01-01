@@ -112,6 +112,8 @@
  "With: {0}.": "Oyundakiler: {0}.",
  "Multiplayer": "Çok oyunculu",
  "Quadrillion Carrots was updated, and this version of the multiplayer mod is for another version of the game.\n\nThe game runs without the mod until you install a newer version of it.": "Quadrillion Carrots güncellendi ve çok oyunculu modun bu sürümü oyunun başka bir sürümü için.\n\nModun daha yeni bir sürümünü kurana kadar oyun modsuz çalışır.",
+ "The multiplayer mod didn't start. The game runs normally without it, and your saves are fine.\n\nThe log says why:\n{0}": "Çok oyunculu mod başlatılamadı. Oyun onsuz normal şekilde çalışıyor ve kayıtların güvende.\n\nNedeni günlükte yazıyor:\n{0}",
+ "The multiplayer mod didn't start properly and couldn't be turned off either. Please quit the game and start it again.\n\nThe log says why:\n{0}": "Çok oyunculu mod düzgün başlatılamadı, kapatılamadı da. Lütfen oyundan çık ve yeniden başlat.\n\nNedeni günlükte yazıyor:\n{0}",
  "the zip has just changed, press Refresh": "zip az önce değişti, “Yenile” düğmesine bas",
  "Something went wrong with the mods folder: see the log.": "Mod klasöründe bir sorun oluştu: günlüğe bak.",
  "Mods weren't loaded: another copy of the game was starting.": "Modlar yüklenmedi: oyunun başka bir kopyası başlatılıyordu.",
