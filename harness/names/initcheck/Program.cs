@@ -7,7 +7,7 @@ unsafe static class X{
  [UnmanagedCallersOnly] static int Create(nint t,nint d,nint* o){*o=t;T.Add(t);Made.Add((t,d));return 0;} [UnmanagedCallersOnly] static int Ok(nint t)=>0;
  public static readonly List<nint> Removed=new(); [UnmanagedCallersOnly] static int Remove(nint t){Removed.Add(t);return 0;}
  // Parts that the mod can do without (src/qcmp/Groups.cs): it starts without them.
- static readonly string[] MayBeOff=["Sync.InitBoss","Sync.InitElevators","Sync.InitPropellers","Sync.InitBeacons","Intro.Init","OwnBody.Init"];
+ static readonly string[] MayBeOff=["Sync.InitBoss","Sync.InitElevators","Sync.InitPropellers","Sync.InitBeacons","Intro.Init","OwnBody.Init","Pings.Init"];
  static void Main(string[] a){ var g=a[0]; var M=LoadLibraryExW(g+"\\GameAssembly.dll",0,8); nint U(string s)=>Marshal.StringToCoTaskMemUTF8(s);
   ((delegate* unmanaged<nint,void>)GetProcAddress(M,"il2cpp_set_data_dir"))(U(g+"\\Quadrillion_Carrots_Data\\il2cpp_data")); ((delegate* unmanaged<nint,int>)GetProcAddress(M,"il2cpp_init"))(U("x"));
   var A=Assembly.LoadFrom(a[1]); var BF=BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic; Type Q(string n)=>A.GetType("Qcmp."+n)!;
@@ -18,7 +18,7 @@ unsafe static class X{
   foreach(var n in new[]{"TryBind"}){var m=Q("Il2Cpp").GetMethod(n,BF); if(m!=null) Run(Q("Il2Cpp"),m,m.GetParameters().Length==0?[]:[M]);}
   Run(Q("Il2Cpp"),Q("Il2Cpp").GetMethod("CheckLayout",BF)!,[]);
   Run(Q("Il2Cpp"),Q("Il2Cpp").GetMethod("LoadImages",BF)!,[]); Run(Q("Names"),Q("Names").GetMethod("Load",BF)!,[]); Run(Q("Unity"),Q("Unity").GetMethod("Init",BF)!,[]);
-  foreach(var tn in new[]{"Sync","Menu","Unity","Chat","ChatUi","Avatar","RemoteAvatar","Probe","AvatarModel","Content","Controller","Intro","ModSounds","OwnBody","Pad"}){ var t=Q(tn); if(t==null) continue; foreach(var m in t.GetMethods(BF).Where(m=>m.Name.StartsWith("Init")&&m.GetParameters().Length==0).OrderBy(m=>m.Name=="Init"?0:1)) if(!Run(t,m,[])&&m.Name=="Init") break; } // the others build on that one
+  foreach(var tn in new[]{"Sync","Menu","Unity","Chat","ChatUi","Avatar","RemoteAvatar","Probe","AvatarModel","Content","Controller","Intro","ModSounds","OwnBody","Pad","Pings"}){ var t=Q(tn); if(t==null) continue; foreach(var m in t.GetMethods(BF).Where(m=>m.Name.StartsWith("Init")&&m.GetParameters().Length==0).OrderBy(m=>m.Name=="Init"?0:1)) if(!Run(t,m,[])&&m.Name=="Init") break; } // the others build on that one
   Kinds.Check(A,M,Made);
   if(_bad) Environment.Exit(1); // the rest would only fail for the same reasons, or crash
   Objectives(Q);

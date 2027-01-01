@@ -240,6 +240,7 @@ public static unsafe class Mod
                 Wardrobe.Init(_cfg);
                 Emotes.OpenKey = _cfg.EmoteKey;
                 Emotes.OpenButton = _cfg.EmoteButton;
+                Pings.PointKey = _cfg.PingKey;
                 Session.Init(_cfg, _modDir);
                 // Quitting from the game's menu: say goodbye so the others don't wait for a timeout.
                 Groups.Start(Groups.Goodbye, () => _quitOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Class("UnityEngine.CoreModule", "UnityEngine", "Application"), "Quit", 0),
@@ -248,6 +249,7 @@ public static unsafe class Mod
                 Updates.Init(Repository, Version, Path.GetDirectoryName(_modDir)!);
                 if (Session.SteamMode) Menu.Init(); else Groups.Start(Groups.Menu, Menu.Init);
                 if (!Groups.Start(Groups.OwnBody, OwnBody.Init)) Tweaks.Problem[Option.OwnBody] = Groups.OwnBody.Problem;
+                Groups.Start(Groups.Pings, Pings.Init);
             }
             else Session.InitSavesOnly(_cfg);
             if (!Hooks.GoLive()) throw new InvalidOperationException("not all hooks went live");
@@ -390,6 +392,7 @@ public static unsafe class Mod
             t = Cost.Lap(Cost.Part.Players, t);
             Sync.JoinTick(_scene, player != 0);
             Emotes.Tick();
+            Pings.Tick();
             if (player != 0) Sync.MoversTick(dt);
             Cost.Lap(Cost.Part.World, t);
         }
@@ -772,7 +775,7 @@ public static unsafe class Mod
                 Unity.Quit();
                 return true;
             default:
-                if (_cfg.Role != "off" && (Session.HandleCommand(cmd!, req, w) || Chat.HandleCommand(cmd!, req, w) || Emotes.HandleCommand(cmd!, req, w))) return true;
+                if (_cfg.Role != "off" && (Session.HandleCommand(cmd!, req, w) || Chat.HandleCommand(cmd!, req, w) || Emotes.HandleCommand(cmd!, req, w) || Pings.HandleCommand(cmd!, req, w))) return true;
                 if (Probe.Handle(cmd!, req, w, LivePlayer())) return true;
                 return Sync.HandleCommand(cmd!, req, w);
         }

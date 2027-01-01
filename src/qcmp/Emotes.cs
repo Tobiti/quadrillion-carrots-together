@@ -142,6 +142,7 @@ internal static unsafe class Emotes
     [
         (Emote.Wave, "Wave"), (Emote.ThumbsUp, "Thumbs up"), (Emote.Clap, "Clap"), (Emote.Laugh, "Laugh"), (Emote.Dance, "Dance"), (Emote.Sit, "Sit"), (Emote.Sad, "Sad"),
         (Emote.Give, "Give carrots"), (Emote.Hug, "Hug"), (Emote.Pat, "Pat"), (Emote.HighFive, "High five"),
+        (Emote.Point, "Point here"), // a controller has no button left for it
     ];
 
     /// <summary>The wheel makes as many pages as it takes. One with few emotes still has a few slices, for its looks.</summary>
@@ -154,8 +155,11 @@ internal static unsafe class Emotes
     public static ReadOnlySpan<byte> OnPage => _all.AsSpan().Slice(Math.Min(_page * PerPage, _all.Length)) is var rest && rest.Length > PerPage ? rest[..PerPage] : rest;
     public static int Slices => Math.Max(OnPage.Length, Fewest);
 
-    /// <summary>All there are to choose from.</summary>
-    public static byte[] Choices() => [.. Wheel.Select(w => w.Emote), .. ModEmotes.Ids];
+    /// <summary>All emotes there are to choose from.</summary>
+    public static byte[] Choices() => [.. Wheel.Select(w => w.Emote).Where(e => e != Emote.Point), .. ModEmotes.Ids];
+
+    /// <summary>It takes another player who stands in front of this one.</summary>
+    public static bool WithOther(byte emote) => emote != Emote.Point && !Emote.Alone(emote);
 
     /// <summary>In the player's language, without any tags.</summary>
     public static string NameOf(byte emote) => ModEmotes.Get(emote) is { } mod ? Menu.Plain(mod.Name) : Tr(Wheel.First(w => w.Emote == emote).Name);
@@ -176,6 +180,7 @@ internal static unsafe class Emotes
     /// <summary>The slice the mouse or the stick points at, or below 0: in the middle, or on a slice without an emote.</summary>
     public static int Pointed => _point;
     private static volatile bool _open, _free, _held, _cursorFree;
+    private static bool _onlyPoint; // emotes are off: a controller's button then points at a place, right away
     private static volatile int _picked, _point = -1;
     private static long _openedMs;
     private static int _rolled; // of the mouse wheel: some send less than a step at a time
@@ -186,6 +191,7 @@ internal static unsafe class Emotes
     public static void SetFree(bool free)
     {
         _free = free && Tweaks.EmotesOn;
+        _onlyPoint = free && !Tweaks.EmotesOn;
         if (!_free) _open = false;
     }
 
@@ -232,6 +238,7 @@ internal static unsafe class Emotes
     /// back when the wheel closes, and a button still down would be a click in the game.</summary>
     public static bool Mouse(uint msg, int wParam)
     {
+        if (Listening && _forPoint && PingMark.Pressed(msg, wParam) is (var button, true)) { _taken = button; return false; }
         if (!_open || msg is < WM_LBUTTONDOWN or > WM_MOUSEWHEEL) return false;
         if (msg == WM_LBUTTONUP && _point >= 0) Pick();
         else if (msg == WM_LBUTTONUP && _point == -1) Turn(1);
@@ -246,7 +253,7 @@ internal static unsafe class Emotes
 
     private static void OpenWheel(bool byPad)
     {
-        _all = Choices();
+        _all = [.. Wheel.Select(w => w.Emote), .. ModEmotes.Ids];
         (_page, _point, _rolled, _openedMs, _byPad) = (0, -1, 0, Environment.TickCount64, byPad);
         _open = true;
     }
@@ -260,7 +267,8 @@ internal static unsafe class Emotes
 
     private static void Choose(byte emote)
     {
-        if (Emote.Alone(emote)) Node.Do(emote);
+        if (emote == Emote.Point) Pings.Point();
+        else if (Emote.Alone(emote)) Node.Do(emote);
         else if (InFront() is byte other) Node.Do(emote, other);
         else { _note = Tr("Nobody is in front of you."); _noteUntilMs = Environment.TickCount64 + NoteMs; }
     }
@@ -278,7 +286,7 @@ internal static unsafe class Emotes
     public static void PadTick(bool typing)
     {
         bool mine = _open && _byPad, off = typing || Controller.GameIsOff;
-        if (_padBroken || !off && (OpenButton < 0 || !mine && (_open || !_free))) { PadKeys.Forget(); return; }
+        if (_padBroken || !off && (OpenButton < 0 || !mine && (_open || !(_free || _onlyPoint)))) { PadKeys.Forget(); return; }
         try
         {
             long now = Environment.TickCount64;
@@ -300,6 +308,7 @@ internal static unsafe class Emotes
             }
             switch (act)
             {
+                case PadWheel.Act.Open when _onlyPoint: Pings.Point(); break;
                 case PadWheel.Act.Open when _free && Controller.PlayerWalks():
                     if (Node.Question != null) _picked = Accept;
                     else { _padNames = Controller.Names(pad); OpenWheel(byPad: true); }
@@ -382,7 +391,7 @@ internal static unsafe class Emotes
         }
         byte emote = OnPage[point];
         string hint = ModEmotes.Get(emote)?.Text("hint") is { Length: > 0 } own ? $"\n<size=75%>{Menu.Plain(own)}</size>" : "";
-        string with = Emote.Alone(emote) ? "" : InFront() is not byte id ? Tr("Stand in front of another player")
+        string with = !WithOther(emote) ? "" : InFront() is not byte id ? Tr("Stand in front of another player")
             : emote == Emote.Give ? Trf($"up to {EmoteNode.GiftSize} to {Menu.Plain(Node.NameOf(id))}") : Trf($"with {Menu.Plain(Node.NameOf(id))}");
         return $"<b>{NameOf(emote)}</b>{hint}{(with.Length > 0 ? $"\n<size=75%>{with}</size>" : "")}{page}";
     }
@@ -409,35 +418,42 @@ internal static unsafe class Emotes
 
     // ---------------------------------------------------------------- changing its key, in Settings
 
-    private static volatile bool _listening;
+    private static volatile bool _listening, _forPoint; // _forPoint: it is the key to point at a place that gets changed (Pings.cs)
     private static volatile int _taken;
     private static long _listenUntilMs, _refusedUntilMs;
 
-    /// <summary>The next key pressed becomes the wheel's; not for long, as the game gets no input meanwhile.</summary>
+    /// <summary>The next key pressed becomes the wheel's, or the one to point with; not for long, as the game gets no input meanwhile.</summary>
     public static bool Listening => _listening && Environment.TickCount64 < _listenUntilMs;
 
-    public static void Listen()
+    public static void Listen(bool point)
     {
+        _forPoint = point;
         (_taken, _refusedUntilMs, _listenUntilMs) = (0, 0, Environment.TickCount64 + 10000);
         _listening = true;
     }
 
     public static void StopListening() => _listening = false;
 
-    /// <summary>Takes the key that was pressed, if it can be one: one that Config.KeyOf knows and the game doesn't use.</summary>
+    /// <summary>Takes the key that was pressed, if it can be one: one that Config knows, and that neither the game nor our other one uses.</summary>
     public static void TakeKey()
     {
         int key = _taken;
         if (key == 0) return;
         _taken = 0;
         _listening = false;
-        if (Config.KeyOf(Config.KeyName(key)) != key || GameKeys().Contains(PlaceOf(key))) { _refusedUntilMs = Environment.TickCount64 + NoteMs; return; }
-        OpenKey = key;
-        Tweaks.Save([("emote_key", Config.KeyName(key))]);
-        Log.Info($"emotes: the wheel's key is now {Config.KeyName(key)}");
+        string name = Config.KeyName(key), setting = _forPoint ? "ping_key" : "emote_key";
+        if (key == (_forPoint ? OpenKey : Pings.PointKey) || Config.KeyOf(name) == key && GameKeys().Contains(PlaceOf(key))
+            || (_forPoint ? Config.PointKeyOf(name) : Config.KeyOf(name)) != key) { _refusedUntilMs = Environment.TickCount64 + NoteMs; return; }
+        if (_forPoint) Pings.PointKey = key; else OpenKey = key;
+        Tweaks.Save([(setting, name)]);
+        Log.Info($"{setting} is now {name}");
     }
 
-    public static string KeyText() => Listening ? Tr("Press a key") : Environment.TickCount64 < _refusedUntilMs ? Tr("Not that one") : Config.KeyName(OpenKey);
+    public static string KeyText(bool point)
+    {
+        if (_forPoint == point && Listening) return Tr("Press a key");
+        return _forPoint == point && Environment.TickCount64 < _refusedUntilMs ? Tr("Not that one") : Config.KeyShown(point ? Pings.PointKey : OpenKey);
+    }
 
     [DllImport("user32.dll")] private static extern uint MapVirtualKeyW(uint code, uint type);
 
@@ -476,7 +492,7 @@ internal static unsafe class Emotes
                 break;
             case "emote_listen":
                 // Opens Settings' Controls tab and presses the button there; emote_key is then the key.
-                Menu.PressKeyButton();
+                Menu.PressKeyButton(point: false);
                 break;
             case "emote_bindings":
                 // The keys the game itself uses, from its input actions: emote_key must not be one of them. "pad": the same for a
@@ -495,12 +511,12 @@ internal static unsafe class Emotes
         }
         w.WriteString("key", Config.KeyName(OpenKey));
         w.WriteNumber("vk", OpenKey);
-        w.WriteString("key_text", KeyText());
+        w.WriteString("key_text", KeyText(point: false));
         w.WriteString("wheel_text", _open ? WheelText() : "");
         w.WriteNumber("page", _page);
         w.WriteNumber("pages", Pages);
         w.WriteStartArray("on_page");
-        if (_open) foreach (var id in OnPage) w.WriteStringValue(Emote.KeyOf(id));
+        if (_open) foreach (var id in OnPage) w.WriteStringValue(id == Emote.Point ? "point" : Emote.KeyOf(id));
         w.WriteEndArray();
         w.WriteStartObject("mod_emotes");
         foreach (var id in ModEmotes.Ids) w.WriteNumber(Emote.KeyOf(id), id);

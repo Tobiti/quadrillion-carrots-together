@@ -72,6 +72,7 @@ internal sealed class Config
     public int HoldSec = 120;             // how long the place of one who was in the world is kept all the same, 0 = not at all
     public float[] Options = Option.Defaults(); // the panel's Options, in the order of Option.All
     public int EmoteKey = 'B';          // the key that opens the emote wheel, as a virtual-key code
+    public int PingKey = PingMark.MiddleButton; // the key or mouse button that points at a place
     public int EmoteButton;             // the same on a controller: which of EmoteButtons, -1 = none
     public string Look = "";              // how this player's animal is dressed (Wardrobe.Text), "" = never chosen
     public string Warning = "";           // a problem with the settings, logged at startup
@@ -86,7 +87,7 @@ internal sealed class Config
             foreach (var line in File.ReadAllLines(ini))
                 if (ParseLine(line) is var (key, from, to)) values[key] = line[from..to];
         }
-        foreach (var key in new[] { "role", "host", "port", "control_port", "name", "send_rate", "tag", "window", "save_dir", "join", "timeout", "hold", "save_all", "emote_key", "emote_button", "look", "skip_intro", "password" }
+        foreach (var key in new[] { "role", "host", "port", "control_port", "name", "send_rate", "tag", "window", "save_dir", "join", "timeout", "hold", "save_all", "emote_key", "emote_button", "ping_key", "look", "skip_intro", "password" }
                      .Concat(Option.All.Select(o => o.Key)))
         {
             var env = Environment.GetEnvironmentVariable("QCMP_" + key.ToUpperInvariant());
@@ -129,6 +130,16 @@ internal sealed class Config
                 Warn($"emote_button = '{v}' in qcmp.ini isn't {string.Join(", ", EmoteButtons)} or {NoButton}: using {EmoteButtons[0]}");
             }
         }
+        if (values.TryGetValue("ping_key", out v) && v.Length > 0)
+        {
+            if (PointKeyOf(v) is var key && key != 0) c.PingKey = key;
+            else Warn($"ping_key = '{v}' in qcmp.ini isn't a letter, a digit, F1 to F12 (but F10), {string.Join(", ", MouseButtons)}: using {KeyName(c.PingKey)}");
+        }
+        if (c.PingKey == c.EmoteKey)
+        {
+            c.PingKey = PingMark.MiddleButton;
+            Warn($"ping_key in qcmp.ini is the emote_key too: using {KeyName(c.PingKey)}");
+        }
         if (values.TryGetValue("look", out v)) c.Look = v;
         if (values.TryGetValue("skip_intro", out v)) c.SkipIntro = v is "1" or "on" or "true";
         if (values.TryGetValue("join", out v)) c.AutoJoin = v is not ("0" or "off" or "false");
@@ -154,12 +165,23 @@ internal sealed class Config
     public static readonly string[] EmoteButtons = ["dpad_up", "dpad_left", "dpad_right", "right_stick", "left_trigger"];
     public const string NoButton = "none";
 
-    public static string KeyName(int key) => key is >= 0x70 and <= 0x7B ? $"F{key - 0x6F}" : ((char)key).ToString();
+    /// <summary>The mouse buttons that ping_key can be, from PingMark.MiddleButton on.</summary>
+    private static readonly string[] MouseButtons = ["mouse_middle", "mouse_4", "mouse_5"];
+    private static bool IsMouse(int key) => key is >= PingMark.MiddleButton and <= PingMark.FifthButton;
+
+    public static string KeyName(int key) => IsMouse(key) ? MouseButtons[key - PingMark.MiddleButton] : key is >= 0x70 and <= 0x7B ? $"F{key - 0x6F}" : ((char)key).ToString();
 
     /// <summary>The virtual-key code of a letter, a digit or F1 to F12; 0 for anything else, and for F10, which Windows keeps for menus.</summary>
     public static int KeyOf(string name) =>
         name.Length == 1 && char.IsAsciiLetterOrDigit(name[0]) ? char.ToUpperInvariant(name[0])
         : name.Length is 2 or 3 && name[0] is 'F' or 'f' && int.TryParse(name[1..], out int n) && n is >= 1 and <= 12 and not 10 ? 0x6F + n : 0;
+
+    /// <summary>The same for ping_key, which can also be a mouse button.</summary>
+    public static int PointKeyOf(string name) =>
+        Array.IndexOf(MouseButtons, name.ToLowerInvariant()) is >= 0 and var i ? PingMark.MiddleButton + i : KeyOf(name);
+
+    /// <summary>What the player calls it.</summary>
+    public static string KeyShown(int key) => key == PingMark.MiddleButton ? Tr("Middle mouse button") : IsMouse(key) ? Trf($"Mouse button {key - 1}") : KeyName(key);
 
     /// <summary>The key of a "key = value   # comment" line and where its value is, or null for any other line.
     /// A comment only starts after whitespace, so paths with # survive. Only ASCII is whitespace: SetValues sees the bytes of

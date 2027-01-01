@@ -47,6 +47,7 @@ internal static unsafe class OwnBody
     private static void LateUpdateHook(nint self, nint method)
     {
         ((delegate* unmanaged<nint, nint, void>)_lateUpdateOrig)(self, method);
+        Pings.AfterCamera();
         if (_broken) return;
         try { Tick(); }
         catch (Exception e)

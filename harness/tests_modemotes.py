@@ -43,7 +43,7 @@ def test_modemotes(keep: bool = False) -> bool:
     try:
         qc.kill_all()
         time.sleep(1)
-        # 11 of the game's, 4 of the example and 10 more: pages of 12, 12 and 1.
+        # 12 of the game's ("Point here" is no emote, but on the wheel), 4 of the example and 10 more: pages of 12, 12 and 2.
         _maker().make(zips[0], {f"emotes/x{i}.json": (f'{{"name": "Extra {i}", "loop": true, "seconds": 2, "feet": "free", '
                                                       f'"keys": [{{"at": 0, "body": [0, {i}, 0]}}]}}').encode() for i in range(10)})
         shutil.copy2(horn, zips[1])
@@ -68,11 +68,13 @@ def test_modemotes(keep: bool = False) -> bool:
         c.call("emote_key", vk=vk)
         time.sleep(0.5)
         s = _em(c)
-        ok &= _check(s["pages"] == 3 and s["page"] == 0 and len(s["on_page"]) == 12 and s["on_page"][11] == f"{NAME}/boop" and "Page 1 of 3" in s["wheel_text"], f"25 emotes: {s['pages']} pages, {s['on_page']}")
+        ok &= _check(s["pages"] == 3 and s["page"] == 0 and len(s["on_page"]) == 12 and s["on_page"][11] == "point" and "Page 1 of 3" in s["wheel_text"], f"26 slices: {s['pages']} pages, {s['on_page']}")
         shot(cwin, "page1")
         ctypes.windll.user32.PostMessageW(cwin, WM_MOUSEWHEEL, ctypes.c_size_t((-120 & 0xFFFF) << 16), 0)  # one step towards the player
         ok &= _check(bool(_wait(lambda: _em(c)["page"] == 1, 2, 0.1)), "the mouse wheel turns the page")
-        c.call("emote_point", slot=0)
+        first = _em(c)["on_page"]
+        ok &= _check({f"{NAME}/{n}" for n in ("bow", "cheer", "boop", "fistbump")} <= set(first), f"all of the example's are there: {first}")
+        c.call("emote_point", slot=first.index(f"{NAME}/bow"))
         time.sleep(0.4)
         text = _em(c)["wheel_text"]
         ok &= _check("Bow" in text and "A deep, polite bow" in text, f"a mod's emote says what it is: {text!r}")
@@ -80,14 +82,14 @@ def test_modemotes(keep: bool = False) -> bool:
         c.call("emote_key", vk=VK_RIGHT)
         time.sleep(0.4)
         shot(cwin, "page3")
-        ok &= _check(len(_em(c)["on_page"]) == 1, "the last page has the one that's left")
+        ok &= _check(len(_em(c)["on_page"]) == 2, "the last page has the two that are left")
         c.call("emote_point", slot=4, click=True)
         ok &= _check(_em(c)["open"], "a slice without an emote does nothing")
         c.call("emote_key", vk=VK_RIGHT)
         ok &= _check(_em(c)["page"] == 0, "after the last page comes the first")
         c.call("emote_key", vk=VK_LEFT)
         c.call("emote_key", vk=VK_LEFT)
-        c.call("emote_point", slot=0, click=True)
+        c.call("emote_point", slot=first.index(f"{NAME}/bow"), click=True)
         ok &= _check(bool(_wait(lambda: _shown(h, 1) == bow and _shown(c, 1) == bow, 3)) and "You bow." in _em(c)["text"], "a click on the second page: the client bows, on both")
         time.sleep(1)
         shot(hwin, "bow")

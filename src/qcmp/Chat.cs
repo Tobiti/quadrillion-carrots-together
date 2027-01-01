@@ -201,6 +201,7 @@ internal static unsafe class Chat
             bool free = inWorld && net!.Connected && (CursorLocked() || Emotes.WheelOpen);
             _canOpen = free && Tweaks.ChatOn;
             Emotes.SetFree(free && !_open);
+            Pings.SetFree(free && !_open && !Emotes.WheelOpen);
             Emotes.PadTick(typing: _open);
             Emotes.PointTick(_hwnd, Mod.InGameplay && !panelOpen); // also when the session has just ended
             _walking = Mod.InGameplay && !panelOpen && !_open && CursorLocked();
@@ -216,7 +217,7 @@ internal static unsafe class Chat
         {
             _broken = true;
             Log.Error("chat input (typing disabled)", e);
-            try { _open = false; Emotes.SetFree(false); Controller.GameBack(); if (_devicesOff) SetGameInput(true); } catch { }
+            try { _open = false; Emotes.SetFree(false); Pings.SetFree(false); Controller.GameBack(); if (_devicesOff) SetGameInput(true); } catch { }
         }
     }
 
@@ -318,6 +319,7 @@ internal static unsafe class Chat
             _broken = true;
             _open = false;
             Emotes.SetFree(false);
+            Pings.SetFree(false);
             try { Log.Error("chat window hook (typing disabled)", e); } catch { }
         }
         return CallWindowProcW(_origProc, hwnd, msg, wParam, lParam);
@@ -326,11 +328,11 @@ internal static unsafe class Chat
     /// <summary>True when the message is ours (the game doesn't see it).</summary>
     private static bool Handle(uint msg, int key)
     {
-        if (msg == WM_KILLFOCUS) { Emotes.LostFocus(); _closeOnKeyUp = 0; return false; }
+        if (msg == WM_KILLFOCUS) { Emotes.LostFocus(); Pings.LostFocus(); _closeOnKeyUp = 0; return false; }
         if (!_open)
         {
             if (_closeOnKeyUp != 0 && msg == WM_KEYUP && key == _closeOnKeyUp) { _closeOnKeyUp = 0; return true; }
-            if (key != _closeOnKeyUp && Emotes.Key(msg, key) || Emotes.Mouse(msg, key)) return true;
+            if (key != _closeOnKeyUp && Emotes.Key(msg, key) || Emotes.Mouse(msg, key) || Pings.Key(msg, key)) return true;
             if (msg == WM_KEYDOWN && key == VK_RETURN && _canOpen) { Open(); return true; }
             if (msg is WM_KEYDOWN or WM_KEYUP) Mods.Key(key, msg == WM_KEYDOWN, _walking);
             if (msg == WM_CHAR && _closeOnKeyUp != 0) return true; // the Enter/Esc that closed it, as a character
@@ -367,6 +369,8 @@ internal static unsafe class Chat
 
     /// <summary>away: the player switches to another window with the key still down.</summary>
     public static void KeyForTest(int key, bool away = false) { Handle(WM_KEYDOWN, key); Handle(away ? WM_KILLFOCUS : WM_KEYUP, key); }
+
+    public static void MessageForTest((uint msg, int wParam) m) => Handle(m.msg, m.wParam);
 
     /// <summary>Test hooks: a typed character, and Enter, as the window would send them.</summary>
     public static void TypeForTest(char c) => Handle(WM_CHAR, c);
