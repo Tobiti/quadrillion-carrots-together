@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.2.3 (2027-01-01)
+
+Plays together with 1.0.2, 1.0.2.1 and 1.0.2.2.
+
+- Fixed: a carrot that rolls or flies into a sell point, or falls out of the world, is paid once and is gone for everyone, also
+  while someone is joining.
+- Fixed: carrots that a newly bought sell point sucks out of the air are gone for everyone. They used to stay in the other
+  players' worlds for some seconds.
+- Hosting for many friends sends far fewer packets (with 16 friends about an eighth) and needs less upload. Friends on an older
+  version get everything as before.
+- If the mod can't start, a message now says so, in your language: the game runs normally without it, your saves are fine, and
+  where the log is.
+- There is a setup for this version too: QCMP-Setup.exe installs it over any other version, keeps your settings, mods and saves,
+  and gets its updates from this fork.
+
 ## 1.0.2.2 (2027-01-01)
 
 Plays together with 1.0.2 and 1.0.2.1.
