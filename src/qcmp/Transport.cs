@@ -10,6 +10,7 @@ namespace Qcmp;
 /// </summary>
 internal interface ITransport : IDisposable
 {
+    /// <summary>The data may still be read later: it must not change any more.</summary>
     void Send(ulong to, byte[] data);
     /// <summary>Called once per frame before TryReceive.</summary>
     void Pump();
@@ -25,6 +26,13 @@ internal sealed class UdpTransport : ITransport
     private readonly UdpClient _udp;
     private readonly ConcurrentQueue<(ulong from, byte[] data)> _inbox = new();
     private volatile bool _running = true;
+    // Handing a datagram to Windows takes 10 to 25 µs, and a host with 16 friends sends 9000 a second: nearly all of what the
+    // network took of its frames. So a thread of its own does it, one after the other in the order they came in.
+    private readonly object _gate = new();
+    private readonly Thread _sender;
+    private List<(IPEndPoint to, byte[] data)> _outbox = new();
+    private bool _closing;
+    private long _failed, _warnedMs; // the sender's
 
     /// <summary>listenPort 0 = any free port (clients).</summary>
     public UdpTransport(int listenPort)
@@ -36,6 +44,8 @@ internal sealed class UdpTransport : ITransport
         Log.Info($"udp: bound {_udp.Client.LocalEndPoint}");
         _sim = new LinkSim(this);
         new Thread(ReceiveLoop) { IsBackground = true, Name = "qcmp-net" }.Start();
+        _sender = new Thread(SendLoop) { IsBackground = true, Name = "qcmp-net-out" };
+        _sender.Start();
     }
 
     /// <summary>The PC, whatever port it uses this time.</summary>
@@ -80,8 +90,45 @@ internal sealed class UdpTransport : ITransport
 
     public void Send(ulong to, byte[] data)
     {
-        if (SimKbps > 0 || _sim.Queued > 0) { _sim.Send(to, data); return; }
-        _udp.Send(data, data.Length, Decode(to));
+        if (SimKbps > 0 || _sim.Queued > 0) _sim.Send(to, data);
+        else Post(to, data);
+    }
+
+    private void Post(ulong to, byte[] data)
+    {
+        var ep = Decode(to);
+        lock (_gate)
+        {
+            _outbox.Add((ep, data));
+            Monitor.Pulse(_gate);
+        }
+    }
+
+    private void SendLoop()
+    {
+        List<(IPEndPoint to, byte[] data)> batch = new();
+        while (true)
+        {
+            lock (_gate)
+            {
+                while (_outbox.Count == 0)
+                {
+                    if (_closing) return;
+                    Monitor.Wait(_gate);
+                }
+                (batch, _outbox) = (_outbox, batch);
+            }
+            foreach (var (to, data) in batch)
+                try { _udp.Send(data, data.Length, to); }
+                catch (Exception e)
+                {
+                    _failed++;
+                    if (Environment.TickCount64 - _warnedMs < 1000) continue; // as in Net.Send
+                    _warnedMs = Environment.TickCount64;
+                    Log.Warn($"udp: sending to {to} failed: {e.Message} ({_failed} failed so far)");
+                }
+            batch.Clear();
+        }
     }
 
     public void Pump() => _sim.Pump();
@@ -119,7 +166,7 @@ internal sealed class UdpTransport : ITransport
                 var (_, to, data) = _q.Dequeue();
                 Queued -= data.Length;
                 if (SimKbps > 0 && _rng.NextDouble() < SimLoss) { Lost++; continue; }
-                try { t._udp.Send(data, data.Length, Decode(to)); } catch (Exception e) { Log.Warn($"udp sim send: {e.Message}"); }
+                t.Post(to, data);
             }
         }
     }
@@ -137,6 +184,9 @@ internal sealed class UdpTransport : ITransport
 
     public void Dispose()
     {
+        // The goodbye is the last one in line: it goes out first, which takes no time unless Windows is stuck.
+        lock (_gate) { _closing = true; Monitor.Pulse(_gate); }
+        _sender.Join(1000);
         _running = false;
         _udp.Dispose();
     }
