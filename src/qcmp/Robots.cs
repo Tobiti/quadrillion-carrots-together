@@ -588,6 +588,7 @@ internal static unsafe partial class Sync
         w.WriteNumber("carrot_sales_blocked", CarrotSalesBlocked);
         w.WriteNumber("explosions_sent", ExplosionsSent);
         w.WriteNumber("explosions_shown", ExplosionsShown);
+        w.WriteNumber("explosions_played", ExplosionsPlayed);
         WritePropellers(w);
     }
 }

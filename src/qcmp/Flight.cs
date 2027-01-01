@@ -11,11 +11,12 @@ namespace Qcmp;
 internal static unsafe partial class Sync
 {
 
-    // Grenade explosions (launcher, cluster grenades, air strikes) play their flash and bang through
-    // WorldService.PlayExplosionVfx(position, normal, radius); the carrots they knock out already travel as a blast.
-    // Creatures that explode use the overload without a normal and run in every game, so they're left alone.
-    private static nint _explosionVfx, _explosionVfxOrig;
-    public static long ExplosionsSent, ExplosionsShown;
+    // Grenades (launcher, cluster grenades, air strikes) play their flash and bang through WorldService.PlayExplosionVfx(position,
+    // normal, radius, sound), exploding carrots through the one without a normal. They go off in one game, which tells the others; the
+    // carrots they knock out already travel as a blast. Two go off in every game by themselves and aren't told: the boss's carrots
+    // (WildEnds) and a falling raft, the only one without the effect's sound, as it has its own.
+    private static nint _explosionVfx, _explosionVfxOrig, _carrotVfxOrig;
+    public static long ExplosionsSent, ExplosionsShown, ExplosionsPlayed; // the last: all there were to see here
 
     private static nint _digUpOrig, _removeCarrotAtOrig, _removeCarrotAt, _harvestOrig;
     private static int _inRemoveAt;
@@ -53,6 +54,8 @@ internal static unsafe partial class Sync
         _explosionVfx = Il2Cpp.Method(_worldServiceClass, "PlayExplosionVfx", "UnityEngine.Vector3", "UnityEngine.Vector3", "System.Single", "System.Boolean");
         _explosionVfxOrig = Hooks.Install(_explosionVfx,
             (nint)(delegate* unmanaged<nint, Vec3*, Vec3*, float, byte, nint, void>)&ExplosionVfxHook, "WorldService.PlayExplosionVfx");
+        _carrotVfxOrig = Hooks.Install(Il2Cpp.Method(_worldServiceClass, "PlayExplosionVfx", "UnityEngine.Vector3", "System.Single"),
+            (nint)(delegate* unmanaged<nint, Vec3*, float, nint, void>)&CarrotVfxHook, "WorldService.PlayExplosionVfx of an exploding carrot");
     }
 
     [UnmanagedCallersOnly]
@@ -183,11 +186,25 @@ internal static unsafe partial class Sync
     [UnmanagedCallersOnly]
     private static void ExplosionVfxHook(nint self, Vec3* pos, Vec3* normal, float radius, byte sound, nint method)
     {
+        Vec3 p = *pos, n = *normal;
         ((delegate* unmanaged<nint, Vec3*, Vec3*, float, byte, nint, void>)_explosionVfxOrig)(self, pos, normal, radius, sound, method);
+        TellExplosion(p, n, radius, sound);
+    }
+
+    [UnmanagedCallersOnly]
+    private static void CarrotVfxHook(nint self, Vec3* pos, float radius, nint method)
+    {
+        Vec3 p = *pos;
+        ((delegate* unmanaged<nint, Vec3*, float, nint, void>)_carrotVfxOrig)(self, pos, radius, method);
+        TellExplosion(p, new Vec3(0, 1, 0), radius, 1); // the game plays it straight up and with the sound
+    }
+
+    private static void TellExplosion(Vec3 p, Vec3 n, float radius, byte sound)
+    {
         try
         {
-            if (_net == null || _applyingRemote || _loadingDepth > 0) return;
-            Vec3 p = *pos, n = *normal;
+            ExplosionsPlayed++;
+            if (sound == 0 || _net == null || _applyingRemote || _loadingDepth > 0) return; // without a sound: a raft, which falls in every game
             Send(Ev.Explosion, w => { w.WriteVec(p); w.WriteVec(n); w.Write(radius); w.Write(sound); });
             ExplosionsSent++;
         }

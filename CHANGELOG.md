@@ -1,10 +1,5 @@
 # Changelog
 
-## Next
-
-- Fixed: the coins of the giant carrot were paid twice when two players pulled it out at the same moment.
-- Fixed: whoever joined saw and heard every grenade at once that had gone off while their game was loading.
-
 ## 1.0.2.4 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones.
@@ -17,6 +12,10 @@
 - Fixed: a carrot, key or mandragora picked up just before the connection broke could be lost. It is in your bag when you come
   back, also if the host saved or pulled the lever for lost carrots at that moment.
 - Fixed: coins that were paid twice stayed when the host pulled the lever for lost carrots right after that.
+- Fixed: the coins of the giant carrot were paid twice when two players pulled it out at the same moment.
+- Fixed: whoever joined saw and heard every grenade at once that had gone off while their game was loading.
+- Fixed: an exploding carrot of a field that one player set off just vanished for the others. Now they see and hear it go off.
+- Fixed: the flash of a falling raft was drawn once per player, one on top of the other.
 - New: **Update now**, the last line of the Multiplayer screen. It downloads the newest version; then the game closes, the
   update is installed, and the game starts again. Your world is saved first, and a host with friends in the game is asked before.
   The mod asks GitHub once per start whether there is a newer version, when you open that screen. Turn it off with
