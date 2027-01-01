@@ -1118,9 +1118,9 @@ def _finish_field(h, c, fid: int = 35) -> bool:
     return done
 
 
-def _check(cond: bool, msg: str) -> bool:
+def _check(cond, msg: str) -> bool:
     _log(("ok: " if cond else "FAIL: ") + msg)
-    return cond
+    return bool(cond)
 
 
 def _wait(pred, timeout: float = 10.0, interval: float = 0.5):
