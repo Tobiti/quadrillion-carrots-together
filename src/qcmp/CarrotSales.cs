@@ -126,7 +126,8 @@ internal static unsafe partial class Sync
     /// <summary>{"cmd":"loose","name":"..","ids":[..]}: where these dug-up carrots are in this game (below: under the world). With
     /// "at":[[x,y,z],..] they are in the air at these places from now on, in this game only, and nobody is told. With "mine":true
     /// this game may sell them, as if its player had just knocked them away. With "take":true the player picks them up, out of the
-    /// ground or off it.</summary>
+    /// ground or off it. With "forget":true they are gone in this game only (dug up, if they were planted), and nobody is told: what
+    /// the carrot check is there for.</summary>
     private static bool LooseCommand(JsonElement req, Utf8JsonWriter w)
     {
         var m = ManagerByName(req.GetProperty("name").GetString() ?? "");
@@ -161,6 +162,19 @@ internal static unsafe partial class Sync
             foreach (int pid in ids)
                 if (FindCarrot(m, pid) is (not 0, _) and var (chunk, index)) Il2Cpp.Invoke(_removeCarrotAt, m, chunk, (nint)(&index), (nint)(&force), tool, 0);
         }
+        if (req.TryGetProperty("forget", out var forget) && forget.GetBoolean())
+            foreach (int pid in ids)
+                if (!IsCollected(m, pid))
+                {
+                    _applyingRemote = true;
+                    try { ApplyCarrotDug(ManagerName(m), pid, -1); }
+                    finally { _applyingRemote = false; }
+                }
+                else if (FindCarrot(m, pid) is (not 0 and var chunk, var index))
+                {
+                    TakeLying(m, chunk, index, pid);
+                    GoneForAll.Remove((m, pid)); // nobody took it
+                }
         var moving = LooseMoving(m);
         var lying = FindInChunks(m, ids.ToHashSet(), everywhere: true);
         float plane = RespawnPlane();

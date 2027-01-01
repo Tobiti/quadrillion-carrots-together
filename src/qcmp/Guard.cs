@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Numerics;
 
 namespace Qcmp;
 
@@ -16,6 +17,8 @@ internal static class Guard
     private const int MaxCount = 1_000_000_000;
     /// <summary>The game keeps a bit for each carrot that was dug up, so a number out of the network must not be any size.</summary>
     private const int MaxCarrotId = 100_000_000;
+    /// <summary>The carrot check compares them in blocks of 256 (CarrotView): so many bits of the id are the place in one.</summary>
+    public const int CarrotBlockBits = 8;
     private const int MaxFieldId = 100_000;
     /// <summary>The ids of the boss's shared carrots count down from here (Loot.cs). Not from -1: to the game that and -2 are
     /// special.</summary>
@@ -49,8 +52,9 @@ internal static class Guard
             case 95: r.Field(); break; // CarrotUnsold
             case 73: r.Place(); r.Numbers(3); r.Blast(); r.Byte(); break; // Explosion
             case 81: r.Text(); r.Carrot(); r.Pose(); break; // CarrotMoved
-            case 82: r.Need(!host); r.Text(); r.Int(); r.Int(); r.Skip(r.Short() * 8); break; // CarrotAsk
-            case 83: r.Need(host); r.Text(); r.Int(); r.Skip(CarrotBlockBytes); break; // CarrotBlock
+            case 82: r.Need(!host); r.Text(); r.Int(); r.Int(); r.Hashes(); break; // CarrotAsk
+            case 83: r.Need(host); r.Text(); r.Block(); r.Int(); for (int i = 0; i < 3; i++) r.Skip(BitOperations.PopCount(r.Byte()) * 8); break; // CarrotBlock
+            case 96: r.Need(host); r.Text(); r.Hashes(); break; // CarrotNews
             case 84: r.Need(!host); r.Text(); r.Skip(r.Short() * 4); break; // CarrotWant
             case 85: r.Need(host); r.Text(); r.Carrot(); r.Pose(); break; // CarrotRestore
 
@@ -163,7 +167,7 @@ internal static class Guard
                 for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Int(); r.Byte(); r.Byte(); r.Place(); r.Numbers(3); }
                 break;
             case 6: // carrot check
-                for (int n = r.Byte(); n > 0 && !r.Bad; n--) { r.Text(); r.Int(); }
+                for (int n = r.Byte(); n > 0 && !r.Bad; n--) { r.Text(); r.Int(); r.Hashes(); }
                 break;
             case 7: // the boss
                 r.Byte(); r.Byte(); r.Int(); r.Byte(); r.Place(); r.Numbers(4); r.Numbers(3); r.Skip(4 + 4);
@@ -196,7 +200,6 @@ internal static class Guard
 
     private static bool Within(float v) => MathF.Abs(v) <= MaxCoordinate; // false for NaN too
 
-    private const int CarrotBlockBytes = 3 * 16 * 8; // CarrotView.Block
     private const int Turn = 6; // a rotation in a stream (Poses.cs): whatever is in there, it is one
 
     /// <summary>Reads what BinaryWriter wrote. It never throws: once something isn't as it should be, Bad stays true.</summary>
@@ -237,6 +240,10 @@ internal static class Guard
         public void Count(int least) => Need(Int() is var n && n >= least && n <= MaxCount);
         public void Counts() { for (int n = Short(); n > 0 && !Bad; n--) Count(0); }
         public void Carrot() => Need(Int() is >= 0 and <= MaxCarrotId);
+        /// <summary>The number of a CarrotView.Block.</summary>
+        public void Block() => Need(Int() is >= 0 and <= MaxCarrotId >> CarrotBlockBits);
+        /// <summary>Blocks, each with its hash.</summary>
+        public void Hashes() { for (int n = Short(); n > 0 && !Bad; n--) { Block(); Int(); } }
         public void Loot() => Need(Int() is <= FirstLoot and >= FirstLoot - MaxCarrotId);
         public void Field() => Need(Int() is >= -1 and <= MaxFieldId);
         public void Pose() { Place(); Numbers(4); Need(Number() is >= 0 and <= 1000); Field(); }

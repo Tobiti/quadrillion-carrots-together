@@ -78,8 +78,9 @@ Message[] events =
     new(80, "BeaconPlaced", Who.Anyone, w => w.Vec()),
     new(81, "CarrotMoved", Who.Anyone, w => w.T("Carrots").I(81234).Vec().Rot().F(1.1f).I(-1)),
     new(82, "CarrotAsk", Who.Client, w => w.T("Carrots").I(0).I(int.MaxValue).S(2).I(1).I(-9).I(2).I(9)),
-    new(83, "CarrotBlock", Who.Host, w => w.T("Carrots").I(4).Raw(384)),
+    new(83, "CarrotBlock", Who.Host, w => w.T("Carrots").I(4).I(123).B(5).Raw(16).B(0).B(8).Raw(8)),
     new(84, "CarrotWant", Who.Client, w => w.T("Carrots").S(2).I(81234).I(81235)),
+    new(96, "CarrotNews", Who.Host, w => w.T("Carrots").S(2).I(1).I(-9).I(2).I(9)),
     new(85, "CarrotRestore", Who.Host, w => w.T("Carrots").I(81234).Vec().Rot().F(1.1f).I(3)),
     new(86, "WildCarrotWoke", Who.Anyone, w => w.T(Id).Self().Vec().T("")),
     new(87, "LootShare", Who.Host, w => w.T("Carrots").S(2).I(-1000).Vec().Rot().F(1.1f).I(7).B(1).Vec().Vec().I(-1001).Vec().Rot().F(1.1f).I(-1).B(0)),
@@ -99,7 +100,7 @@ Message[] streams =
     new(3, "creatures", Who.Host, w => w.S(2).I(5).Vec().Raw(6).I(7).Any(float.PositiveInfinity).B(5).T(Id).I(6).Vec().Raw(6).I(0).Any(0).B(0)),
     new(4, "the wallet", Who.Host, w => w.I(12).D(1e15)),
     new(5, "elevators", Who.Host, w => w.S(1).I(-77).B(1).B(1).Vec().Vec()),
-    new(6, "carrot check", Who.Host, w => w.B(2).T("Carrots").I(1).T("Big carrots").I(-1)),
+    new(6, "carrot check", Who.Host, w => w.B(2).T("Carrots").I(1).S(0).T("Big carrots").I(-1).S(2).I(1).I(-9).I(2).I(9)),
     new(7, "the boss", Who.Host, w => w.B(3).B(2).I(5000).B(4).Vec().Rot().Vec().Any(0.5f).I(9).B(2).I(1).Any(1).I(2).Any(2)),
 ];
 

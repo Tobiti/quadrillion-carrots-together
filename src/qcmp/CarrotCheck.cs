@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Qcmp;
 
 /// <summary>
@@ -5,13 +7,13 @@ namespace Qcmp;
 /// 1. Following: a carrot this game knocked out, hit, raked or collected is followed until it is clear what became of
 ///    it, and only then the others are told: gone (picked up, sold) or lying at this place. Saying "gone" for every
 ///    carrot that was hit left carrots only the player who hit them could see.
-/// 2. Checking: every 10 s the host sends a hash of its carrots. A client whose carrots differ asks for the parts
-///    that differ, and puts right what is still different at a second look. The host's world is the truth, except that
-///    a carrot dug up anywhere is dug up everywhere.
+/// 2. Checking: once a second the host sends a hash of its carrots and says which blocks of them have changed. A client
+///    whose carrots differ at two looks in a row asks for those blocks, and puts right what no message explains
+///    (CarrotDoubts): after 1 to 3 s. The host's world is the truth, except that a carrot dug up anywhere is dug up everywhere.
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvCarrotMoved = (Ev)81, EvCarrotAsk = (Ev)82, EvCarrotBlock = (Ev)83, EvCarrotWant = (Ev)84, EvCarrotRestore = (Ev)85;
+    private const Ev EvCarrotMoved = (Ev)81, EvCarrotAsk = (Ev)82, EvCarrotBlock = (Ev)83, EvCarrotWant = (Ev)84, EvCarrotRestore = (Ev)85, EvCarrotNews = (Ev)96;
     private const byte StreamCarrots = 6;
 
     private static nint _restoreLoose, _dugSaveClass;
@@ -62,8 +64,10 @@ internal static unsafe partial class Sync
     /// landed here. Placed together, with one walk over the carrots.</summary>
     private static readonly Dictionary<(string name, int pid), (Pose pose, bool restore, float until)> PendingMoves = new();
     /// <summary>Carrots that lie there for the one who dug them up, but couldn't be knocked out here: the message about where they
-    /// came to rest lays them down.</summary>
-    private static readonly HashSet<(string name, int pid)> NotLaunched = new();
+    /// came to rest lays them down. Until then (or this time, if it never comes) the check leaves them alone: on the host they would
+    /// look like gone for good.</summary>
+    private static readonly Dictionary<(string name, int pid), float> NotLaunched = new();
+    private const float NotLaunchedSeconds = 20f;
     private static float _nextFollow;
     private const float FollowEvery = 0.1f, FollowSeconds = 120f;
 
@@ -256,27 +260,48 @@ internal static unsafe partial class Sync
 
     // ---------------------------------------------------------------- checking
 
-    private static readonly Suspects _suspects = new();
-    private static float _nextCheck;
-    private static int _checkStart;
-    /// <summary>How often in a row a manager's list of dug-up carrots couldn't be read. After a few times the check stops for
-    /// it: then it's this version of the game, not the moment.</summary>
-    private static readonly Dictionary<string, int> _bitsetMisses = new();
-    private const int MaxBitsetMisses = 5;
-    private static int _fixFrame, _fixedPlanted;
-    private static readonly Dictionary<nint, (int frame, CarrotView? view)> Views = new(); // null: couldn't be read
-    private const float CheckEvery = 10f;
-    private const int MaxBlocksPerAnswer = 32, MaxWanted = 200, HashesPerAsk = 110;
+    private const float LookEvery = 1f, LeastBetween = 0.5f, AnswerEvery = 0.25f;
+    private const int MaxBlocks = 32, MaxWanted = 200, HashesPerMessage = 110;
+    /// <summary>In so many looks all chunks are walked once, a part of them at each (Fill).</summary>
+    private const int LooksPerRound = 30;
+    /// <summary>How often in a row a manager's list of dug-up carrots may be unreadable. Then the check stops for it: it's this
+    /// version of the game, not the moment.</summary>
+    private const int MaxMisses = 10;
+
+    /// <summary>What the check knows of one manager.</summary>
+    private sealed class ManagerCheck
+    {
+        public readonly CarrotLooks Looks = new();
+        public readonly CarrotNews News = new(); // host
+        public readonly CarrotDoubts Doubts; // client
+        public float LookedAt = float.NegativeInfinity;
+        public int Misses, Walked;
+        /// <summary>Chunks in which carrots lie although the game counts none there. None so far, ever.</summary>
+        public readonly HashSet<nint> Uncounted = [];
+        /// <summary>How it is right now, kept until the next frame or message.</summary>
+        public readonly CarrotView Fresh = new();
+        public (int frame, int message) FreshAt = (-1, 0);
+        public ManagerCheck() => Doubts = new(Looks);
+    }
+
+    private static readonly Dictionary<string, ManagerCheck> Checks = new();
+    /// <summary>Host: blocks that clients asked for. to = -1: only those named, with their bits; from is a number that goes back with them.
+    /// Else the hashes of all from..to that differ.</summary>
+    private static List<(byte origin, string name, int from, int to, Dictionary<int, uint> theirs)> _asks = [];
+    private static float _nextLook, _nextAnswer;
+    private static int _messageNo, _fixFrame, _fixedPlanted;
+    private static long _lookTicks, _lookWorst, _looks, _blocksAsked, _blocksSent;
 
     private static void ForgetCarrotCheck()
     {
         Followed.Clear();
         PendingMoves.Clear();
         NotLaunched.Clear();
-        _suspects.Clear();
-        Views.Clear();
-        _bitsetMisses.Clear();
+        Checks.Clear();
+        _asks.Clear();
     }
+
+    private static ManagerCheck CheckOf(string name) => Checks.TryGetValue(name, out var c) ? c : Checks[name] = new();
 
     /// <summary>The game's CarrotBitSet, read straight from its Dictionary&lt;int, Chunk&gt; (a
     /// Chunk holds a ulong[64]) (asking it carrot by
@@ -309,91 +334,166 @@ internal static unsafe partial class Sync
         return total == *(int*)(bits + _bitsetCountOff);
     }
 
-    private static CarrotView? ViewOf(nint manager, string name)
+    /// <summary>Reads how the carrots are now. Half a million are planted and some thousand lie around, so only the chunks are
+    /// looked at in which the game counts some that lie: a tenth of the time. That count has always been right, but the check is there
+    /// for what goes wrong: at each look it also walks a part of the others (all: every one). False if it can't be read.</summary>
+    private static bool Fill(CarrotView view, nint manager, string name, ManagerCheck c, bool all = false)
     {
-        int misses = _bitsetMisses.GetValueOrDefault(name);
-        if (misses >= MaxBitsetMisses) return null;
-        int frame = Unity.FrameCount;
-        if (Views.TryGetValue(manager, out var kept) && kept.frame == frame) return kept.view;
-        var view = new CarrotView();
+        if (c.Misses >= MaxMisses) return false;
         if (!ReadBitSet(*(nint*)(manager + _cmbCollectedOff), view))
         {
-            Views[manager] = (frame, null);
-            _bitsetMisses[name] = ++misses;
-            Log.Warn($"carrot check: can't read the list of dug-up carrots of '{name}' " +
-                     (misses < MaxBitsetMisses ? $"({misses}. time in a row), trying again" : "in this game version; the check is off for it"));
-            return null;
+            if (++c.Misses is 1 or MaxMisses)
+                Log.Warn($"carrot check: can't read the list of dug-up carrots of '{name}' " +
+                         (c.Misses == 1 ? "right now, trying again" : "in this game version; the check is off for it"));
+            return false;
         }
-        if (misses > 0) _bitsetMisses.Remove(name);
-        foreach (var chunk in Il2Cpp.ListItems(*(nint*)(manager + _cmbChunkListOff)))
+        c.Misses = 0;
+        var chunks = Il2Cpp.ListSpan(*(nint*)(manager + _cmbChunkListOff));
+        int from = all ? 0 : c.Walked < chunks.Length ? c.Walked : 0, to = all ? chunks.Length : from + chunks.Length / LooksPerRound + 1;
+        c.Walked = to;
+        for (int i = 0; i < chunks.Length; i++)
         {
+            var chunk = chunks[i];
+            bool counted = *(int*)(chunk + _chunkLooseOff) > 0 || c.Uncounted.Count > 0 && c.Uncounted.Contains(chunk);
+            if (!counted && (i < from || i >= to)) continue;
             var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-            view.AddInChunk((int*)ptr, len);
+            if (!view.AddLying((int*)ptr, len) || counted) continue;
+            if (c.Uncounted.Count == 0) Log.Warn($"carrot check: carrots lie in a chunk of '{name}' where the game counts none");
+            c.Uncounted.Add(chunk);
         }
         foreach (var pid in LooseMoving(manager)) view.AddBusy(pid);
         foreach (var k in Followed.Keys) if (k.name == name) view.AddBusy(k.pid);
+        foreach (var k in PendingMoves.Keys) if (k.name == name) view.AddBusy(k.pid);
+        foreach (var k in DugInReplay.Keys) if (k.name == name) view.AddBusy(k.pid); // told a moment later
+        foreach (var (k, until) in NotLaunched) if (k.name == name && Unity.RealTime < until) view.AddBusy(k.pid);
         foreach (var t in _told) if (t.manager == name) view.AddBusy(t.pid);
-        Views[manager] = (frame, view);
-        return view;
+        return true;
     }
 
-    /// <summary>Host, every 10 s: a hash of each manager's carrots to everyone.</summary>
+    /// <summary>The next of the regular looks at a manager's carrots.</summary>
+    private static bool Look(nint manager, string name, float now, out ManagerCheck c)
+    {
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
+        c = CheckOf(name);
+        c.LookedAt = now;
+        if (!Fill(c.Looks.Next(), manager, name, c, all: c.Looks.Count <= 1))
+        {
+            Checks[name] = new() { Misses = c.Misses }; // what it knew is no longer in step
+            return false;
+        }
+        c.Looks.Done();
+        long took = System.Diagnostics.Stopwatch.GetTimestamp() - began;
+        _looks++;
+        _lookTicks += took;
+        if (c.Looks.Count > 1) _lookWorst = Math.Max(_lookWorst, took);
+        return true;
+    }
+
+    private static CarrotView? Fresh(nint manager, string name, ManagerCheck c)
+    {
+        var at = (Unity.FrameCount, _messageNo);
+        if (c.FreshAt == at) return c.Fresh;
+        c.FreshAt = (-1, 0);
+        c.Fresh.Clear();
+        if (!Fill(c.Fresh, manager, name, c)) return null;
+        c.FreshAt = at;
+        return c.Fresh;
+    }
+
+    private static void WriteHashes(BinaryWriter w, IReadOnlyCollection<(int key, uint hash)> blocks)
+    {
+        w.Write((ushort)blocks.Count);
+        foreach (var (key, hash) in blocks) { w.Write(key); w.Write(hash); }
+    }
+
+    private static List<(int key, uint hash)> ReadHashes(BinaryReader r)
+    {
+        var res = new List<(int, uint)>();
+        for (int n = r.ReadUInt16(); n > 0; n--) res.Add((r.ReadInt32(), r.ReadUInt32()));
+        return res;
+    }
+
+    /// <summary>Host, once a second: for each manager a hash of all carrots to everyone, and those of the blocks that changed lately.</summary>
     private static void CheckTick(float now)
     {
-        if (_net is not { IsHost: true } || now < _nextCheck || _loadingDepth > 0 || WorldBusy()) return;
-        _nextCheck = now + CheckEvery;
-        if (!_net.Peers.Values.Any(p => p.EndPoint != null)) return;
-        var sums = new List<(string name, uint sum)>();
-        foreach (var (m, name) in ManagerEntries())
-            if (ViewOf(m, name) is { } v) sums.Add((name, CarrotView.Total(v.Hashes())));
-        if (sums.Count == 0) return;
+        bool answer = _asks.Count > 0 && now >= _nextAnswer, look = now >= _nextLook;
+        if (_net is not { IsHost: true } || !answer && !look || _loadingDepth > 0 || WorldBusy()) return;
+        if (answer)
+        {
+            // Together: each needs a look at how it is now.
+            _nextAnswer = now + AnswerEvery;
+            var asks = _asks;
+            _asks = [];
+            foreach (var (origin, name, from, to, theirs) in asks)
+                if (ManagerByName(name) is not 0 and var m) Answer(origin, m, name, from, to, theirs);
+        }
+        if (!look) return;
+        _nextLook = now + LookEvery;
+        if (!_net.Peers.Values.Any(p => p.EndPoint != null)) { Checks.Clear(); return; }
         var ms = new MemoryStream();
+        int n = 0, room = CarrotNews.Most;
         using (var w = new BinaryWriter(ms))
         {
             w.Write(StreamCarrots);
-            w.Write((byte)Math.Min(sums.Count, 255));
-            foreach (var (name, sum) in sums.Take(255)) { w.Write(name); w.Write(sum); }
+            w.Write((byte)0);
+            foreach (var (m, name) in ManagerEntries().Take(255))
+            {
+                if (!Look(m, name, now, out var c)) continue;
+                var news = c.News.Next(c.Looks, room);
+                room -= news.Count;
+                w.Write(name); w.Write(c.Looks.Total); WriteHashes(w, news);
+                n++;
+            }
         }
-        _net.SendStream(ms.ToArray());
+        if (n == 0) return;
+        var packet = ms.ToArray();
+        packet[1] = (byte)n;
+        _net.SendStream(packet);
     }
 
     private static bool CanCheck() => _net is { IsHost: false, Connected: true } && _join == JoinState.Idle && !_resync
         && InHostsWorld && _loadingDepth == 0 && !WorldBusy();
 
-    /// <summary>Client: the host's hashes. Where ours differ, send ours part by part and get the host's carrots back.</summary>
+    /// <summary>Client: what the host says of its carrots. This is when a client looks at its own, and asks for what differs.</summary>
     private static void OnCarrotStream(byte origin, BinaryReader r)
     {
         if (origin != 0 || !CanCheck()) return;
-        int n = r.ReadByte();
-        for (int k = 0; k < n; k++)
+        float now = Unity.RealTime;
+        for (int n = r.ReadByte(); n > 0; n--)
         {
             var name = r.ReadString();
-            uint sum = r.ReadUInt32();
+            uint total = r.ReadUInt32();
+            var news = ReadHashes(r);
             var m = ManagerByName(name);
-            if (m == 0 || ViewOf(m, name) is not { } view) continue;
-            var hashes = view.Hashes();
-            if (CarrotView.Total(hashes) == sum) continue;
-            int from = 0;
-            for (int i = 0; i == 0 || i < hashes.Count; i += HashesPerAsk)
+            if (m == 0) continue;
+            // Two that come right after each other are one look: what is the same at both has to have been so for a while.
+            bool look = now - CheckOf(name).LookedAt >= LeastBetween;
+            if (look && !Look(m, name, now, out _)) continue;
+            var c = CheckOf(name);
+            foreach (var (key, hash) in news) c.Doubts.Heard(key, hash);
+            if (!look) continue;
+            var (ask, all) = c.Doubts.Look(total);
+            _blocksAsked += ask.Count;
+            if (ask.Count > 0) Ask(name, c.Looks.Count, -1, ask.ConvertAll(key => (key, c.Looks.Hash(key))));
+            if (!all) continue;
+            var hashes = Enumerable.Range(0, c.Looks.End).Select(key => (key, hash: c.Looks.Hash(key))).Where(h => h.hash != 0).ToList();
+            for (int i = 0, from = 0; i == 0 || i < hashes.Count; i += HashesPerMessage)
             {
-                var part = hashes.Skip(i).Take(HashesPerAsk).ToList();
-                int to = i + HashesPerAsk >= hashes.Count ? int.MaxValue : part[^1].key;
-                int start = from;
-                _net!.SendEvent(Packet(EvCarrotAsk, w =>
-                {
-                    w.Write(name); w.Write(start); w.Write(to); w.Write((ushort)part.Count);
-                    foreach (var (key, h) in part) { w.Write(key); w.Write(h); }
-                }));
-                if (to == int.MaxValue) break;
-                from = to + 1;
+                var part = hashes.Skip(i).Take(HashesPerMessage).ToList();
+                int to = i + HashesPerMessage >= hashes.Count ? int.MaxValue : part[^1].key;
+                Ask(name, from, to, part);
+                from = to + 1; // not used after the last
             }
         }
     }
 
+    private static void Ask(string name, int from, int to, List<(int key, uint hash)> ours) =>
+        _net!.SendEvent(Packet(EvCarrotAsk, w => { w.Write(name); w.Write(from); w.Write(to); WriteHashes(w, ours); }));
+
     /// <summary>The check's own messages, between one client and the host. True when it was one.</summary>
     private static bool OnCarrotCheck(byte origin, Ev kind, BinaryReader r)
     {
-        if (kind is not (EvCarrotAsk or EvCarrotBlock or EvCarrotWant or EvCarrotRestore)) return false;
+        if (kind is not (EvCarrotAsk or EvCarrotNews or EvCarrotBlock or EvCarrotWant or EvCarrotRestore)) { _messageNo++; return false; }
         bool fromClient = kind is EvCarrotAsk or EvCarrotWant;
         if (_net == null || _net.IsHost != fromClient || (!fromClient && origin != 0)) return true;
         if (fromClient ? _loadingDepth > 0 || WorldBusy() : !CanCheck()) return true;
@@ -402,8 +502,11 @@ internal static unsafe partial class Sync
         if (m == 0) return true;
         switch (kind)
         {
-            case EvCarrotAsk: AnswerAsk(origin, m, name, r); break;
-            case EvCarrotBlock: FixBlock(m, name, r.ReadInt32(), CarrotView.Read(r)); break;
+            case EvCarrotAsk:
+                if (_asks.Count < 200) _asks.Add((origin, name, r.ReadInt32(), r.ReadInt32(), ReadHashes(r).DistinctBy(h => h.key).ToDictionary(h => h.key, h => h.hash)));
+                break;
+            case EvCarrotNews: foreach (var (key, hash) in ReadHashes(r)) CheckOf(name).Doubts.Answer(key, hash); break;
+            case EvCarrotBlock: FixBlock(m, name, r.ReadInt32(), r.ReadInt32(), CarrotView.Read(r)); break;
             case EvCarrotWant:
             {
                 TakeTold(); // not one that someone just took
@@ -423,54 +526,56 @@ internal static unsafe partial class Sync
                 int pid = r.ReadInt32();
                 var pose = ReadPose(r);
                 PendingMoves.TryAdd((name, pid), (pose, true, Unity.RealTime + 20f));
+                NotLaunched.Remove((name, pid)); // it lies here then: who dug it up only moves it
                 break;
             }
         }
         return true;
     }
 
-    /// <summary>Host: the blocks in which a client's carrots differ from ours, a few at a time.</summary>
-    private static void AnswerAsk(byte origin, nint m, string name, BinaryReader r)
+    private static void Answer(byte origin, nint m, string name, int from, int to, Dictionary<int, uint> theirs)
     {
-        int from = r.ReadInt32(), to = r.ReadInt32();
-        var theirs = new Dictionary<int, uint>();
-        for (int n = r.ReadUInt16(); n > 0; n--) { int key = r.ReadInt32(); theirs[key] = r.ReadUInt32(); }
-        if (ViewOf(m, name) is not { } view) return;
-        var differing = view.Differing(from, to, theirs);
-        // More than fit: not always the same ones.
-        int start = differing.Count > MaxBlocksPerAnswer ? _checkStart++ * MaxBlocksPerAnswer % differing.Count : 0;
-        for (int i = 0; i < Math.Min(differing.Count, MaxBlocksPerAnswer); i++)
-        {
-            int key = differing[(start + i) % differing.Count];
-            var block = view.Blocks.GetValueOrDefault(key) ?? new CarrotView.Block();
-            _net!.SendEventTo(origin, Packet(EvCarrotBlock, w => { w.Write(name); w.Write(key); CarrotView.Write(w, block); }));
-        }
+        var c = CheckOf(name);
+        if (Fresh(m, name, c) is not { } view) return;
+        var hashes = new List<(int key, uint hash)>();
+        if (to < 0)
+            foreach (var (key, h) in theirs.Take(MaxBlocks))
+            {
+                uint ours = CarrotView.Hash(view[key]);
+                if (ours == h) { hashes.Add((key, ours)); continue; } // the news of it got lost
+                var block = CarrotView.Steady(key, view, c.Looks.Before);
+                _net!.SendEventTo(origin, Packet(EvCarrotBlock, w => { w.Write(name); w.Write(key); w.Write(from); CarrotView.Write(w, block); }));
+                _blocksSent++;
+            }
+        else
+            for (int key = from, end = Math.Max(view.End, theirs.Count == 0 ? 0 : theirs.Keys.Max() + 1); key <= to && key < end; key++)
+                if (CarrotView.Hash(view[key]) is var ours && ours != theirs.GetValueOrDefault(key)) hashes.Add((key, ours));
+        foreach (var part in hashes.Chunk(HashesPerMessage))
+            _net!.SendEventTo(origin, Packet(EvCarrotNews, w => { w.Write(name); WriteHashes(w, part); }));
     }
 
-    /// <summary>Client: puts right what differs from the host's block and already did at an earlier look.</summary>
-    private static void FixBlock(nint m, string name, int key, CarrotView.Block host)
+    /// <summary>Client: puts right what differs from the host's block and can't be a message on its way.</summary>
+    private static void FixBlock(nint m, string name, int key, int look, CarrotView.Block host)
     {
-        if (ViewOf(m, name) is not { } view) return;
-        float now = Unity.RealTime;
-        var wrong = view.Compare(key, host);
-        _suspects.Keep(name, key, wrong.ToHashSet());
+        var c = CheckOf(name);
+        if (Fresh(m, name, c) is not { } view) return;
+        var wrong = c.Doubts.Answer(key, look, host, view);
+        if (wrong.Count == 0) return;
+        // A walk over the world, and rarely needed: nothing is done because of a count of the game that is wrong.
+        var places = FindInChunks(m, wrong.Select(x => x.pid).ToHashSet(), everywhere: true);
         var ghosts = new HashSet<int>();
         var want = new List<int>();
         int dug = 0, hostDug = 0;
         var done = new List<string>();
-        Dictionary<int, (nint chunk, int index)>? places = null; // a walk over the world, and rarely needed
         if (_fixFrame != Unity.FrameCount) { _fixFrame = Unity.FrameCount; _fixedPlanted = 0; }
         foreach (var (pid, what) in wrong)
         {
-            if (what == CarrotView.Wrong.Missing && want.Count >= MaxWanted) continue;
-            if (what == CarrotView.Wrong.StillPlanted && _fixedPlanted >= 40) continue; // each is a walk over the world
-            if (!_suspects.Confirm(name, pid, what, now)) continue;
-            if (done.Count < 6) done.Add($"{pid} {what}");
+            bool here = places.TryGetValue(pid, out var at);
             switch (what)
             {
-                case CarrotView.Wrong.Ghost: ghosts.Add(pid); break;
-                case CarrotView.Wrong.Missing: want.Add(pid); break;
-                case CarrotView.Wrong.StillPlanted:
+                case CarrotView.Wrong.Ghost when here: ghosts.Add(pid); break;
+                case CarrotView.Wrong.Missing when !here && want.Count < MaxWanted: want.Add(pid); break;
+                case CarrotView.Wrong.StillPlanted when here && _fixedPlanted < 40: // each is a walk over the world
                 {
                     _applyingRemote = true;
                     try { ApplyCarrotDug(name, pid, -1); }
@@ -483,15 +588,15 @@ internal static unsafe partial class Sync
                 {
                     // The host digs it up too. If it lies here it is knocked out there, to lie there as well.
                     // (-1: the host knows its field, if it has the carrot.)
-                    places ??= FindInChunks(m, wrong.Where(x => x.Item2 == CarrotView.Wrong.HostPlanted).Select(x => x.Item1).ToHashSet(), everywhere: true);
-                    bool lies = places.TryGetValue(pid, out var at);
-                    int field = lies ? PoseAt(at.chunk, at.index).Field : -1;
-                    SendDug(name, pid, field, lies ? DugDropped : DugPlain);
-                    if (lies) FollowCarrot(name, pid, Follow.Moved, field); // where it lies, if the host can't knock it out
+                    int field = here ? PoseAt(at.chunk, at.index).Field : -1;
+                    SendDug(name, pid, field, here ? DugDropped : DugPlain);
+                    if (here) FollowCarrot(name, pid, Follow.Moved, field); // where it lies, if the host can't knock it out
                     hostDug++;
                     break;
                 }
+                default: continue;
             }
+            if (done.Count < 6) done.Add($"{pid} {what}");
         }
         int removed = ghosts.Count > 0 ? RemoveFromChunks(m, ghosts, everywhere: true).Count : 0;
         if (want.Count > 0) _net!.SendEvent(Packet(EvCarrotWant, w =>
@@ -500,7 +605,22 @@ internal static unsafe partial class Sync
             foreach (var pid in want) w.Write(pid);
         }));
         CheckGhosts += removed; CheckMissing += want.Count; CheckDug += dug; CheckHostDug += hostDug;
-        if (removed + want.Count + dug + hostDug > 0)
+        if (done.Count > 0)
             Log.Info($"carrot check: {removed} only here, {want.Count} only at the host's, {dug} still planted here, {hostDug} not dug up there (block {key}: {string.Join(", ", done)}): put right");
+    }
+
+    private static void WriteCheck(Utf8JsonWriter w)
+    {
+        w.WriteNumber("check_ghosts", CheckGhosts);
+        w.WriteNumber("check_missing", CheckMissing);
+        w.WriteNumber("check_restored", CheckRestored);
+        w.WriteNumber("check_dug", CheckDug);
+        w.WriteNumber("check_host_dug", CheckHostDug);
+        double ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        w.WriteNumber("looks", _looks);
+        w.WriteNumber("look_ms", Math.Round(_lookTicks * ms / Math.Max(1, _looks), 3));
+        w.WriteNumber("look_worst_ms", Math.Round(_lookWorst * ms, 2));
+        w.WriteNumber("blocks_asked", _blocksAsked); // client
+        w.WriteNumber("blocks_sent", _blocksSent); // host
     }
 }

@@ -308,7 +308,7 @@ internal static unsafe partial class Sync
             CarrotsRemovedRemotely++;
         }
         else CarrotsNotFound++;
-        if (how == DugDropped) NotLaunched.Add((managerName, pid));
+        if (how == DugDropped) NotLaunched[(managerName, pid)] = Unity.RealTime + NotLaunchedSeconds;
         Il2Cpp.Invoke(_saveDugUpCarrot, manager, (nint)(&pid), (nint)(&fieldId));
     }
 
@@ -426,10 +426,6 @@ internal static unsafe partial class Sync
         w.WriteNumber("followed", Followed.Count);
         w.WriteNumber("moved_sent", CarrotsMovedSent);
         w.WriteNumber("moved_applied", CarrotsMovedApplied);
-        w.WriteNumber("check_ghosts", CheckGhosts);
-        w.WriteNumber("check_missing", CheckMissing);
-        w.WriteNumber("check_restored", CheckRestored);
-        w.WriteNumber("check_dug", CheckDug);
-        w.WriteNumber("check_host_dug", CheckHostDug);
+        WriteCheck(w);
     }
 }

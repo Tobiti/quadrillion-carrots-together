@@ -449,7 +449,7 @@ def _common_lock_path() -> str:
 # One host and one client are launched once and every test in SHARED_TESTS runs on them, each from a fresh world
 # (tests.py, QC_SHARED=1). OWN_LAUNCH_TESTS start the game with broken settings, so they launch their own copies
 # afterwards; OFFLINE_TESTS need no game at all.
-SHARED_TESTS = ["presence", "economy", "carrots", "tool", "join", "world", "popup", "interactables", "paytwice", "avatar", "inventory",
+SHARED_TESTS = ["presence", "economy", "carrots", "carrotcheck", "tool", "join", "world", "popup", "interactables", "paytwice", "avatar", "inventory",
                 "purchases", "flight", "boxes", "boxjoin", "robots", "robotcarry", "robotcollect", "propeller", "beacon",
                 "elevator", "elevatorjoin", "hatch", "explosion", "blastpickup", "buysellpoint", "drops", "fieldsettle", "settlebig", "pause",
                 "robotbox", "creatures", "creaturesfar", "expansion", "objectives", "boss", "bossloot", "chat", "tweaks", "emotes", "bigjoin", "reconnect"]  # reconnect stops the hosting: keep it last

@@ -59,7 +59,7 @@ internal sealed class Net : IDisposable
 {
     /// <summary>Another number whenever the messages change: only games with the same one play together. This fork counts from 101.
     /// The original (17 in its 1.0.2) doesn't get that far, so that none of its versions, now or later, is taken for one of ours.</summary>
-    public const byte ProtocolVersion = 101;
+    public const byte ProtocolVersion = 102;
     public const int MaxClients = 16;
     /// <summary>Host: how many of them may play at once (max_players, without the host).</summary>
     public static int ClientLimit = MaxClients;

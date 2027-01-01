@@ -1,5 +1,10 @@
 # Changelog
 
+## Next
+
+- When carrots differ between two players' worlds, that is usually put right after 2 to 3 seconds instead of
+  10 to 20. With a slow line, or where many dig at the same place, it can take up to 10.
+
 ## 1.0.2.3 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones or with the original mod. Whoever has another one is
