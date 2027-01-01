@@ -92,17 +92,41 @@ internal static unsafe class Il2Cpp
             bool match = true;
             for (uint i = 0; i < paramTypes.Length && match; i++)
                 match = Marshal.PtrToStringUTF8(typeName(getParam(m, i))) == paramTypes[i];
-            if (match) return m;
+            if (match) return Checked(m, name, takes: string.Join(';', paramTypes));
         }
         throw new InvalidOperationException($"method not found: {ClassName(klass)}.{name}({string.Join(", ", paramTypes)})");
+    }
+
+    /// <summary>Refuses a method that takes or returns something else than the mod's code is written for (names.txt). In another
+    /// build of the game a wrong name would be that of some other method, and calling or hooking that one can crash the game.</summary>
+    private static nint Checked(nint method, string name, string? takes = null)
+    {
+        var klass = ((delegate* unmanaged<nint, nint>)Proc("il2cpp_method_get_class"))(method); // it can be one that the asked one derives from
+        var actual = Signature(method, out int argc);
+        var known = Names.Signatures(FullName(klass), name, argc).ToList();
+        if (takes != null) known.RemoveAll(s => !s.EndsWith("(" + takes.Replace(" ", "") + ")")); // those are others of the same name
+        if (known.Count == 0 || known.Contains(actual)) return method;
+        throw new InvalidOperationException($"{ClassName(klass)}.{name} is {actual}, not {string.Join(" or ", known)}");
+    }
+
+    /// <summary>"System.Single(System.Int32;System.Boolean)", as in names.txt.</summary>
+    private static string Signature(nint method, out int argc)
+    {
+        var typeName = (delegate* unmanaged<nint, nint>)Proc("il2cpp_type_get_name");
+        var getParam = (delegate* unmanaged<nint, uint, nint>)Proc("il2cpp_method_get_param");
+        var types = new string?[argc = (int)((delegate* unmanaged<nint, uint>)Proc("il2cpp_method_get_param_count"))(method)];
+        for (int i = 0; i < argc; i++) types[i] = Marshal.PtrToStringUTF8(typeName(getParam(method, (uint)i)));
+        var returns = Marshal.PtrToStringUTF8(typeName(((delegate* unmanaged<nint, nint>)Proc("il2cpp_method_get_return_type"))(method)));
+        return $"{returns}({string.Join(';', types)})".Replace(" ", "");
     }
 
     public static nint Nested(nint klass, string name)
     {
         var getNested = (delegate* unmanaged<nint, nint*, nint>)Proc("il2cpp_class_get_nested_types");
+        var now = Names.Nested(FullName(klass), name) ?? name;
         nint iter = 0, k;
         while ((k = getNested(klass, &iter)) != 0)
-            if (ClassName(k) == name) return k;
+            if (ClassName(k) == now) return k;
         throw new InvalidOperationException($"nested class not found: {ClassName(klass)}/{name}");
     }
 
@@ -245,7 +269,7 @@ internal static unsafe class Il2Cpp
         for (var k = klass; m == 0 && k != 0; k = Parent(k))
             if (Names.Method(FullName(k), name, argc) is { } now) m = Named(k, now, argc);
         if (m == 0) throw new InvalidOperationException($"method not found: {ClassName(klass)}.{name}/{argc}");
-        return Methods[(klass, name, argc)] = m;
+        return Methods[(klass, name, argc)] = Checked(m, name);
     }
 
     private static nint Named(nint klass, string name, int argc)
@@ -258,8 +282,13 @@ internal static unsafe class Il2Cpp
     private static string Namespace(nint klass) =>
         Marshal.PtrToStringUTF8(((delegate* unmanaged<nint, nint>)Proc("il2cpp_class_get_namespace"))(klass)) ?? "";
 
-    /// <summary>"Namespace.Name" as this build has it.</summary>
-    private static string FullName(nint klass) => Namespace(klass) + "." + (Marshal.PtrToStringUTF8(_class_get_name(klass)) ?? "?");
+    /// <summary>"Namespace.Name" or "Namespace.Name/Nested" as this build has it.</summary>
+    private static string FullName(nint klass)
+    {
+        var name = Marshal.PtrToStringUTF8(_class_get_name(klass)) ?? "?";
+        var outer = ((delegate* unmanaged<nint, nint>)Proc("il2cpp_class_get_declaring_type"))(klass);
+        return outer != 0 ? FullName(outer) + "/" + name : Namespace(klass) is { Length: > 0 } ns ? ns + "." + name : name;
+    }
 
     /// <summary>The native code pointer of a MethodInfo (first field of the struct).</summary>
     public static nint MethodPointer(nint method) => *(nint*)method;

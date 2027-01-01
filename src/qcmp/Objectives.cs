@@ -8,7 +8,6 @@ namespace Qcmp;
 /// of their own: collectables, tools lying around, zones, the giant carrot.
 /// The game counts an objective for what its own player does, so a key one player took stayed to be taken for the others.
 /// Whoever gets a step further tells the others how much it adds to which step: the sum is the same in any order.
-/// The game's names here are the scrambled ones of build 27552034: these classes are newer than the readable build.
 /// </summary>
 internal static unsafe partial class Sync
 {
@@ -43,19 +42,19 @@ internal static unsafe partial class Sync
         _countsOff = Il2Cpp.FieldOffset(progress, "Counts");
         _gateIdsOff = Il2Cpp.FieldOffset(progress, "UnlockedGateIds");
         _currentStep = Il2Cpp.Method(_tutorialRunClass, "get_CurrentStep", 0);
-        _keyReport = Il2Cpp.Method(service, "ckp", 1);  // a key was taken from this pillar
-        _gateReport = Il2Cpp.Method(service, "ckq", 1); // this gate was opened
-        _report = Il2Cpp.Method(_tutorialRunClass, "cju", 4);
+        _keyReport = Il2Cpp.Method(service, "ReportKeyTaken", 1);  // a key was taken from this pillar
+        _gateReport = Il2Cpp.Method(service, "ReportGateOpened", 1); // this gate was opened
+        _report = Il2Cpp.Method(_tutorialRunClass, "Report", 4);
         _reportOrig = Hooks.Install(_report, (nint)(delegate* unmanaged<nint, int, int, nint, nint, nint, void>)&ReportHook, "TutorialRun report");
 
         _collectableClass = Il2Cpp.Class(asm, ns, "Collectable");
         _collectedOff = Il2Cpp.FieldOffset(_collectableClass, "<IsCollected>k__BackingField");
-        _collect = Il2Cpp.Method(_collectableClass, "bdz", 0);
+        _collect = Il2Cpp.Method(_collectableClass, "Collect", 0);
         _collectOrig = Hooks.Install(_collect, (nint)(delegate* unmanaged<nint, nint, void>)&CollectHook, "Collectable collected");
         _toolPickupClass = Il2Cpp.Class(asm, ns, "ToolPickup");
         _toolTakenOff = Il2Cpp.FieldOffset(_toolPickupClass, "_isCollected");
-        _toolHide = Il2Cpp.Method(_toolPickupClass, "cjd", 0);
-        _toolTake = Il2Cpp.Method(_toolPickupClass, "cjc", 0);
+        _toolHide = Il2Cpp.Method(_toolPickupClass, "Hide", 0);
+        _toolTake = Il2Cpp.Method(_toolPickupClass, "Collect", 0);
         _toolTakeOrig = Hooks.Install(_toolTake, (nint)(delegate* unmanaged<nint, nint, void>)&ToolTakeHook, "ToolPickup taken");
         _zoneClass = Il2Cpp.Class(asm, ns, "Zone");
         _zoneUnlock = Il2Cpp.Method(_zoneClass, "Unlock", 1);
@@ -67,10 +66,10 @@ internal static unsafe partial class Sync
         _propDelayOff = Il2Cpp.FieldOffset(_propClass, "_returnDelay");
         _propSaveClass = Il2Cpp.Class(asm, ns, "PullablePropSave");
         _propSaveHarvestedOff = Il2Cpp.FieldOffset(_propSaveClass, "Harvested");
-        _propRestore = Il2Cpp.Method(_propClass, "bhw", 1);
-        _propStay = Il2Cpp.Method(_propClass, "bho", 0);  // it stops sinking back
-        _propPlace = Il2Cpp.Method(_propClass, "bhj", 1); // as high as its health says; true: at once
-        _propPull = Il2Cpp.Method(_propClass, "bhh", 2);
+        _propRestore = Il2Cpp.Method(_propClass, "Restore", 1);
+        _propStay = Il2Cpp.Method(_propClass, "StayUp", 0);  // it stops sinking back
+        _propPlace = Il2Cpp.Method(_propClass, "PlaceByHealth", 1); // as high as its health says; true: at once
+        _propPull = Il2Cpp.Method(_propClass, "Pull", 2);
         _propPullOrig = Hooks.Install(_propPull, (nint)(delegate* unmanaged<nint, float, nint, nint, float>)&PropPullHook, "PullableProp pulled");
         InitLever();
     }

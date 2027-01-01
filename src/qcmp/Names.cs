@@ -4,14 +4,14 @@ namespace Qcmp;
 
 /// <summary>
 /// Since the December 2026 expansion the game ships with most of its method names (and some class names) scrambled.
-/// The mod keeps asking for the real names; names.txt says what the current build calls them. Fields, Unity messages
-/// and most class names are unchanged. The scrambled names can change with every game update: then names.txt has to
-/// be made again (NOTES.md, "Scrambled names").
+/// The mod keeps asking for speaking names; names.txt says what the current build calls them, and what each method takes
+/// and returns. Fields, Unity messages and most class names are unchanged. The scrambled names are others in every build:
+/// after a game update harness/names/adapt.py makes names.txt again (docs/DEVELOPING.md, "When the game is updated").
 /// </summary>
 internal static class Names
 {
     private static readonly Dictionary<string, string> Classes = new(), ClassesBack = new();
-    private static readonly Dictionary<(string klass, string method), List<(string name, string[] types)>> Methods = new();
+    private static readonly Dictionary<(string klass, string method), List<(string Name, string Signature, string[] Types)>> Methods = new();
 
     /// <summary>Returns the build of the game that the names are for (Il2Cpp.BuildStamp).</summary>
     public static uint Load()
@@ -28,7 +28,7 @@ internal static class Names
             else if (p[0] == "m")
             {
                 if (!Methods.TryGetValue((p[1], p[2]), out var list)) Methods[(p[1], p[2])] = list = new();
-                list.Add((p[3], p.Length > 4 ? p[4].Split(';') : []));
+                list.Add((p[3], p[4], p[4][(p[4].IndexOf('(') + 1)..^1].Split(';', StringSplitOptions.RemoveEmptyEntries)));
             }
         }
         Log.Info($"names: {Classes.Count} classes, {Methods.Count} methods");
@@ -38,6 +38,10 @@ internal static class Names
     /// <summary>What this build calls a class ("Namespace.Name"), or null if the table doesn't rename it.</summary>
     public static string? Class(string fullName) => Classes.GetValueOrDefault(fullName);
 
+    /// <summary>The same for one inside another, which is given as this build has it.</summary>
+    public static string? Nested(string outer, string name) =>
+        Class(ClassesBack.GetValueOrDefault(outer, outer) + "/" + name) is { } now ? now[(now.LastIndexOf('/') + 1)..] : null;
+
     /// <summary>The real short name of a class of this build.</summary>
     public static string RealClassName(string ns, string name) =>
         ClassesBack.TryGetValue(ns + "." + name, out var real) ? real[(real.LastIndexOf('.') + 1)..] : name;
@@ -46,14 +50,19 @@ internal static class Names
     public static string? Method(string klass, string name, int argc)
     {
         if (Methods.TryGetValue((klass, name), out var list))
-            foreach (var (n, types) in list) if (types.Length == argc) return n;
+            foreach (var (n, _, types) in list) if (types.Length == argc) return n;
         return null;
     }
 
     public static string? Method(string klass, string name, string[] paramTypes)
     {
         if (Methods.TryGetValue((klass, name), out var list))
-            foreach (var (n, types) in list) if (types.SequenceEqual(paramTypes)) return n;
+            foreach (var (n, _, types) in list) if (types.SequenceEqual(paramTypes)) return n;
         return null;
     }
+
+    /// <summary>What a method with this many parameters may take and return, "System.Single(System.Int32;System.Boolean)":
+    /// what the mod's code is written for. Empty if the table doesn't know it.</summary>
+    public static IEnumerable<string> Signatures(string klass, string name, int argc) =>
+        Methods.TryGetValue((klass, name), out var list) ? list.Where(m => m.Types.Length == argc).Select(m => m.Signature) : [];
 }

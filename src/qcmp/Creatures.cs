@@ -51,7 +51,7 @@ internal static unsafe partial class Sync
         _screamerOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "MandragoraScreamer"), "Play", 1),
             (nint)(delegate* unmanaged<nint, nint, nint, void>)&ScreamerHook, "MandragoraScreamer.Play");
         _setBool = Il2Cpp.Method(Il2Cpp.Class("UnityEngine.AnimationModule", "UnityEngine", "Animator"), "SetBool", "System.Int32", "System.Boolean");
-        _mandraParams = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots.AI", "cy");
+        _mandraParams = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots.AI", "MandragoraAnimations");
         _spawnMandragora = Il2Cpp.Method(_worldServiceClass, "SpawnMandragora", 3);
         _closestSpawnArea = Il2Cpp.Method(_worldServiceClass, "GetClosestSpawnArea", 1);
         _spawnMandragorasOrig = Hooks.Install(Il2Cpp.Method(_worldServiceClass, "SpawnMandragoras", 0),
@@ -70,13 +70,13 @@ internal static unsafe partial class Sync
         _mandraDamageOrig = Hooks.Install(_mandraDamage2, // grenades
             (nint)(delegate* unmanaged<nint, float, byte, nint, float>)&MandraDamageHook, "Mandragora.ReceiveDamage(float,bool)");
         // What Mandragora.Interact runs once the pickup is done: +1 mandragora, then the creature is destroyed.
-        var done = Il2Cpp.Nested(_mandragoraClass, "<>c__DisplayClass69_0");
+        var done = Il2Cpp.Nested(_mandragoraClass, "Interact");
         _mandraCatchThisOff = Il2Cpp.FieldOffset(done, "<>4__this");
         var save = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "MandragoraSave");
         _mandraSaveRemovedOff = Il2Cpp.FieldOffset(save, "Removed");
         _mandraSavePosOff = Il2Cpp.FieldOffset(save, "Position");
         _mandraSaveActivityOff = Il2Cpp.FieldOffset(save, "Activity");
-        _mandraCatchOrig = Hooks.Install(Il2Cpp.Method(done, "<Interact>b__0", 0),
+        _mandraCatchOrig = Hooks.Install(Il2Cpp.Method(done, "Caught", 0),
             (nint)(delegate* unmanaged<nint, nint, void>)&MandraCatchHook, "Mandragora caught");
     }
 

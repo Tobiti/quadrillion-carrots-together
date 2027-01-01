@@ -89,15 +89,20 @@ is game-derived and stays out of the repository.
 - `global-metadata.dat` is encrypted (Cpp2IL can't read it) and most method names and some class names are scrambled
   (`WorldService` = `bk`, `SaveDugUpCarrot` = `oe`). Fields, Unity messages, compiler-generated classes and the order
   of the declarations are unchanged.
-- The mod asks for real names; `src/qcmp/names.txt` (embedded, read by Names.cs) translates them for this build.
-- Making it again after an update (tools in `harness/names`, no game window needed): `classlist` loads GameAssembly.dll
-  alone and lists every class of Assembly-CSharp; `olddump` lists the last unscrambled version from
-  `dump/il/Assembly-CSharp.dll` in the same format; `align.py` lines the two up by order and signature; `used.py`
-  reports what changed for the members the mod uses; `gen.py` writes names.txt, with the build it is for (the mod stays
-  off in any other). `initcheck` then runs all the mod's
-  Init code against the real runtime with fake hooks.
-- Order can't always tell: `Field.AddPulled` is `wl`, not `wm` (`RemovePulled`, which gained a parameter). Check such
-  cases with `disasm` and list them in FIX in gen.py.
+- The mod asks for real names; `src/qcmp/names.txt` (embedded, read by Names.cs) translates them for this build, and the mod stays off in any
+  other. After an update `harness/names/adapt.py` makes it again from the old build's list and the new one's (docs/DEVELOPING.md).
+- The scrambler hands out a, b, ... z, ba, bb... in the order of the declarations, anew for every build. A method and all that override it share one
+  name. The numbers in `<Fight>d__227` and `<>c__DisplayClass69_0` are places in the class and shift when it gets more methods.
+- Order and signature can't tell methods apart (`Field.AddPulled` and `RemovePulled` stand side by side and both take a number): half of
+  those in names.txt have another one in their class that takes and returns the same. Their code can: only 12 of 973 have a real twin there. So
+  `classlist --code` writes down for each method how many instructions it has, a checksum of them without the numbers, one with them, and 32
+  samples that say how much of changed code is the same. Addresses are left out, and `this` fields and readable methods go in by name:
+  what is elsewhere in another build doesn't count. `match.py` says what it makes of that.
+- names.txt says what each method takes and returns, and the lookup (Il2Cpp.cs) refuses one that is something else: a wrong name would be that of
+  some other method, and a hook on that one reads registers that hold something else. `initcheck` looks up every row, and compares every hook with
+  what Windows' calling convention makes of the real method.
+- il2cpp's image only lists generic classes as such (`ToolUpgrade<T>`). Those that code was made for (`ToolUpgrade<float>`) are only found as
+  the parents of others.
 - Coins, carrots and keys are ObscuredFloat/ObscuredInt (Anti-Cheat Toolkit): only read and set them through the
   stat's Value/SetExact. The game's code uses none of the toolkit's detectors.
 - Saves: since this update `FileRecovery` (TryMyGames.Platform) writes the save and a history

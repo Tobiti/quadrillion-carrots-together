@@ -393,7 +393,7 @@ A third argument is another assembly, for example `ECM2` (how the player moves) 
 
 This build of the game has most of its method names, and some class names, **scrambled**: the list says `cbk` where the
 source said `HandleJumpInput`. [src/qcmp/names.txt](../src/qcmp/names.txt) has the real names of what the multiplayer mod
-needed, with their scrambled ones: over 900 methods. Search there first. The API takes the real names from that file and
+needed, with their scrambled ones and what they take and return: over 1200 methods. Search there first. The API takes the real names from that file and
 translates them; for anything that isn't in it, use the scrambled name, and expect to look it up again after every update.
 Fields, Unity's own methods (`Update`, `Start`...) and most class names aren't scrambled.
 
