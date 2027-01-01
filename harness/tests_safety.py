@@ -12,7 +12,7 @@ from pathlib import Path
 
 import qc
 import winshot
-from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _converge, _in_gameplay, _log, _new_game, _skip, _stand_up, _world
+from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _converge, _in_gameplay, _kill_proc, _log, _new_game, _skip, _stand_up, _world
 
 
 def _net(ctl) -> dict:
@@ -77,7 +77,7 @@ def test_reconnect(keep: bool = False) -> bool:
 
         # 1. The host crashes. The client notices, keeps playing on its own, and its offline coins don't count.
         _log("killing the host")
-        qc_kill(hp)
+        _kill_proc(hp)
         s = c.wait_for(lambda s: (s.get("net") or {}).get("lost"), "client notices the host is gone", timeout=20)
         ok &= _check(_in_gameplay(s), "client still in its game after losing the host")
         c.call("earn", amount=7)
@@ -199,13 +199,6 @@ def _reconnect_shared() -> bool:
                     pass
     _log("PASS" if ok else "FAIL")
     return bool(ok)
-
-
-def qc_kill(proc) -> None:
-    import subprocess
-    qc.say_heard(proc.pid)
-    subprocess.run(["taskkill", "/F", "/PID", str(proc.pid)], capture_output=True)
-    time.sleep(2)
 
 
 def _mod_log(tag: str) -> str:

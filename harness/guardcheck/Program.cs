@@ -280,6 +280,7 @@ Check(Look(f => f.Null(), "QuadrillionCarrots.PlayerSave")?.Contains("not a worl
     }
     Check(true, "200000 damaged worlds: each is judged");
 }
+if (args.Length == 0) Console.WriteLine("SKIPPED: real worlds, as QC_WORLDS names no folder with some");
 foreach (var path in args)
 {
     var world = File.ReadAllBytes(path);

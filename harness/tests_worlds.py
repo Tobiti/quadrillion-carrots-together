@@ -8,14 +8,10 @@ import time
 import qc
 import winshot
 from pad import Pad
-from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _sell_point, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
+from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _all_landed, _dug, _sell_point, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
                    _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _peer, _repaired, _skip, _sold, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
 from tests_movers import _boxes, _flight, _robots
 from tests_safety import _mod_log
-
-
-def _dug(ctl) -> int:
-    return sum(m["collected"] for m in ctl.call("carrots")["managers"])
 
 
 def _bag(inv: dict) -> dict:
@@ -155,12 +151,6 @@ def _take_half(ctl) -> dict:
     for f, n in had.items():
         ctl.call("collect", field=f, amount=n - n // 2)
     return {f: n // 2 for f, n in had.items() if n > 1}
-
-
-def _all_landed(*ctls) -> None:
-    """Waits until no carrot flies any more."""
-    time.sleep(1)  # a blast launches them one after the other
-    _wait(lambda: not any(m["flying"] for ctl in ctls for m in ctl.call("carrots", timeout_ms=15000)["managers"]), 10)
 
 
 def _buy_robot(h) -> str:

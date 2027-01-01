@@ -10,7 +10,7 @@ from ctypes import wintypes
 import qc
 import tests
 import winshot
-from pad import AIRBORNE, CROUCHED, Pad, all_off
+from pad import AIRBORNE, CROUCHED, Pad
 from tests import _both, _carrots_converge, _check, _dist, _log, _peer, _wait, start_pair
 
 
@@ -56,9 +56,8 @@ def _play(who: str, ctl, yaw: float, results: dict) -> None:
 
     carrot = ctl.call("pull_drop", pos=player()["pos"], radius=12, look=True, timeout_ms=30000).get("at")
     say(carrot and pad.walk_to(carrot, 1.8) and pad.look_at(carrot), f"walks to a carrot and looks at it: {carrot}")
-    dug = lambda: sum(m["collected"] for m in ctl.call("carrots", timeout_ms=15000)["managers"])
-    before = dug()
-    say(pad.dig(lambda: dug() > before, 23), f"RT pulls it out: {dug() - before} dug up")
+    before = tests._dug(ctl)
+    say(pad.dig(lambda: tests._dug(ctl) > before, 23), f"RT pulls it out: {tests._dug(ctl) - before} dug up")
 
     menu = lambda: ctl.call("state")["mp"]["panel_visible"]
     say(pad.pause_menu(True), "Start opens the pause menu")
@@ -87,7 +86,6 @@ def test_pad(keep: bool = False) -> bool:
         _log(f"FAIL: {e!r}")
         ok = False
     finally:
-        all_off(h, c)
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")

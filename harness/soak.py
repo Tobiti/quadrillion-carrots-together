@@ -32,6 +32,7 @@ SETTLES = 20  # seconds after which the worlds must be the same: the carrot chec
 
 class Player(threading.Thread):
     """One of the players, for one round."""
+    COMMANDS = True  # also what nobody could do with the controller alone
 
     # What they do, and how often of a hundred.
     WEIGHTS = dict(walk=10, pull=11, blast=13, lying=10, new_box=4, carry_box=9, buy_robot=1, carry_robot=5, gate=3, chest=1, upgrade=1, tool=1,
@@ -393,7 +394,7 @@ def main(minutes: float, seed: int, player=Player, name: str = "soak") -> bool:
                     for ctl in ctls:
                         _tune(ctl, sim_kbps=400, sim_delay_ms=80, sim_loss=0.03)
                 player.prepare(ctls, places)
-                if player is Player and n <= 8:
+                if player.COMMANDS and n <= 8:
                     log(f"  {_finish_field(ctls, places)}")
                 s0, t0 = [ctl.call("state") for ctl in ctls], time.time()
                 for ctl in ctls:
@@ -401,7 +402,7 @@ def main(minutes: float, seed: int, player=Player, name: str = "soak") -> bool:
                 players = [player(t, c, places, rnd.random()) for t, c in zip(tags, ctls)]
                 for p in players:
                     p.start()
-                if player is Player and n % 5 == 2:
+                if player.COMMANDS and n % 5 == 2:
                     # One has no connection for a while, shorter or longer than the 8 s after which it counts as lost.
                     (tag, _, ctl), gone = rnd.choice(games[1:]), rnd.choice([3, 5, 12, 20])
                     line = qc.Ctl(ctl.port).connect(5)  # the player uses the other one meanwhile
@@ -447,7 +448,7 @@ def main(minutes: float, seed: int, player=Player, name: str = "soak") -> bool:
                     had = _inv(ctl)["carrots"]
                     _to_menu(ctl, tag)
                     time.sleep(2)
-                    took = player is Player and rnd.random() < 0.5 and h.call("take_over")["things"]
+                    took = player.COMMANDS and rnd.random() < 0.5 and h.call("take_over")["things"]
                     ctl.call("mp_join_ip", address="127.0.0.1")
                     ctl.wait_for(_joined, f"{tag} came back", timeout=120)
                     log(f"  {tag} left and came back" + (f", the host took over what it had ({took})" if took else ""))

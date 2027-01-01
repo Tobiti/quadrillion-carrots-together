@@ -6,7 +6,7 @@ import time
 
 import qc
 import winshot
-from pad import Pad, all_off
+from pad import Pad
 from tests import CLIENT_CTRL, HOST_CTRL, _check, _dist, _log, _new_game, _peer, _skip, _wait, _wait_intro, _world, start_pair
 from tests_movers import _creatures, _robots
 
@@ -235,7 +235,6 @@ def test_difficulty(keep: bool = False) -> bool:
         _log(f"FAIL: {e!r}")
         ok = False
     finally:
-        all_off(h)
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")

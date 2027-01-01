@@ -7,7 +7,7 @@ import time
 
 import qc
 import winshot
-from pad import CROUCHED, Pad, all_off
+from pad import CROUCHED, Pad
 from tests import HOST_CTRL, _check, _log, _new_game, _stand_up, _peer, start_pair
 from tests_safety import _mod_log
 
@@ -149,7 +149,6 @@ def test_avatar(keep: bool = False) -> bool:
         _log(f"FAIL: {e}")
         ok = False
     finally:
-        all_off(h)
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")

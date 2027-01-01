@@ -40,6 +40,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 GAME_DIR = Path(os.environ.get("QC_GAME_DIR", r"C:\Program Files (x86)\Steam\steamapps\common\Quadrillion Carrots"))
 EXE = GAME_DIR / "Quadrillion_Carrots.exe"
+MODS = GAME_DIR / "QCMP" / "mods"
 APP_ID = "5152560"
 BUILD = ROOT / "build"
 RUNS = groups.MINE  # runs, or runs/group2
@@ -96,10 +97,17 @@ def mod_version() -> str:
 
 def made_for(stamp: str = "") -> str:
     """The build of the game that this version is for, as a line for the release's page: setups read it there (Releases.BuildIn)."""
-    names = (ROOT / "src" / "qcmp" / "names.txt").read_text(encoding="utf-8")
-    number, date = re.match(r"# Game build (\d+) \(([\d-]+)\)", names).groups()
-    stamp = stamp or re.search(r"^b (\w{8})$", names, re.M).group(1)
-    return f"For build {number} of the game ({date}, {stamp})."
+    number, date = re.match(r"# Game build (\d+) \(([\d-]+)\)", _names()).groups()
+    return f"For build {number} of the game ({date}, {stamp or game_stamp()})."
+
+
+def game_stamp() -> str:
+    """When that build's GameAssembly.dll was made, in hex: it is in the file's header, and the mod goes by it."""
+    return re.search(r"^b (\w{8})$", _names(), re.M).group(1)
+
+
+def _names() -> str:
+    return (ROOT / "src" / "qcmp" / "names.txt").read_text(encoding="utf-8")
 
 
 def repository() -> str:
@@ -346,6 +354,12 @@ def refuse_if_playing() -> None:
                          "or set QC_FORCE=1.")
 
 
+def kill(pid: int) -> None:
+    """Closes a game that the tests started."""
+    say_heard(pid)
+    subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+
+
 def kill_all() -> None:
     """Closes only the copies the tests started (never a game someone is playing), and of two groups only this one's."""
     _close_games(both=not groups.GROUP)
@@ -357,8 +371,7 @@ def _close_games(both: bool) -> None:
         ours, tests, running = _launched(files), _launched(ALL_LAUNCHED), game_pids()
     for pid in running:
         if pid in ours or os.environ.get("QC_FORCE") == "1" and pid not in tests:
-            say_heard(pid)
-            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+            kill(pid)
     alive, end = set(game_pids()), time.time() + 10
     while ours & alive and time.time() < end:  # a closing game may still write its window's size
         time.sleep(0.3)
@@ -447,6 +460,18 @@ class test_lock:
         self.what, self.poll = what, poll
         self.path = Path(os.environ.get("QC_LOCK", _common_lock_path()))
 
+    def _info(self) -> dict:
+        """What the lock says about who has it. Empty if nobody does, or just takes it."""
+        try:
+            return json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def holder(self) -> dict | None:
+        """Whoever has it: {"pid", "what", "root", "since"}."""
+        info = self._info()
+        return info if info and _pid_alive(info["pid"]) else None
+
     def __enter__(self):
         if os.environ.get("QC_LOCK_HELD") == "1":
             return self  # a suite run started us and holds the lock
@@ -460,13 +485,9 @@ class test_lock:
                 _keep_awake(True)
                 return self
             except FileExistsError:
-                try:
-                    info = json.loads(self.path.read_text() or "{}")
-                except (OSError, ValueError):
-                    info = {}
-                pid = info.get("pid")
-                if pid and not _pid_alive(int(pid)):
-                    print(f"removing stale test lock of dead pid {pid}", flush=True)
+                info = self._info()
+                if info and not _pid_alive(info["pid"]):
+                    print(f"removing stale test lock of dead pid {info['pid']}", flush=True)
                     try:
                         self.path.unlink()
                     except OSError:
@@ -568,9 +589,8 @@ def _prepare(names: list[str]) -> None:
         with zipfile.ZipFile(PACKAGE) as z:
             if z.read("QCMP/qcmp.dll") != (BUILD / "qcmp" / "qcmp.dll").read_bytes():
                 raise SystemExit(f"The setup is older than the mod, so {' '.join(sorted(setups))} would fail: python harness/qc.py build makes both.")
-    mods = GAME_DIR / "QCMP" / "mods"
-    if (own := {"mods", "modemotes", "content"} & set(names)) and mods.exists() and any(p.name not in (".cache", "data") for p in mods.iterdir()):
-        raise SystemExit(f"{mods} isn't empty, and {' '.join(sorted(own))} don't touch your own mods: move them somewhere else meanwhile, or leave these tests out.")
+    if (own := {"mods", "modemotes", "content"} & set(names)) and own_mods():
+        raise SystemExit(f"{MODS} isn't empty, and {' '.join(sorted(own))} don't touch your own mods: move them somewhere else meanwhile, or leave these tests out.")
     for test in [n for n in EXAMPLES if n in names]:
         folder, name = EXAMPLES[test]
         zip_, sources = BUILD / "examples" / f"{name}.zip", [ROOT / "examples" / "qcmod.h", *(ROOT / "examples" / folder).rglob("*")]
@@ -578,6 +598,11 @@ def _prepare(names: list[str]) -> None:
             continue
         if subprocess.run(["cmd", "/c", str(ROOT / "examples" / "build.cmd"), folder, name]).returncode:
             raise SystemExit(f"{zip_.name}, which the test {test} needs, can't be built: examples\\build.cmd {folder} {name}")
+
+
+def own_mods() -> list[str]:
+    """What the player has in the game's folder for mods: the tests leave it alone."""
+    return [p.name for p in MODS.iterdir() if p.name not in (".cache", "data")] if MODS.exists() else []
 
 
 MANY = 5  # with more failed tests than this it isn't bad luck
@@ -611,41 +636,45 @@ def suite(names: list[str] | None, build_first: bool, two_groups: bool = False, 
     began = time.time()
     out = RUNS / ("suite-" + time.strftime("%Y%m%d-%H%M%S"))
     out.mkdir(parents=True, exist_ok=True)
-    in_game = not names or not set(names) <= set(OFFLINE_TESTS)
+    names = names or GAME_TESTS + OFFLINE_TESTS
+    names = [n for n in GAME_TESTS + OFFLINE_TESTS if n in names] + [n for n in names if n not in GAME_TESTS + OFFLINE_TESTS]  # reconnect is the last of its kind
+    in_game = not set(names) <= set(OFFLINE_TESTS)
     if in_game:
         refuse_if_playing()
     with test_lock("suite"):
         if build_first:
             build()
-        _prepare(names or GAME_TESTS + OFFLINE_TESTS)
+        _prepare(names)
         if in_game:
             deploy()
         log = out / "console.log"
-        rc = _in_groups(names or GAME_TESTS + OFFLINE_TESTS, out) if two_groups and in_game else None
+        rc = _in_groups(names, out) if two_groups and in_game else None
         if rc is None:
-            rc = _run_tests(names or None, log)
+            rc = _run_tests(names, log)
         kill_all()
         for runs in groups.BOTH:
             for tag in ("host", "client"):
                 for p in (p for p in (runs / tag).glob("qcmp*.log") if p.stat().st_mtime > began):
                     shutil.copy2(p, out / f"{'' if runs == RUNS else runs.name + '-'}{tag}-{p.name}")
-        lines = [l.split("] ", 1)[-1].strip() for l in log.read_text(encoding="utf-8").splitlines() if "RESULT " in l]
-        missing = [n for n in names or GAME_TESTS + OFFLINE_TESTS if not any(f"RESULT {n} " in l for l in lines)]
-        failed = [n for n in names or GAME_TESTS + OFFLINE_TESTS if any(f"RESULT {n} FAIL " in l for l in lines)]
+        said = log.read_text(encoding="utf-8")
+        lines = [l.split("] ", 1)[-1].strip() for l in said.splitlines() if "RESULT " in l]
+        results = dict(re.findall(r"RESULT (\w+) (PASS|FAIL|SKIP)\b", said))
+        missing = [n for n in names if n not in results]
+        failed = [n for n in names if results.get(n) == "FAIL"]
         # Not if a process ended before its time (rc 3: the real saves changed), or if someone plays by now.
         more = _once_more(failed, out, began) if again and rc == 1 and not missing and len(failed) <= MANY and not (in_game and players_game()) else {}
-    passed = sum(" PASS " in l for l in lines)
-    count = len(lines) + len(missing)
-    lines += [f"AGAIN {n}: {'passed, but only at the second attempt' if r == 'PASS' else 'failed at the second attempt, too'}" for n, r in more.items()]
+    passed = list(results.values()).count("PASS")
+    then = {"PASS": "passed, but only at the second attempt", "SKIP": "found nothing to test at the second attempt"}
+    lines += [f"AGAIN {n}: {then.get(r, 'failed at the second attempt, too')}" for n, r in more.items()]
     if missing:  # the process that should have run them ended before
         lines.append(f"NOT RUN: {' '.join(missing)}")
-    if set(GAME_TESTS) <= set(names or GAME_TESTS) and (quiet := never_came(log.read_text(encoding="utf-8"))):
+    if set(GAME_TESTS) <= set(names) and (quiet := never_came(said)):
         lines.append(f"NEVER CAME, so no test has tried them: {', '.join(quiet)}")
-    skipped, parts = sum(" SKIP " in l for l in lines), sum(" PASS " in l and "(skipped: " in l for l in lines)
+    skipped, parts = list(results.values()).count("SKIP"), sum(" PASS " in l and "(skipped: " in l for l in lines)
     notes = [f"{skipped} found nothing to test"] * bool(skipped) + [f"{parts} of them left something out"] * bool(parts)
     if lucky := [n for n, r in more.items() if r == "PASS"]:
         notes.append(f"{len(lucky)} only at the second attempt ({' '.join(lucky)})")
-    summary = "\n".join(lines + ["; ".join([f"{passed}/{count} passed in {(time.time() - began) / 60:.0f} min (mod {mod_version()})"] + notes)])
+    summary = "\n".join(lines + ["; ".join([f"{passed}/{len(names)} passed in {(time.time() - began) / 60:.0f} min (mod {mod_version()})"] + notes)])
     (out / "summary.txt").write_text(summary + "\n", encoding="utf-8")
     print(summary)
     print(f"logs: {out}")
@@ -725,7 +754,7 @@ def main() -> None:
             if a.deploy:
                 deploy()
             ok = getattr(tests, "test_" + a.name)(keep=a.keep)
-        sys.exit(0 if ok else 1)
+        sys.exit(0 if ok or ok is None else 1)  # None: there was nothing to test
 
 
 if __name__ == "__main__":

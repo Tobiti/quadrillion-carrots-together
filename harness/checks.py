@@ -8,7 +8,6 @@ What each one said is in runs/checks/NAME.txt. What can't be checked on this PC 
 (python -m pip install pillow). With QC_WORLDS=FOLDER guardcheck also looks through the real worlds (World.bin) in that folder.
 """
 import ctypes
-import json
 import os
 import re
 import subprocess
@@ -45,11 +44,7 @@ def no_game() -> None:
     """These install into folders of their own, but qc.py does nothing of the kind while somebody plays or tests."""
     if qc.game_pids():
         raise Skip("the game is running")
-    try:
-        holder = json.loads(qc.test_lock().path.read_text())
-    except (OSError, ValueError):
-        return  # nobody has it
-    if qc._pid_alive(holder["pid"]):
+    if holder := qc.test_lock().holder():
         raise Skip(f"qc.py {holder['what']} is running")
 
 
@@ -94,10 +89,11 @@ class Job(threading.Thread):
     def __init__(self, name: str, jobs: dict):
         super().__init__(name=name)
         (self.needs, *self.steps), self.jobs = JOBS[name], jobs
-        self.result, self.seconds, self.notes = FAILED, 0.0, []
+        self.result, self.seconds, self.notes, self.complete = FAILED, 0.0, [], True
 
     def run(self) -> None:
         log = OUT / f"{self.name}.txt"
+        log.unlink(missing_ok=True)  # of the run before
         for n in self.needs:
             self.jobs[n].join()
         if missing := [n for n in self.needs if self.jobs[n].result != OK]:
@@ -113,14 +109,14 @@ class Job(threading.Thread):
                         subprocess.run(step, cwd=qc.ROOT, env=ENV, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, timeout=900, check=True)
             self.result = OK
         except Skip as e:
-            self.result, self.notes = SKIPPED, [f"because {e}"]
+            self.result, self.notes, self.complete = SKIPPED, [f"because {e}"], False
         except Exception as e:  # noqa: BLE001
             self.notes = [f"exit code {e.returncode}" if isinstance(e, subprocess.CalledProcessError) else repr(e)]
         self.seconds = time.time() - began
         said = log.read_text(encoding="utf-8", errors="replace")
-        self.notes += ["skipped: " + what.strip() for what in re.findall(r"\bSKIPPED: (.*)", said)]
-        if self.name == "guardcheck" and not worlds():
-            self.notes.append("skipped: real worlds, as QC_WORLDS names no folder with some")
+        for what in re.findall(r"\bSKIPPED: (.*)", said):
+            self.notes.append("skipped: " + what.strip())
+            self.complete = False
         print(self.line(), flush=True)
         if self.result == FAILED:
             lines = said.splitlines()
@@ -148,7 +144,7 @@ def main(names: list[str]) -> int:
         job.start()
     for job in jobs.values():
         job.join()
-    done, skipped = list(jobs.values()), [j for j in jobs.values() if any("skipped" in n for n in j.notes) or j.result == SKIPPED]
+    done, skipped = list(jobs.values()), [j for j in jobs.values() if not j.complete]
     failed = [j.name for j in done if j.result == FAILED]
     end = f"{len(failed)} FAILED: {' '.join(failed)}" if failed else "nothing failed"
     end += f", not everything was checked: {' '.join(j.name for j in skipped)}" if skipped else ", nothing was skipped"

@@ -183,7 +183,7 @@ def main(pictures: Path | None) -> int:
     mod = (qc.BUILD / "qcmp" / "qcmp.dll").read_bytes()
     other = assembly(qc.BUILD / "noticecheck")  # of another build of the game: it has another time in its header
     at = struct.unpack_from("<I", other, 0x3C)[0] + 8
-    stamp = int(re.search(r"^b (\w+)", (qc.ROOT / "src" / "qcmp" / "names.txt").read_text(encoding="utf-8"), re.M).group(1), 16)
+    stamp = int(qc.game_stamp(), 16)
     right = other[:at] + struct.pack("<I", stamp) + other[at + 4:]
 
     scratch = Path(tempfile.mkdtemp(prefix="qcmp-notice-"))

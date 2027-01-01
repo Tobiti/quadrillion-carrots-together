@@ -185,11 +185,6 @@ def test_emotepad(keep: bool = False) -> bool:
         _log(f"FAIL: {e}\n{traceback.format_exc()}")
         ok = False
     finally:
-        try:
-            if c:
-                c.call("pad", on=False)
-        except OSError as e:
-            _log(f"note: {e!r}")
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")

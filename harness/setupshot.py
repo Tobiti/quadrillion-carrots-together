@@ -275,7 +275,7 @@ def main(out: Path) -> int:
         s.picture(out / "5-failed.png")
 
     # After an update of the game. Its GameAssembly.dll only has to say when it was made.
-    stamp = int(qc.made_for()[-10:-2], 16)
+    stamp = int(qc.game_stamp(), 16)
     of = lambda build: (game / "GameAssembly.dll").write_bytes(b"MZ".ljust(0x3C, b"\0") + struct.pack("<I4sII", 0x40, b"PE\0\0", 0, build))
     made_for = lambda build: "What's new: a button of the game (the big one)\n\n" + qc.made_for(f"{build:08x}")
     newer_mod, for_newer, no_mod = "Check your internet connection", "Let Steam update the game first", "There is no version of the mod for your version of the game yet"
