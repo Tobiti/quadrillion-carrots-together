@@ -460,14 +460,18 @@ GAME_TESTS = SHARED_TESTS + OWN_LAUNCH_TESTS
 
 def suite(names: list[str] | None, build_first: bool) -> bool:
     """Build (optional), deploy once, then every test in one python process: the game is launched once as host and
-    once as client for all the shared tests. Writes runs/suite-*/console.log and summary.txt."""
+    once as client for all the shared tests. Writes runs/suite-*/console.log and summary.txt. With nothing but OFFLINE_TESTS
+    the game's folder stays as it is."""
     out = RUNS / ("suite-" + time.strftime("%Y%m%d-%H%M%S"))
     out.mkdir(parents=True, exist_ok=True)
-    refuse_if_playing()
+    in_game = not names or not set(names) <= set(OFFLINE_TESTS)
+    if in_game:
+        refuse_if_playing()
     with test_lock("suite"):
         if build_first:
             build()
-        deploy()
+        if in_game:
+            deploy()
         env = dict(os.environ, QC_LOCK_HELD="1", QC_SHARED="1", PYTHONUNBUFFERED="1")
         code = ("import sys, tests; sys.exit(0 if tests.test_all(names=" + repr(names or None) + ") else 1)")
         log = out / "console.log"
