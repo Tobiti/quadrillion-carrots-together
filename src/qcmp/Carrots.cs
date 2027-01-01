@@ -68,6 +68,7 @@ internal static unsafe partial class Sync
             // Already dug up: this game takes it off the ground (picks it up, rakes it, sells it...).
             if (before && pid >= 0 && _net != null && !_applyingRemote && _loadingDepth == 0)
                 FollowCarrot(ManagerName(self), pid, _blasting ? Follow.Blast : Follow.Moved);
+            if (!before && _replaying) DugInReplay[(ManagerName(self), pid)] = (fieldId, Unity.RealTime + TellReplay + TellReplayNext * _net!.MyId);
             if (!before && _net != null && !_applyingRemote && _loadingDepth == 0)
             {
                 var name = ManagerName(self);
@@ -264,6 +265,7 @@ internal static unsafe partial class Sync
         // Launched by a blast, and the replay of it here left it in the ground (it had taken less damage here): knock
         // it out now. If the blast picked it up, a CarrotTaken follows.
         bool dropped = how is DugDropped or DugLaunched;
+        DugInReplay.Remove((managerName, pid));
         var manager = ManagerByName(managerName);
         if (manager == 0) { Log.Warn($"carrot {pid}: no manager '{managerName}'"); return; }
         if (IsCollected(manager, pid))

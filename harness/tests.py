@@ -314,6 +314,15 @@ def test_carrots(keep: bool = False) -> bool:
             _log(f"  {who} now: {[(m['name'], m['collected']) for m in ctl.call('carrots')['managers']]}")
             time.sleep(3)  # carrots fly before they count as dug up
             ok &= _carrots_converge(h, c, f"after {who} digs")
+        # A blast that every game plays for itself, as those of the boss's carrots: a little apart, each digs up some the other
+        # doesn't. They are told, well before the check every 10 s would find them at its second look.
+        for what, spots in (("the host alone", ((h, 0),)), ("the client alone", ((c, 9),)), ("both, a metre apart", ((h, 18), (c, 19)))):
+            had = _carrots(h)
+            for ctl, x in spots:
+                ctl.call("dig", pos=[NEAR[0] - 8 + x, NEAR[1], NEAR[2] - 9], radius=2.0, replay=True)
+            apart = _carrots(h) != _carrots(c)
+            ok &= _carrots_converge(h, c, f"after a blast of its own for {what}", timeout=5)
+            ok &= _check(apart and _carrots(h) != had, f"it dug up different ones at first: {apart}")
         after = _carrots(h)
         dug = sum(a[1] for a in after) - sum(b[1] for b in before)
         _log(f"carrots dug in total: {dug}")
@@ -1136,6 +1145,36 @@ def test_inventory(keep: bool = False) -> bool:
         ci = _inv(c)
         ok &= _check(not is_open(h) and not is_open(c), "the gate is closed again")
         ok &= _check(ci["source"] == "host" and ci["keys"] == 4 and ci["carrots"] == 4, f"and its key is back (source={ci['source']} keys={ci['keys']} carrots={ci['carrots']})")
+
+        # The connection breaks in the middle of a sale: out of the bag, not paid yet. The carrots are back, or they are sold.
+        point = min((s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"]), key=lambda s: _dist(s["pos"], me))
+        sold = lambda: sum(f["sold"] for f in _world(h)["fields"] if f["id"] == 35)
+        c.call("teleport", pos=[point["pos"][0] + 2, point["pos"][1] + 1, point["pos"][2] + 2])
+        time.sleep(1.5)
+        c.call("collect", field=35, amount=20)
+        ok &= _check(bool(_wait(lambda: h.call("players")["players"][pid]["carrots"] == 24)), "the host knows about 20 more")
+        before, r0 = sold(), c.call("state")["net"]["reconnects"]
+        c.call("use", kind="sellpoint", id=point["id"])
+        time.sleep(0.3)  # the next report has gone out
+        ci = _inv(c)
+        _tune(c, sim_kbps=100_000, sim_loss=1)
+        ok &= _check(ci["carrots"] == 0 and ci["selling"] == 24, f"cut off in the middle of a sale ({ci['carrots']} in the bag, {ci['selling']} being sold)")
+        c.wait_for(lambda s: s["net"].get("lost"), "client notices", timeout=30)
+        _tune(c, sim_kbps=0, sim_loss=0)
+        c.wait_for(lambda s: _in_gameplay(s) and s["net"]["reconnects"] > r0 and s["net"]["join"]["status"] == "joined", "client is back", timeout=240)
+        time.sleep(1.5)
+        ci, paid = _inv(c), sold() - before
+        ok &= _check(ci["carrots"] + paid == 24 and sum(ci["carrots_by_field"]) == ci["carrots"], f"back with {ci['carrots']} carrots, {paid} sold: none is lost ({ci['carrots_by_field']})")
+        # With the connection up it is paid once, and the host's copy follows.
+        before, coins = sold(), _world(h)["coins"]
+        c.call("teleport", pos=[point["pos"][0] + 2, point["pos"][1] + 1, point["pos"][2] + 2])
+        time.sleep(1.5)
+        n = _inv(c)["carrots"]
+        c.call("use", kind="sellpoint", id=point["id"])
+        ok &= _check(bool(_wait(lambda: sold() - before == n and h.call("players")["players"][pid]["carrots"] == 0)) and n > 0,
+                     f"sold again: {sold() - before} of {n}, {_world(h)['coins'] - coins:.1f} coins, {h.call('players')['players'][pid]['carrots']} left in the host's copy")
+        c.call("collect", field=35, amount=4)
+        ok &= _check(bool(_wait(lambda: h.call("players")["players"][pid]["carrots"] == 4)), "four new ones for what follows")
 
         # 6. The host crashes after the gate was opened: its world is the last saved one. The client keeps what it picked up,
         # and has its key again if the gate is closed.

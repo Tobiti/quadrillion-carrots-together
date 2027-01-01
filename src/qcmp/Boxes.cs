@@ -265,6 +265,7 @@ internal static unsafe partial class Sync
             ScaleSale(before);
             float delta = (float)(LocalCoins() - before);
             if (delta != 0) Send(Ev.CoinsDelta, w => w.Write(delta));
+            _nextInvCheckMs = 0; // paid: the report without the carrots goes out together with that
         }
         catch (Exception e) { Log.Error("CompleteSale hook", e); }
         return ok;

@@ -81,6 +81,26 @@ internal static unsafe partial class Sync
     private static readonly List<(string name, int pid, int field)> _blastDug = new();
     public static long BlastPickupsSent;
 
+    /// <summary>Within a blast that is another player's, or the boss's, and that every game plays for itself. It can dig up a few
+    /// carrots more in one game than in the others: it is somewhere else by a hand's breadth, or they had taken more damage there.</summary>
+    private static bool _replaying;
+    /// <summary>What such blasts dug up here, until someone else tells of it. If nobody does, the others still have it in the
+    /// ground: then this game tells them.</summary>
+    private static readonly Dictionary<(string name, int pid), (int field, float until)> DugInReplay = new();
+    /// <summary>The host tells first, and the others one after the other: most have dug up the same ones.</summary>
+    private const float TellReplay = 1f, TellReplayNext = 0.5f;
+
+    private static void ReplayTick(float now)
+    {
+        foreach (var ((name, pid), (field, until)) in DugInReplay) // removing the current one while walking is allowed
+        {
+            if (now < until) continue;
+            DugInReplay.Remove((name, pid));
+            FlungElsewhere.Remove((ManagerByName(name), pid)); // this game's now, to sell as well
+            FollowCarrot(name, pid, Follow.Dug, field);
+        }
+    }
+
     /// <summary>Carrots another player dug up. Where a blast throws them at a sell point they hit it in every game: only
     /// the one that dug them sells them.</summary>
     private static readonly HashSet<(nint manager, int pid)> FlungElsewhere = new();
@@ -168,10 +188,11 @@ internal static unsafe partial class Sync
             }
         }
         catch (Exception e) { Log.Error("DigUpInRadius hook", e); }
-        bool local = _net != null && !_applyingRemote && _loadingDepth == 0 && !_blasting;
+        bool local = _net != null && !_applyingRemote && _loadingDepth == 0 && !_blasting, outer = _replaying;
         if (local) { _blasting = true; _blastDug.Clear(); }
+        _replaying = _net != null && _applyingRemote && _loadingDepth == 0;
         try { ((delegate* unmanaged<nint, Vec3*, float, float, float, float, nint, float, nint, void>)_digUpOrig)(self, pos, radius, impulse, up, torque, tool, damage, method); }
-        finally { if (local) _blasting = false; }
+        finally { if (local) _blasting = false; _replaying = outer; }
         if (!local) return;
         try
         {
@@ -237,6 +258,7 @@ internal static unsafe partial class Sync
         InTheAir.Clear();
         GoneForAll.Clear();
         FlungElsewhere.Clear();
+        DugInReplay.Clear();
         ForgetLoot();
     }
 
@@ -325,6 +347,7 @@ internal static unsafe partial class Sync
     {
         float now = Unity.RealTime;
         RobotAirTick();
+        ReplayTick(now);
         if (GoneForAll.Count > 4096) GoneForAll.Clear();
         if (FlungElsewhere.Count > 100_000) FlungElsewhere.Clear(); // the first ones landed long ago
         FollowTick(now);
