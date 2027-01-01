@@ -13,6 +13,7 @@ Usage (from the repo root):
   python harness/qc.py test presence      # two instances, assert they see each other
   python harness/qc.py test NAME --deploy # deploy this checkout's build, then test (one global lock)
   python harness/qc.py suite              # build, deploy, run every test in one go (host and client launched once)
+  python harness/qc.py suite --groups 2   # the same in less time: two groups of tests side by side, with four games (groups.py)
   python harness/qc.py suite --offline    # only the tests that need no game
 
 Game runs are serialised across checkouts/worktrees by harness/.test.lock in the main checkout (see test_lock).
@@ -28,8 +29,10 @@ import socket
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import groups
 import realsaves
 import screenprefs
 
@@ -39,7 +42,10 @@ GAME_DIR = Path(os.environ.get("QC_GAME_DIR", r"C:\Program Files (x86)\Steam\ste
 EXE = GAME_DIR / "Quadrillion_Carrots.exe"
 APP_ID = "5152560"
 BUILD = ROOT / "build"
-RUNS = ROOT / "runs"
+RUNS = groups.MINE  # runs, or runs/group2
+CTRL = 28001 + groups.SHIFT  # the control port of the first game, the others have the next ones
+PORT = 1234 + groups.SHIFT  # the network port of role = host and client
+IP_PORT = 23456 + groups.SHIFT  # and of games hosted by IP address in the tests: the player's own game may be using 1234
 MANIFEST = GAME_DIR / "QCMP" / "deploy-manifest.json"
 
 
@@ -255,23 +261,39 @@ def launch(role: str, ctrl: int, tag: str, width: int = 960, height: int = 540, 
         "SteamAppId": APP_ID,
         "SteamGameId": APP_ID,
     })
+    if groups.GROUP:
+        env["QCMP_PORT"] = str(PORT)
     if extra_env:
         env.update(extra_env)
     args = [str(EXE), "-screen-fullscreen", "0", "-screen-width", str(width), "-screen-height", str(height),
             "-logFile", str(run_dir / "unity.log")]
     if x is not None:
         args += ["-monitor", "1"]
-    refuse_if_playing()
     if not env.get("QCMP_SAVE_DIR"):
         sys.exit("a test game needs its own save_dir")
-    realsaves.protect(RUNS / "real-save-backups", kill_all)
-    screenprefs.keep(SCREEN_PREFS)
-    proc = subprocess.Popen(args, cwd=str(GAME_DIR), env=env)
-    RUNS.mkdir(exist_ok=True)
-    with open(LAUNCHED, "a") as f:
-        f.write(f" {proc.pid}")
-    print(f"launched {tag} pid={proc.pid} role={role} ctrl={ctrl}")
+    groups.room_for_a_game()
+    with groups.HANDS:  # its window comes to the front
+        refuse_if_playing()
+        realsaves.protect(RUNS / "real-save-backups", lambda: _close_games(both=True))  # not kill_all: tests.py replaces that
+        with groups.GAMES:
+            screenprefs.keep(SCREEN_PREFS)
+            proc = subprocess.Popen(args, cwd=str(GAME_DIR), env=env)
+            RUNS.mkdir(exist_ok=True)
+            with open(LAUNCHED, "a") as f:
+                f.write(f" {proc.pid}")
+        print(f"launched {tag} pid={proc.pid} role={role} ctrl={ctrl}")
+        if groups.GROUP:
+            _window_is_up(proc)
     return proc
+
+
+def _window_is_up(proc) -> None:
+    import winshot
+    try:
+        winshot.main_window(proc.pid, timeout=30)
+    except TimeoutError:
+        return  # whoever started it finds out why
+    time.sleep(1)
 
 
 def game_pids() -> list[int]:
@@ -281,21 +303,26 @@ def game_pids() -> list[int]:
 
 
 LAUNCHED = RUNS / "launched-pids.txt"
+ALL_LAUNCHED = [runs / LAUNCHED.name for runs in groups.BOTH]
 # One for all worktrees: another one would take the test windows' values for the player's.
 SCREEN_PREFS = MAIN_ROOT / "runs" / "player-screen-prefs.json"
 
 
-def _launched() -> set[int]:
-    try:
-        return {int(x) for x in LAUNCHED.read_text().split()}
-    except (OSError, ValueError):
-        return set()
+def _launched(files: list[Path]) -> set[int]:
+    out = set()
+    for file in files:
+        try:
+            out |= {int(x) for x in file.read_text().split()}
+        except (OSError, ValueError):
+            pass
+    return out
 
 
 def players_game() -> list[int]:
     """Copies of the game running that the tests didn't start: someone is playing."""
-    ours = _launched()
-    return [p for p in game_pids() if p not in ours]
+    with groups.GAMES:  # the other group may be starting one
+        ours = _launched(ALL_LAUNCHED)
+        return [p for p in game_pids() if p not in ours]
 
 
 def refuse_if_playing() -> None:
@@ -308,19 +335,28 @@ def refuse_if_playing() -> None:
 
 
 def kill_all() -> None:
-    """Closes only the copies the tests started (never a game someone is playing)."""
-    ours = _launched()
-    for pid in game_pids():
-        if pid in ours or os.environ.get("QC_FORCE") == "1":
+    """Closes only the copies the tests started (never a game someone is playing), and of two groups only this one's."""
+    _close_games(both=not groups.GROUP)
+
+
+def _close_games(both: bool) -> None:
+    files = ALL_LAUNCHED if both else [LAUNCHED]
+    with groups.GAMES:
+        ours, tests, running = _launched(files), _launched(ALL_LAUNCHED), game_pids()
+    for pid in running:
+        if pid in ours or os.environ.get("QC_FORCE") == "1" and pid not in tests:
             subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
     alive, end = set(game_pids()), time.time() + 10
     while ours & alive and time.time() < end:  # a closing game may still write its window's size
         time.sleep(0.3)
         alive = set(game_pids())
-    RUNS.mkdir(exist_ok=True)
-    LAUNCHED.write_text(" ".join(str(p) for p in ours & alive))
-    if not alive:
-        screenprefs.put_back(SCREEN_PREFS)
+    with groups.GAMES:
+        alive = set(game_pids())
+        for file in files:
+            if file.parent.exists():
+                file.write_text(" ".join(str(p) for p in _launched([file]) & alive))
+        if not alive:
+            screenprefs.put_back(SCREEN_PREFS)
 
 
 class Ctl:
@@ -457,11 +493,54 @@ OWN_LAUNCH_TESTS = ["trio", "safety", "ipjoin", "door", "menu", "looks", "toughn
 OFFLINE_TESTS = ["install", "setup", "setupover", "setupgame"]
 GAME_TESTS = SHARED_TESTS + OWN_LAUNCH_TESTS
 
+# For two groups. These use what there is only once: real keys and mouse, the window in front, qcmp.ini, the mods folder or Steam.
+# A new test that does belongs here.
+ONLY_ONE = {"tool", "avatar", "purchases", "flight", "robotcarry", "pause", "chat", "ipjoin", "door", "menu", "handover", "lang",
+            "ownbody", "mods", "modemotes", "content", "steam", "difficulty"}
+THREE_GAMES = {"trio", "lever", "looks"}  # with two more beside them the memory wouldn't do
+SECOND_GROUP = {"robotrest", "toughness", "race"}  # of OWN_LAUNCH_TESTS, so that both groups take about as long
 
-def suite(names: list[str] | None, build_first: bool) -> bool:
-    """Build (optional), deploy once, then every test in one python process: the game is launched once as host and
-    once as client for all the shared tests. Writes runs/suite-*/console.log and summary.txt. With nothing but OFFLINE_TESTS
-    the game's folder stays as it is."""
+
+def _run_tests(names: list[str] | None, log: Path, group: int = 0, saves_copy: Path | None = None) -> int:
+    """These tests in one python process, which has the test lock from us. Everything goes to the log, what counts to the screen too."""
+    env = dict(os.environ, QC_LOCK_HELD="1", QC_SHARED="1", PYTHONUNBUFFERED="1", QC_GROUP=str(group), QC_SAVES_COPY=str(saves_copy or ""))
+    code = ("import sys, tests; sys.exit(0 if tests.test_all(names=" + repr(names) + ") else 1)")
+    with open(log, "w", encoding="utf-8") as f:
+        proc = subprocess.Popen([sys.executable, "-c", code], cwd=str(Path(__file__).parent), env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                errors="replace")
+        for line in proc.stdout:
+            f.write(line)
+            f.flush()
+            if "=====" in line or "RESULT" in line or "FAIL" in line or "SUMMARY" in line:
+                print(line.rstrip() + (f"   (group {group})" if group else "") + "\n", end="", flush=True)  # in one piece: the other group prints too
+        return proc.wait()
+
+
+def _in_groups(names: list[str], out: Path) -> int | None:
+    """Two groups side by side, then the tests that want the PC for themselves. None: not now, or not worth it."""
+    first, second, last = groups.split(names, SHARED_TESTS, ONLY_ONE, SECOND_GROUP, THREE_GAMES | set(OFFLINE_TESTS))
+    why = groups.too_little_memory(4) if first and second else "nothing to do side by side"
+    if why:
+        print(f"one test after the other: {why}")
+        return None
+    print(f"group 1: {' '.join(first)}\ngroup 2: {' '.join(second)}\nafterwards: {' '.join(last) or '-'}", flush=True)
+    copy = realsaves.make_copy(RUNS / "real-save-backups")  # one for all: a group that starts later mustn't take a damaged save for the real one
+    logs = [out / f"console-{n}.log" for n in (1, 2, 3)]
+    with ThreadPoolExecutor(2) as pool:
+        codes = list(pool.map(lambda n: _run_tests((first, second)[n - 1], logs[n - 1], n, copy), (1, 2)))
+    if last and not (copy / realsaves.CHANGED).exists():
+        codes.append(_run_tests(last, logs[2], 0, copy))
+    # One log of all, for whoever reads console.log: one part after the other, not by the clock.
+    (out / "console.log").write_text("".join(p.read_text(encoding="utf-8") for p in logs if p.exists()), encoding="utf-8")
+    return max(codes)
+
+
+def suite(names: list[str] | None, build_first: bool, two_groups: bool = False) -> bool:
+    """Build (optional), deploy once, then every test in one python process (or in two at a time): the game is launched once as
+    host and once as client for all the shared tests. Writes runs/suite-*/console.log and summary.txt. With nothing but
+    OFFLINE_TESTS the game's folder stays as it is."""
+    began = time.time()
     out = RUNS / ("suite-" + time.strftime("%Y%m%d-%H%M%S"))
     out.mkdir(parents=True, exist_ok=True)
     in_game = not names or not set(names) <= set(OFFLINE_TESTS)
@@ -472,26 +551,22 @@ def suite(names: list[str] | None, build_first: bool) -> bool:
             build()
         if in_game:
             deploy()
-        env = dict(os.environ, QC_LOCK_HELD="1", QC_SHARED="1", PYTHONUNBUFFERED="1")
-        code = ("import sys, tests; sys.exit(0 if tests.test_all(names=" + repr(names or None) + ") else 1)")
         log = out / "console.log"
-        with open(log, "w", encoding="utf-8") as f:
-            proc = subprocess.Popen([sys.executable, "-c", code], cwd=str(Path(__file__).parent), env=env,
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                                    errors="replace")
-            for line in proc.stdout:
-                f.write(line)
-                f.flush()
-                if "=====" in line or "RESULT" in line or "FAIL" in line or "SUMMARY" in line:
-                    print(line.rstrip(), flush=True)
-            rc = proc.wait()
+        rc = _in_groups(names or GAME_TESTS + OFFLINE_TESTS, out) if two_groups and in_game else None
+        if rc is None:
+            rc = _run_tests(names or None, log)
         kill_all()
-        for tag in ("host", "client"):
-            for p in (RUNS / tag).glob("qcmp*.log") if (RUNS / tag).exists() else []:
-                shutil.copy2(p, out / f"{tag}-{p.name}")
+        for runs in groups.BOTH:
+            for tag in ("host", "client"):
+                for p in (p for p in (runs / tag).glob("qcmp*.log") if p.stat().st_mtime > began):
+                    shutil.copy2(p, out / f"{'' if runs == RUNS else runs.name + '-'}{tag}-{p.name}")
     lines = [l.split("] ", 1)[-1].strip() for l in log.read_text(encoding="utf-8").splitlines() if "RESULT " in l]
     passed = sum(" PASS " in l for l in lines)
-    summary = "\n".join(lines + [f"{passed}/{len(lines)} passed (mod {mod_version()})"])
+    missing = [n for n in names or GAME_TESTS + OFFLINE_TESTS if not any(f"RESULT {n} " in l for l in lines)]
+    count = len(lines) + len(missing)
+    if missing:  # the process that should have run them ended before
+        lines.append(f"NOT RUN: {' '.join(missing)}")
+    summary = "\n".join(lines + [f"{passed}/{count} passed in {(time.time() - began) / 60:.0f} min (mod {mod_version()})"])
     (out / "summary.txt").write_text(summary + "\n", encoding="utf-8")
     print(summary)
     print(f"logs: {out}")
@@ -526,6 +601,7 @@ def main() -> None:
     p.add_argument("names", nargs="*", help="only these tests (default: all)")
     p.add_argument("--no-build", action="store_true")
     p.add_argument("--offline", action="store_true", help="only the tests that need no game")
+    p.add_argument("--groups", type=int, choices=[1, 2], default=1, help="2: two groups of tests at the same time, if there is enough memory")
     p = sub.add_parser("test")
     p.add_argument("name")
     p.add_argument("--keep", action="store_true", help="leave the games running afterwards")
@@ -558,7 +634,7 @@ def main() -> None:
         vk = int(a.key, 16) if a.key.startswith("0x") else ord(a.key.upper())
         winshot.key(winshot.main_window(game_pids()[a.index]), vk, a.hold)
     elif a.cmd == "suite":
-        sys.exit(0 if suite(OFFLINE_TESTS if a.offline else (a.names or None), not a.no_build) else 1)
+        sys.exit(0 if suite(OFFLINE_TESTS if a.offline else (a.names or None), not a.no_build, a.groups == 2) else 1)
     elif a.cmd == "test":
         sys.path.insert(0, str(Path(__file__).parent))
         import tests  # noqa: E402

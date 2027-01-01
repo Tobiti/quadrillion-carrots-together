@@ -76,7 +76,9 @@ def screens() -> list[tuple[int, int, int, int]]:
 
 def move_window(hwnd: int, x: int, y: int) -> None:
     """QC_SCREEN=N (1 = main) puts the windows on that screen instead, the second one below the first if the screen
-    is too narrow for both."""
+    is too narrow for both. Those of a second group of tests go below, where the mouse of the first one's tests doesn't get."""
+    if os.environ.get("QC_GROUP") == "2":
+        y += 580
     n = int(os.environ.get("QC_SCREEN", "0"))
     if n:
         left, top, right, _ = screens()[n - 1]

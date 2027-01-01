@@ -61,6 +61,12 @@ needs a second Steam account, so that part is tested with a friend). `python har
 shared wallet, carrot digging, real mouse pulling, join-in-progress, gates/chests/upgrades, the other world objects (`test interactables`),
 per-player inventories (rejoin, host quitting) and buying tools/upgrades and taking field keys,
 flying carrots (`test flight`), carrot boxes (`test boxes`, `test boxjoin`), robots (`test robots`) and mandragoras (`test creatures`). Logs and screenshots go to `runs/`.
+`python harness/qc.py suite` builds, deploys and runs them all in about an hour. With `--groups 2` two groups of them run side by side
+with two games each, which should take about 35 minutes: the second has its own ports and `runs/group2`, and does without the keys, the mouse and the
+settings. A new test that needs one of those goes into `ONLY_ONE` in harness/qc.py, one with three games into `THREE_GAMES`. It takes
+16 GB of free memory and may make Windows enlarge the page file; with less, all runs one after the other. A test that fails there and measures
+time deserves a second look on its own. `python harness/groupcheck.py` checks the groups without the game: run it after a change to
+harness/qc.py, groups.py, realsaves.py or screenprefs.py.
 `test reconnect` crashes and restarts the host, freezes the client and stops hosting; `test safety` checks bad
 settings and the mod switched off; `test install` deploys and undeploys into a scratch folder and checks the zip; `test setup` installs, updates and
 uninstalls with QCMP-Setup.exe in a scratch folder, `test setupover` does so over other versions of the mod and with releases that are of no use.

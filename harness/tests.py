@@ -1,15 +1,17 @@
 """End-to-end tests: real game instances driven through the mod's control port."""
 from __future__ import annotations
 
+import contextlib
 import json
 import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import groups
 import qc
 import winshot
 
-HOST_CTRL, CLIENT_CTRL = 28001, 28002
+HOST_CTRL, CLIENT_CTRL = qc.CTRL, qc.CTRL + 1
 
 # ---------------------------------------------------------------- one host and one client for every test
 #
@@ -653,13 +655,16 @@ def test_all(keep: bool = False, names: list[str] | None = None) -> bool:
         qc.kill_all, qc.launch = _shared_kill_all, _shared_launch
     results = {}
     try:
+        if groups.GROUP and names[0] in qc.SHARED_TESTS:
+            shared_games()  # before the first test, which may keep the other group from starting its own
         for name in names:
             if name not in qc.SHARED_TESTS and SHARED:
                 end_shared()
             _log(f"===== {name}")
             t0 = time.time()
             try:
-                passed = bool(globals()["test_" + name](keep=False))
+                with groups.HANDS if name in qc.ONLY_ONE else contextlib.nullcontext():
+                    passed = bool(globals()["test_" + name](keep=False))
             except Exception as e:  # noqa: BLE001
                 _log(f"FAIL: {name} raised {e!r}")
                 passed = False
@@ -841,7 +846,7 @@ def test_ipjoin(keep: bool = False) -> bool:
     the host's address in the panel's box (real clicks and keys). They play together, and the friend hears it when
     the host stops. Works without Steam too. Launches its own two copies."""
     ok = True
-    port = "23456"  # not 1234: Lorenzo's own game may be using that one
+    port = str(qc.IP_PORT)
     procs = []
 
     def check(cond: bool, what: str) -> None:

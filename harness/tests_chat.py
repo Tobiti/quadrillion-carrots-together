@@ -123,7 +123,7 @@ def test_chat(keep: bool = False) -> bool:
         moved = _dist(before, c.call("state")["player"]["pos"])
         ok &= _check(moved > 0.5, f"W walks again after chatting ({moved:.2f} m)")
 
-        ok &= other_versions_turned_away(h, 1234)
+        ok &= other_versions_turned_away(h, qc.PORT)
 
         # The client goes away (its PC hangs past the timeout): the host gets a line.
         from tests_safety import _mod_log, _suspend
