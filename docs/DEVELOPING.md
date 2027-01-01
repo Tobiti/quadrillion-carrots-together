@@ -172,6 +172,7 @@ left in the logs that players pack for others (`LogPack.cs`). A name or typed ad
 `Log.Private` first, or it can't be taken out. `test copies` puts a copy of the world back. `test modemotes` plays
 mods' emotes with two players: the wheel's pages, sounds, messages between mods.
 `test avatar` checks the other player's figure (walk, crouch, jump, pulling, held tools) and saves screenshots of each pose.
+`test map` opens the game's map by controller and checks the friends' marks on it: the place, the colour, the name, and that none is left over.
 `test worlds` has the host change worlds under a friend and a friend start one of their own while waiting, `test handover`
 has players leave with a robot and a box in their hands, and `test alone` goes on without the host. In `test friendhosts` a friend does that and then hosts the world. In
 `test carryon` the host allowed it, its game is killed, and the world goes round: to a friend, and back to the host's own save. `test carrotcheck` makes one

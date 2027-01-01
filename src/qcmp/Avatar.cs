@@ -119,6 +119,7 @@ internal sealed unsafe partial class RemoteAvatar
         var a = Make(id, look, 0);
         try { a.BuildTag(); }
         catch (Exception e) { _tagBroken = true; Log.Error("avatar name tag (names hidden)", e); }
+        MapMarks.Add(id, a.Object);
         Log.Info($"spawned avatar for player {id}");
         return a;
     }

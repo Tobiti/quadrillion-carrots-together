@@ -63,6 +63,17 @@ and takes out what isn't so any more.
 - The boss rests by having its component turned off: `BossEncounter` has an OnDisable (it ends the fight) and no OnEnable, and `CanTakeDamage` asks
   `isActiveAndEnabled` (read in its code).
 
+## The game's map
+- The map (`WorldMapScreen`, a tab of the HUD menu) draws an image for every enabled `WorldMapMarker` (static set `Markers`, filled by OnEnable/OnDisable).
+  `UpdateMarkers` (`dcb`) does it, every frame but only while the tab is visible. It takes back images of marks that are gone, also of those that went while
+  the map was closed.
+- A mark shows if it is enabled, its `_requiredZone` is none or open, its object's scene is the layer's ("World", so nothing in DontDestroyOnLoad), and its
+  position is in the layer's capture volume. Layers: surface, cave, Forgotten Island. Cave and island can be chosen once a field there is open.
+- The images come from a pool and keep their children: never hang anything on one. The place is the anchor: (x, z) in the layer's `_worldBounds`, 0 to 1.
+- Higher `_priority` is on top: player 100, robots 0. Sizes: player 24, robots 12, beacon 10. The canvas is 2560 x 1440.
+- `_color` multiplies the picture, and `Marker_Player` is green already: marks in other colours need a white picture (MapMarks.cs draws its own).
+- Waves: with `_pulseTexture` they have the mark's colour and grow to 8.4 times its size; with only `Pulse` they are always orange.
+
 ## Carrots: how the game keeps them
 - `CarrotBitSet._chunks` is a `Dictionary<int, Chunk>` with `Chunk { ulong[] Words; bool Shared }`.
   `ReadBitSet` compares what it reads with the set's count and turns the check off when they differ.

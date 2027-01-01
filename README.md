@@ -34,6 +34,7 @@ of them, and removing it puts everything back.
 | **Mods** | A loader with its own tab: put zips in a folder, turn them on and off. Pictures, models and sounds can be replaced without programming |
 | **13 languages** | The mod speaks the language chosen in the game's Settings, every one the game has. The translations were made with AI too: corrections are welcome in [src/qcmp/lang](src/qcmp/lang) |
 | **Chat** and names above the players | Each can be turned off |
+| **Friends on the map** | The game's own map shows where your friends are and where they look, in their colour and with their name |
 
 ![The boss of the island, with another player in front of it](docs/images/boss.jpg)
 

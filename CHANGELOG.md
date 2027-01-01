@@ -7,6 +7,8 @@
 - New: **This evening** on the Multiplayer screen shows what each of you did since the session began: carrots pulled out, collected and blown
   up, coins from sales, mandragoras, emotes, the way walked, and what the robots did. Whoever leads in something gets a title for it.
   Who leaves and comes back goes on counting, and the page stays until the next session, also at the main menu.
+- New: your friends are on the game's map, each with an arrow in their colour that shows where they look, and their name. As with
+  everything on it, you see them on the layer they are in: the surface, the cave or the island.
 
 ## 1.0.2.5 (2027-01-01)
 
