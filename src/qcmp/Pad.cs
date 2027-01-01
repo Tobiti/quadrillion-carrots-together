@@ -35,7 +35,7 @@ internal static unsafe class Pad
         public State State;
     }
 
-    private static nint _device, _interactor; // handles
+    private static nint _device; // a handle
     private static long _until; // 0: nothing is held
     private static bool _on;
     private static readonly List<nint> Silenced = []; // handles of the real ones
@@ -60,12 +60,10 @@ internal static unsafe class Pad
         _added = Il2Cpp.Method(device, "get_added", 0);
     }
 
-    private static bool Is(nint getter, nint device) => Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(getter, device)) != 0;
-
     private static nint Device()
     {
         var device = Il2Cpp.Target(_device);
-        if (device == 0 || !Is(_added, device))
+        if (device == 0 || !Il2Cpp.Flag(_added, device))
         {
             Il2Cpp.Free(_device);
             device = Il2Cpp.Invoke(Il2Cpp.Method(_inputSystem, "AddDevice", "System.String", "System.String", "System.String"), 0,
@@ -85,9 +83,8 @@ internal static unsafe class Pad
     {
         foreach (var pad in Il2Cpp.ArrayItems(Il2Cpp.StaticFieldObject(_gamepadClass, "s_Gamepads")))
         {
-            if (pad == 0 || pad == ours || !Is(_enabled, pad)) continue;
-            byte keepSending = 0;
-            Il2Cpp.Invoke(Il2Cpp.Method(_inputSystem, "DisableDevice", 2), 0, pad, (nint)(&keepSending));
+            if (pad == 0 || pad == ours || !Il2Cpp.Flag(_enabled, pad)) continue;
+            Unity.SetInputDevice(pad, false);
             Silenced.Add(Il2Cpp.Pin(pad));
             Log.Info("pad: a real controller is off meanwhile");
         }
@@ -127,7 +124,7 @@ internal static unsafe class Pad
         Send(Device(), default); // it stays there: without it the game would say that the controller is gone
         foreach (var handle in Silenced)
         {
-            if (Il2Cpp.Target(handle) is not 0 and var pad && Is(_added, pad)) Il2Cpp.Invoke(Il2Cpp.Method(_inputSystem, "EnableDevice", 1), 0, pad);
+            if (Il2Cpp.Target(handle) is not 0 and var pad && Il2Cpp.Flag(_added, pad)) Unity.SetInputDevice(pad, true);
             Il2Cpp.Free(handle);
         }
         Silenced.Clear();
@@ -157,7 +154,7 @@ internal static unsafe class Pad
         SilenceOthers(device);
         Send(device, state);
         _until = Environment.TickCount64 + Math.Clamp(req.TryGetProperty("ms", out var ms) ? ms.GetInt32() : 100, 1, LongestMs);
-        w.WriteBoolean("enabled", Is(_enabled, device));
+        w.WriteBoolean("enabled", Il2Cpp.Flag(_enabled, device));
         w.WriteNumber("real_ones_off", Silenced.Count);
         w.WriteString("target", Target());
         Mod.WritePlayer(w);
@@ -171,13 +168,7 @@ internal static unsafe class Pad
     /// <summary>The class of what the player looks at and can use, or "".</summary>
     private static string Target()
     {
-        var interactor = Il2Cpp.Target(_interactor);
-        if (!Unity.Alive(interactor))
-        {
-            Il2Cpp.Free(_interactor);
-            interactor = Unity.FindAny(_interactorClass);
-            _interactor = interactor != 0 ? Il2Cpp.Pin(interactor) : 0;
-        }
+        var interactor = Unity.FindAny(_interactorClass);
         var target = interactor == 0 ? 0 : Il2Cpp.Invoke(Il2Cpp.Method(_interactorClass, "get_Target", 0), interactor);
         return target == 0 ? "" : Il2Cpp.ClassName(Il2Cpp.ObjectClass(target));
     }

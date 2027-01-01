@@ -51,7 +51,7 @@ internal static unsafe partial class Menu
             bool inMenu = menu != 0;
             if (!inMenu) menu = PauseMenu;
             _visible = menu != 0;
-            if (!_visible) { Emotes.StopListening(); CloseScreen(); return; }
+            if (!_visible) { _atMenuMs = 0; Emotes.StopListening(); CloseScreen(); return; }
             LanguageTick();
             PrepareScreen(inMenu ? 0 : 1, Unity.ComponentTransform(menu));
             KeyLineTick();

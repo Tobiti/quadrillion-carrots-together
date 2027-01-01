@@ -555,7 +555,7 @@ internal static unsafe partial class Sync
                     var (m, chunk, index) = NearestPlanted(at, 8f);
                     if (index < 0) break;
                     int pid = ((int*)NativeIntList(chunk, _chunkPersistentIdOff).ptr)[index];
-                    if (dug) { _applyingRemote = true; try { ApplyCarrotDug(ManagerName(m), pid, -1); } finally { _applyingRemote = false; } }
+                    if (dug) DigHereOnly(ManagerName(m), pid);
                     else RemoveFromChunk(chunk, index);
                     w.WriteNumberValue(pid);
                 }

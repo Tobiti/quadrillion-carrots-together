@@ -295,7 +295,7 @@ static class CarrotChecks
                 foreach (var s in _lines[(0, g.Id)].Streams.Where(s => s.at <= _now).ToList())
                 {
                     _lines[(0, g.Id)].Streams.Remove(s);
-                    bool look = _now - g.LookedAt >= 0.5f;
+                    bool look = _now - g.LookedAt >= CarrotLooks.LeastBetween;
                     if (look) { g.See(g.Looks.Next(), _now); g.Looks.Done(); g.LookedAt = _now; }
                     foreach (var (key, hash) in s.news) g.Doubts.Heard(key, hash);
                     if (!look) continue;
@@ -307,7 +307,7 @@ static class CarrotChecks
             }
             if (g.Asks.Count > 0 && _now >= g.NextAnswer)
             {
-                g.NextAnswer = _now + 0.25f;
+                g.NextAnswer = _now + CarrotLooks.AnswerEvery;
                 var now = new CarrotView();
                 g.See(now, _now);
                 foreach (var (origin, a) in g.Asks)
@@ -332,7 +332,7 @@ static class CarrotChecks
                 g.Asks.Clear();
             }
             if (_now < g.NextLook) return;
-            g.NextLook = _now + 1;
+            g.NextLook = _now + CarrotLooks.LookEvery;
             g.See(g.Looks.Next(), _now);
             g.Looks.Done();
             var news = g.News.Next(g.Looks);

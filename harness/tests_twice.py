@@ -6,7 +6,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import qc
-from tests import _check, _converge, _dist, _inv, _log, _objects, _peer, _tune, _wait, _world, start_pair
+from tests import (_check, _comes_back, _converge, _dist, _finish_field, _inv, _log, _objects, _peer, _repaired, _sell_point, _tune,
+                   _wait, _world, start_pair)
 from tests_interactables import _ic
 
 DELAY_MS = 400  # each way: what one player does reaches the other long after they did the same
@@ -137,11 +138,7 @@ def test_paytwice(keep: bool = False) -> bool:
             ok &= _check(got > 0 and abs(_world(h)["coins"] - coins - got) < 0.01, f"{kind}: {_world(h)['coins'] - coins} coins for {got} in it")
 
         # ---- the key of a finished field: one player has it
-        f = next(f for f in _world(h)["fields"] if f["id"] == 35)
-        h.call("field_add", id=35, amount=max(0, f["total"] - f["sold"]))
-        ok &= _check(bool(_wait(lambda: all(next(x for x in _world(ctl)["fields"] if x["id"] == 35)["complete"] for ctl in (h, c)), timeout=10)),
-                     "field 35 complete for both")
-        time.sleep(1.5)
+        ok &= _finish_field(h, c)
         hs, cs = _stuff(h), _stuff(c)
         _at_once(h, c, lambda ctl: ctl.call("claim_pillar", field=35))
         ok &= _settled(h, c, "a field key")
@@ -163,7 +160,7 @@ def test_takenonce(keep: bool = False) -> bool:
     """Two players take the same ordinary carrot before one hears of the other: off the ground, out of it, one picks up what the
     other sells or only knocks out. One of them has it, whatever the other did with it since (still in the bag, sold with it), and
     also if the connection breaks before they hear of it. Bags, coins and what the fields count agree."""
-    from tests import _joined, _start_client, _start_host
+    from tests import _start_client, _start_host
     from tests_worlds import _bag, _carrots_out, _knock_out, _where
     ok = True
     n = 4
@@ -172,7 +169,7 @@ def test_takenonce(keep: bool = False) -> bool:
         cp, c = _start_client()
         both = (h, c)
         me = h.call("state")["player"]["pos"]
-        point = min((s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"]), key=lambda s: _dist(s["pos"], me))
+        point = _sell_point(h, me)
         p, price = point["pos"], 0.0
 
         def beside() -> None:
@@ -297,12 +294,13 @@ def test_takenonce(keep: bool = False) -> bool:
             c.wait_for(lambda s: s["net"].get("lost"), "client notices", timeout=30)
             for ctl in both:
                 _tune(ctl, sim_kbps=0, sim_loss=0, sim_delay_ms=0)
-            c.wait_for(lambda s: s["net"]["reconnects"] > back and _joined(s), "client is back", timeout=240)
-            time.sleep(1.5)
+            _comes_back(c, back)
             once("cut off" + (" after selling" if sells else ""), was, name, ids, host=len(ids), too_late=len(ids))
 
         # Nothing is left open, and the carrot check has nothing to put right.
-        time.sleep(15)
+        was = _repaired(h, c)
+        time.sleep(5)  # several looks
+        ok &= _check(_repaired(h, c) == was, f"the carrot check has nothing to put right: {was}, {_repaired(h, c)}")
         for who, ctl in (("host", h), ("client", c)):
             r = ctl.call("carrots", timeout_ms=15000)
             _log(f"{who}: {({k: v for k, v in r.items() if k.startswith('check_') or k.startswith('lying_taken')})}")
@@ -330,7 +328,7 @@ def test_boxonce(keep: bool = False) -> bool:
         both = (h, c)
         c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
         me = h.call("state")["player"]["pos"]
-        point = min((s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"]), key=lambda s: _dist(s["pos"], me))
+        point = _sell_point(h, me)
         sold = lambda w: next(f["sold"] for f in w["fields"] if f["id"] == field)
 
         def look() -> dict:
@@ -385,7 +383,7 @@ def test_boxonce(keep: bool = False) -> bool:
 def test_lastpickup(keep: bool = False) -> bool:
     """What a player took just before the connection broke is in their bag when they come back, also if the host never got a report of
     that bag. The same goes for a world that is saved, or changed by the lever, in that moment. What they had sold by then is sold."""
-    from tests import _joined, _start_client, _start_host
+    from tests import _start_client, _start_host
     from tests_worlds import _bag, _carrots_out, _knock_out, _pull_lever, _where
     ok = True
     try:
@@ -393,7 +391,7 @@ def test_lastpickup(keep: bool = False) -> bool:
         cp, c = _start_client()
         both = (h, c)
         me = h.call("state")["player"]["pos"]
-        point = min((s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"]), key=lambda s: _dist(s["pos"], me))
+        point = _sell_point(h, me)
         pid = _inv(c)["player_id"]
         stored = lambda: h.call("players")["players"][pid]
         unreported = lambda: h.call("carrots", timeout_ms=15000)["unreported"]
@@ -412,8 +410,7 @@ def test_lastpickup(keep: bool = False) -> bool:
 
         def back_in(was: int) -> None:
             _tune(c, hold_reports=False)
-            c.wait_for(lambda s: s["net"]["reconnects"] > was and _joined(s), "client is back", timeout=240)
-            time.sleep(1.5)
+            _comes_back(c, was)
 
         def cut() -> dict:
             """The connection breaks, and the client comes back. Returns what the host had stored for it meanwhile."""
@@ -471,11 +468,7 @@ def test_lastpickup(keep: bool = False) -> bool:
         ok &= _check(bool(_wait(adds_up, 8)), f"and no others are out of the ground: {_carrots_out(h)}")
 
         # 5. The key of a finished field: with the news that it is taken comes the report that the client has it.
-        f = next(f for f in _world(h)["fields"] if f["id"] == 35)
-        h.call("field_add", id=35, amount=max(0, f["total"] - f["sold"]))
-        done = lambda ctl: next(f for f in _world(ctl)["fields"] if f["id"] == 35)["complete"]
-        ok &= _check(bool(_wait(lambda: done(h) and done(c), 10)), "field 35 is complete for both")
-        time.sleep(1.5)  # its pillar comes up
+        ok &= _finish_field(h, c)
         keys = stored()["keys"]
         c.call("claim_pillar", field=35)
         taken = lambda: next(p for p in h.call("pillars")["items"] if p["field"] == 35).get("collected")

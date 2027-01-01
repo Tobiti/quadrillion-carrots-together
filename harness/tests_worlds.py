@@ -7,7 +7,7 @@ import time
 
 import qc
 import winshot
-from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
+from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _sell_point, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
                    _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _peer, _repaired, _sold, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
 from tests_movers import _boxes, _flight, _robots
 from tests_safety import _mod_log
@@ -737,7 +737,7 @@ def test_soldonce(keep: bool = False) -> bool:
             return diff, gone
 
         me = h.call("state")["player"]["pos"]
-        p = min((s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"]), key=lambda s: _dist(s["pos"], me))["pos"]
+        p = _sell_point(h, me)["pos"]
         for ctl in both:
             ctl.call("teleport", pos=[p[0] + 8, p[1] + 2, p[2] + 8])
         time.sleep(2)

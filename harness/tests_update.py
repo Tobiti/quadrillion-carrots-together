@@ -12,7 +12,7 @@ from pathlib import Path
 
 import qc
 import winshot
-from tests import HOST_CTRL, _check, _continue_game, _log, _stand_up, _start_client, _start_host, _wait, _world
+from tests import _check, _log, _mp, _start_client, _start_host, _wait, _world
 
 
 def test_setupgame(keep: bool = False) -> bool:
@@ -82,21 +82,20 @@ def test_update(keep: bool = False) -> bool:
     import setupshot
     ok = True
     folder = Path(tempfile.mkdtemp(prefix="qcmp-update-"))
-    mp = lambda ctl: ctl.call("state").get("mp") or {}
-    status = lambda: mp(h).get("panel_status") or ""
-    buttons = lambda: mp(h).get("panel_buttons") or []
-    at = lambda want, t=15: bool(_wait(lambda: mp(h).get("update") == want, t, 0.2))
+    status = lambda: _mp(h).get("panel_status") or ""
+    buttons = lambda: _mp(h).get("panel_buttons") or []
+    at = lambda want, t=15: bool(_wait(lambda: _mp(h).get("update") == want, t, 0.2))
     try:
         hp, h = _start_host(fresh=True)
         cp, c = _start_client()
-        ok &= _check(mp(h).get("update") == "NotLooked", "the tests' games don't ask GitHub by themselves")
+        ok &= _check(_mp(h).get("update") == "NotLooked", "the tests' games don't ask GitHub by themselves")
         hub = setupshot.GitHub("99.0", setup=b"a newer setup" * 100_000)
         h.call("update_test", url=hub.url + "/latest", folder=str(folder))
 
         winshot.key(winshot.main_window(hp.pid), 0x1B)  # Escape: the pause menu
         ok &= _check(bool(_wait(lambda: buttons()[-1:] == ["Look for updates"])), f"the last line of the Play tab ({buttons()})")
         h.call("mp_button", label="Look for updates")
-        _wait(lambda: mp(h).get("panel_open"))
+        _wait(lambda: _mp(h).get("panel_open"))
         h.call("mp_press", label="Look for updates")
         ok &= _check(at("Newer") and bool(_wait(lambda: "Update now" in buttons())), f"a newer version is found ({status()!r})")
         ok &= _check("Version 99.0 is out" in status() and "You're the host: the game ends for" in status(), "the host hears for whom the game ends")
@@ -106,7 +105,7 @@ def test_update(keep: bool = False) -> bool:
         ok &= _check(at("Ready") and hub.fetched, "fetched")
         ok &= _check(bool(_wait(lambda: "Back to main menu" in buttons())), f"in the world it asks to go to the main menu ({status()!r})")
         time.sleep(4)
-        ok &= _check(mp(h).get("update") == "Ready" and h.call("state")["net"]["peers"], "the game goes on until then, with the friend in it")
+        ok &= _check(_mp(h).get("update") == "Ready" and h.call("state")["net"]["peers"], "the game goes on until then, with the friend in it")
         h.call("mp_press", label="Cancel")
         ok &= _check(at("Newer"), "Cancel")
         h.call("mp_press", label="Update now (version 99.0)")
@@ -125,7 +124,7 @@ def test_update(keep: bool = False) -> bool:
         ok &= _check((folder / "QCMP-Setup.exe").read_bytes() == b"a newer setup" * 100_000 and not (folder / "game.txt").exists(), "the setup lies ready")
         ok &= _check(bool(_wait(lambda: not (c.call("state")["net"] or {}).get("connected"), 20)), "the friend's game knows that the host is gone")
 
-        hp, h = _again()
+        hp, h = _start_host(fresh=False)
         ok &= _check(abs(_world(h)["coins"] - coins) < 0.01, f"the world was saved: {_world(h)['coins']} coins, {coins} before")
     except Exception as e:  # noqa: BLE001
         import traceback
@@ -144,11 +143,3 @@ def _quiet(f):
         return f()
     except (OSError, ValueError, RuntimeError):
         return None  # the game is closing
-
-
-def _again():
-    p = qc.launch("host", HOST_CTRL, "host")
-    ctl = qc.Ctl(HOST_CTRL).connect(120)
-    ctl.wait_for(lambda s: s.get("scene") == "Menu", "host main menu", timeout=120)
-    _continue_game(ctl)
-    return p, ctl

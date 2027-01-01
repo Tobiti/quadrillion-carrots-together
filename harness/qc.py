@@ -9,7 +9,7 @@ Usage (from the repo root):
   python harness/qc.py launch host|client [--ctrl PORT] [--tag NAME]
   python harness/qc.py ctl PORT '{"cmd":"state"}'
   python harness/qc.py kill               # kill all game instances
-  python harness/qc.py screenshot OUT.png [--tag NAME]
+  python harness/qc.py shot OUT.png [--index N]
   python harness/qc.py test presence      # two instances, assert they see each other
   python harness/qc.py test NAME --deploy # deploy this checkout's build, then test (one global lock)
   python harness/qc.py suite              # build, deploy, run every test in one go (host and client launched once)
@@ -251,6 +251,7 @@ def launch(role: str, ctrl: int, tag: str, width: int = 960, height: int = 540, 
     env.update({
         "QCMP_ROLE": role,
         "QCMP_CONTROL_PORT": str(ctrl),
+        "QCMP_PORT": str(PORT),
         "QCMP_TAG": tag,
         "QCMP_NAME": tag,
         "QCMP_LANG": "en",  # the tests look for the English texts, whatever the game's language is
@@ -261,8 +262,6 @@ def launch(role: str, ctrl: int, tag: str, width: int = 960, height: int = 540, 
         "SteamAppId": APP_ID,
         "SteamGameId": APP_ID,
     })
-    if groups.GROUP:
-        env["QCMP_PORT"] = str(PORT)
     if extra_env:
         env.update(extra_env)
     args = [str(EXE), "-screen-fullscreen", "0", "-screen-width", str(width), "-screen-height", str(height),
@@ -496,9 +495,14 @@ GAME_TESTS = SHARED_TESTS + OWN_LAUNCH_TESTS
 # For two groups. These use what there is only once: real keys and mouse, the window in front, qcmp.ini, the mods folder or Steam.
 # A new test that does belongs here.
 ONLY_ONE = {"tool", "avatar", "purchases", "flight", "robotcarry", "pause", "chat", "ipjoin", "door", "menu", "handover", "lang",
-            "ownbody", "mods", "modemotes", "content", "steam", "difficulty", "pad", "emotepad", "update"}
+            "ownbody", "mods", "modemotes", "content", "steam", "difficulty", "pad", "update"}
 THREE_GAMES = {"trio", "lever", "looks"}  # with two more beside them the memory wouldn't do
 SECOND_GROUP = {"robotrest", "toughness", "race"}  # of OWN_LAUNCH_TESTS, so that both groups take about as long
+
+
+def in_groups(names: list[str]) -> tuple[list, list, list]:
+    """Who takes which: the first group, the second, and what runs alone after both."""
+    return groups.split(names, SHARED_TESTS, ONLY_ONE, SECOND_GROUP, THREE_GAMES | set(OFFLINE_TESTS))
 
 
 def _run_tests(names: list[str] | None, log: Path, group: int = 0, saves_copy: Path | None = None) -> int:
@@ -519,7 +523,7 @@ def _run_tests(names: list[str] | None, log: Path, group: int = 0, saves_copy: P
 
 def _in_groups(names: list[str], out: Path) -> int | None:
     """Two groups side by side, then the tests that want the PC for themselves. None: not now, or not worth it."""
-    first, second, last = groups.split(names, SHARED_TESTS, ONLY_ONE, SECOND_GROUP, THREE_GAMES | set(OFFLINE_TESTS))
+    first, second, last = in_groups(names)
     why = groups.too_little_memory(4) if first and second else "nothing to do side by side"
     if why:
         print(f"one test after the other: {why}")
@@ -585,7 +589,7 @@ def main() -> None:
     sub.add_parser("kill")
     p = sub.add_parser("launch")
     p.add_argument("role", choices=["host", "client", "steam", "off"])
-    p.add_argument("--ctrl", type=int, default=28001)
+    p.add_argument("--ctrl", type=int, default=CTRL)
     p.add_argument("--tag", default=None)
     p = sub.add_parser("ctl")
     p.add_argument("port", type=int)

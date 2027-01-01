@@ -294,9 +294,8 @@ def test_tweaks(keep: bool = False) -> bool:
     once, and with tweaks = 0 everything is as without the mod's options."""
     import tests
     ok = True
-    defaults = {"tweaks": 0, "coin_multiplier": 1, "price_multiplier": 1, "tool_damage": 1, "creature_toughness": 1,
-                "player_speed": 1, "robot_speed": 1, "max_players": 17, "boss_players": 17, "name_tags": 1, "chat": 1, "emotes": 1, "own_body": 1, "update_check": 1}
-    gameplay = [k for k in defaults if k not in ("tweaks", "max_players", "boss_players", "name_tags", "chat", "emotes", "own_body", "update_check")]
+    gameplay = ["coin_multiplier", "price_multiplier", "tool_damage", "creature_toughness", "player_speed", "robot_speed"]  # the host's count for everyone
+    defaults = {**dict.fromkeys(gameplay, 1), "tweaks": 0, "max_players": 17, "boss_players": 17, "name_tags": 1, "chat": 1, "emotes": 1, "own_body": 1, "update_check": 1}
     h = c = None
 
     def active(ctl) -> dict:

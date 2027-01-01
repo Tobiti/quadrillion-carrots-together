@@ -57,14 +57,9 @@ def _play(who: str, ctl, yaw: float, results: dict) -> None:
     carrot = ctl.call("pull_drop", pos=player()["pos"], radius=12, look=True, timeout_ms=30000).get("at")
     say(carrot and pad.walk_to(carrot, 1.8) and pad.look_at(carrot), f"walks to a carrot and looks at it: {carrot}")
     dug = lambda: sum(m["collected"] for m in ctl.call("carrots", timeout_ms=15000)["managers"])
-    before, used = dug(), False
-    for _ in range(8):  # bare hands take a while
-        pad.hold(2500, rt=1)
-        time.sleep(1)
-        used |= bool(player()["flags"] & USING)
-        time.sleep(1.8)
-        if dug() > before:
-            break
+    before, used = dug(), []
+    pad.until(lambda r: used.append(r["player"]["flags"] & USING) or dug() > before, 23, rt=1)  # bare hands take a while
+    used = any(used)
     say(used and dug() > before, f"RT pulls it out: {dug() - before} dug up, tool {'in use' if used else 'never in use'}")
 
     menu = lambda: ctl.call("state")["mp"]["panel_visible"]

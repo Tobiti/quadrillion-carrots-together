@@ -312,6 +312,15 @@ internal static unsafe partial class Sync
         Il2Cpp.Invoke(_saveDugUpCarrot, manager, (nint)(&pid), (nint)(&fieldId));
     }
 
+    /// <summary>Dug up and gone in this game only: nobody is told.</summary>
+    private static void DigHereOnly(string manager, int pid)
+    {
+        bool was = _applyingRemote;
+        _applyingRemote = true;
+        try { ApplyCarrotDug(manager, pid, -1); }
+        finally { _applyingRemote = was; }
+    }
+
     /// <summary>Test helper: the game's own dig-up (as an explosion would), so the normal hooks fire.</summary>
     private static void Dig(Vec3 pos, float radius, nint tool = 0, float impulse = 2f)
     {

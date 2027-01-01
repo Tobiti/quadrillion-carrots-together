@@ -163,18 +163,10 @@ internal static unsafe partial class Sync
                 if (FindCarrot(m, pid) is (not 0, _) and var (chunk, index)) Il2Cpp.Invoke(_removeCarrotAt, m, chunk, (nint)(&index), (nint)(&force), tool, 0);
         }
         if (req.TryGetProperty("forget", out var forget) && forget.GetBoolean())
-            foreach (int pid in ids)
-                if (!IsCollected(m, pid))
-                {
-                    _applyingRemote = true;
-                    try { ApplyCarrotDug(ManagerName(m), pid, -1); }
-                    finally { _applyingRemote = false; }
-                }
-                else if (FindCarrot(m, pid) is (not 0 and var chunk, var index))
-                {
-                    TakeLying(m, chunk, index, pid);
-                    GoneForAll.Remove((m, pid)); // nobody took it
-                }
+        {
+            foreach (int pid in ids) if (!IsCollected(m, pid)) DigHereOnly(ManagerName(m), pid);
+            foreach (int pid in RemoveFromChunks(m, ids.ToHashSet(), everywhere: true)) GoneForAll.Remove((m, pid)); // nobody took it
+        }
         var moving = LooseMoving(m);
         var lying = FindInChunks(m, ids.ToHashSet(), everywhere: true);
         float plane = RespawnPlane();

@@ -174,7 +174,7 @@ internal static unsafe class Chat
     private static bool _broken;
     private static nint _hwnd, _origProc;
 
-    private static nint _keyboardCurrent, _mouseCurrent, _disableDevice, _enableDevice, _cursorLockState;
+    private static nint _keyboardCurrent, _mouseCurrent, _cursorLockState;
 
     /// <summary>Every frame, main thread: hooks the window once, keeps the game's input off while typing.</summary>
     public static void Tick(bool panelOpen)
@@ -247,21 +247,12 @@ internal static unsafe class Chat
             const string asm = "Unity.InputSystem", ns = "UnityEngine.InputSystem";
             _keyboardCurrent = Il2Cpp.Method(Il2Cpp.Class(asm, ns, "Keyboard"), "get_current", 0);
             _mouseCurrent = Il2Cpp.Method(Il2Cpp.Class(asm, ns, "Mouse"), "get_current", 0);
-            var input = Il2Cpp.Class(asm, ns, "InputSystem");
-            _disableDevice = Il2Cpp.Method(input, "DisableDevice", 2);
-            _enableDevice = Il2Cpp.Method(input, "EnableDevice", 1);
         }
         _devicesOff = !on;
         foreach (var current in new[] { _keyboardCurrent, _mouseCurrent })
         {
             var device = Il2Cpp.Invoke(current, 0);
-            if (device == 0) continue;
-            if (on) Il2Cpp.Invoke(_enableDevice, 0, device);
-            else
-            {
-                byte keepSending = 0;
-                Il2Cpp.Invoke(_disableDevice, 0, device, (nint)(&keepSending));
-            }
+            if (device != 0) Unity.SetInputDevice(device, on);
         }
         Log.Info(on ? "chat: game input back on" : "chat: game input off");
     }

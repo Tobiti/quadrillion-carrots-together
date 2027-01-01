@@ -74,7 +74,7 @@ internal static unsafe partial class Sync
             (nint)(delegate* unmanaged<nint, nint, void>)&UpgradeUnlockHook, "Upgrade.Unlock");
     }
 
-    private static bool Flag(nint method, nint obj) => Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(method, obj)) != 0;
+    private static bool Flag(nint method, nint obj) => Il2Cpp.Flag(method, obj);
 
     private static int UpgradeLevel(nint u) => Il2Cpp.UnboxValue<int>(Il2Cpp.Invoke(Il2Cpp.Virtual(u, _upgradeLevel), u));
 

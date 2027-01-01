@@ -162,6 +162,8 @@ internal sealed unsafe class CarrotView
 /// <summary>What this game saw of one manager's carrots the last two times it looked.</summary>
 internal sealed class CarrotLooks
 {
+    public const float LookEvery = 1f, LeastBetween = 0.5f, AnswerEvery = 0.25f; // s
+
     public CarrotView Now { get; private set; } = new();
     /// <summary>The look before that; null if there was none.</summary>
     public CarrotView? Before { get; private set; }

@@ -13,7 +13,7 @@ import time
 
 import soak
 from pad import AIRBORNE, Pad
-from tests import _dist, _world
+from tests import _dist, _wait, _world
 from tests_movers import _boxes
 
 FAR = 45  # m from the start: a player who got further away begins the next round there
@@ -59,11 +59,7 @@ class PadPlayer(soak.Player):
 
     def jump(self):
         self.pad.hold(120, ["a"], left=(0, 1))
-        end, up = time.time() + 1, False
-        while time.time() < end and not up:
-            up = bool(self.c.call("state")["player"]["flags"] & AIRBORNE)
-            time.sleep(0.05)
-        return self.done("jump", up)
+        return self.done("jump", bool(_wait(lambda: self.c.call("state")["player"]["flags"] & AIRBORNE, 1, 0.05)))
 
     def crouch(self):
         self.pad.hold(self.r.randint(300, 1500), ["b"], left=(self.r.uniform(-1, 1), 1))
@@ -78,13 +74,7 @@ class PadPlayer(soak.Player):
         if not self.pad.look_at(at, within=5):
             return self.done(what, False, "looking at it")
         had, tool = _world(self.c)["carrots"], self.c.call("state")["player"]["tool"]
-        end = time.time() + seconds
-        while time.time() < end:
-            self.pad.hold(700, rt=1)
-            time.sleep(0.5)
-            if _world(self.c)["carrots"] > had:
-                break
-        self.pad.let_go()
+        self.pad.until(lambda _: _world(self.c)["carrots"] > had, seconds, rt=1)
         return self.done(what, (got := _world(self.c)["carrots"] - had) > 0, f"tool {tool}: {got} carrots")
 
     def dig(self):
@@ -109,19 +99,16 @@ class PadPlayer(soak.Player):
         mine = lambda: _boxes(self.c).get(b["id"], {}).get("carried", False)
         if not self.go_to(b["pos"], 1.8) or not self._use(_boxes(self.c).get(b["id"], b)["pos"], "CarrotBox"):
             return self.done("take_box", False, str(b["id"]))
-        time.sleep(0.8)
-        if not mine():
+        if not _wait(mine, 2, 0.1):
             return self.done("take_box", False, f"{b['id']}: pressed, but not carried")
         self.done("take_box", True)
         self.go_to(self.near(8, 0), 2)
         self.pad.hold(200, left=(0, 1), rt=1)  # throws it
-        time.sleep(0.8)
         how = "thrown"
-        if mine():
+        if not _wait(lambda: not mine(), 1, 0.1):
             self.pad.press("x")
-            time.sleep(0.8)
             how = "put down"
-        return self.done("throw_box", not mine(), f"{b['id']} {how}")
+        return self.done("throw_box", bool(_wait(lambda: not mine(), 2, 0.1)), f"{b['id']} {how}")
 
     def sell(self):
         points = [p for p in self.c.call("list2", kind="sellpoint")["items"] if p["unlocked"] and _dist(p["pos"], self.at()) < 40]
@@ -131,25 +118,20 @@ class PadPlayer(soak.Player):
         had = _world(self.c)["carrots"]
         if not self.go_to(at, 2) or not self._use(at, "SellPoint"):
             return self.done("sell", False, "getting there")
-        time.sleep(1)
-        return self.done("sell", _world(self.c)["carrots"] < had, f"{had} carrots")
+        return self.done("sell", bool(_wait(lambda: _world(self.c)["carrots"] < had, 3, 0.1)), f"{had} carrots")
 
     def change_tool(self):
         before = self.c.call("state")["player"]["tool"]
         self.pad.press(self.r.choice(["lb", "rb"]))
-        time.sleep(0.4)
-        after = self.c.call("state")["player"]["tool"]
-        return self.done("change_tool", after != before, f"{before} -> {after}")
+        tool = lambda: self.c.call("state")["player"]["tool"]
+        return self.done("change_tool", bool(_wait(lambda: tool() != before, 2, 0.1)), f"{before} -> {tool()}")
 
     def _menu(self, want: bool) -> bool:
         for button in ("start",) if want else ("b", "start"):
             if self.c.call("state")["mp"]["panel_visible"] != want:
                 self.pad.press(button)
-            end = time.time() + 2
-            while time.time() < end:
-                if self.c.call("state")["mp"]["panel_visible"] == want:
-                    return True
-                time.sleep(0.1)
+            if _wait(lambda: self.c.call("state")["mp"]["panel_visible"] == want, 2, 0.1):
+                return True
         return False
 
     def pause(self):

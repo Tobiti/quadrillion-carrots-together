@@ -111,8 +111,8 @@ internal static unsafe partial class Sync
     /// <summary>What is looked for is mostly close together, as the ids in a chunk are: this leaves out nearly all chunks, quickly.</summary>
     private static bool AnyBetween(nint ids, int len, int lo, int hi) => new ReadOnlySpan<int>((void*)ids, len).ContainsAnyInRange(lo, hi);
 
-    /// <summary>Where the wanted carrots lie, in one walk over the chunks. The check looks everywhere: it is there for what went
-    /// wrong, so it doesn't rely on the game's count.</summary>
+    /// <summary>Where the wanted carrots lie, in one walk over the chunks. everywhere: for when the check puts something right, which
+    /// must not depend on the game's count.</summary>
     private static Dictionary<int, (nint chunk, int index)> FindInChunks(nint manager, HashSet<int> wanted, bool everywhere = false)
     {
         var res = new Dictionary<int, (nint, int)>();
@@ -260,7 +260,6 @@ internal static unsafe partial class Sync
 
     // ---------------------------------------------------------------- checking
 
-    private const float LookEvery = 1f, LeastBetween = 0.5f, AnswerEvery = 0.25f;
     private const int MaxBlocks = 32, MaxWanted = 200, HashesPerMessage = 110;
     /// <summary>In so many looks all chunks are walked once, a part of them at each (Fill).</summary>
     private const int LooksPerRound = 30;
@@ -421,14 +420,14 @@ internal static unsafe partial class Sync
         if (answer)
         {
             // Together: each needs a look at how it is now.
-            _nextAnswer = now + AnswerEvery;
+            _nextAnswer = now + CarrotLooks.AnswerEvery;
             var asks = _asks;
             _asks = [];
             foreach (var (origin, name, from, to, theirs) in asks)
                 if (ManagerByName(name) is not 0 and var m) Answer(origin, m, name, from, to, theirs);
         }
         if (!look) return;
-        _nextLook = now + LookEvery;
+        _nextLook = now + CarrotLooks.LookEvery;
         if (!_net.Peers.Values.Any(p => p.EndPoint != null)) { Checks.Clear(); return; }
         var ms = new MemoryStream();
         int n = 0, room = CarrotNews.Most;
@@ -467,7 +466,7 @@ internal static unsafe partial class Sync
             var m = ManagerByName(name);
             if (m == 0) continue;
             // Two that come right after each other are one look: what is the same at both has to have been so for a while.
-            bool look = now - CheckOf(name).LookedAt >= LeastBetween;
+            bool look = now - CheckOf(name).LookedAt >= CarrotLooks.LeastBetween;
             if (look && !Look(m, name, now, out _)) continue;
             var c = CheckOf(name);
             foreach (var (key, hash) in news) c.Doubts.Heard(key, hash);
@@ -577,9 +576,7 @@ internal static unsafe partial class Sync
                 case CarrotView.Wrong.Missing when !here && want.Count < MaxWanted: want.Add(pid); break;
                 case CarrotView.Wrong.StillPlanted when here && _fixedPlanted < 40: // each is a walk over the world
                 {
-                    _applyingRemote = true;
-                    try { ApplyCarrotDug(name, pid, -1); }
-                    finally { _applyingRemote = false; }
+                    DigHereOnly(name, pid);
                     dug++;
                     _fixedPlanted++;
                     break;

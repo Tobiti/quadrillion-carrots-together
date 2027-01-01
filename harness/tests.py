@@ -1074,6 +1074,26 @@ def _start_client():
     return cp, c
 
 
+def _sell_point(ctl, near) -> dict:
+    """The nearest sell point that is open."""
+    return min((s for s in ctl.call("list2", kind="sellpoint")["items"] if s["unlocked"]), key=lambda s: _dist(s["pos"], near))
+
+
+def _comes_back(c, was: int) -> None:
+    """Until the client is in the host's world again; was: its reconnects before."""
+    c.wait_for(lambda s: s["net"]["reconnects"] > was and _joined(s), "client is back", timeout=240)
+    time.sleep(1.5)
+
+
+def _finish_field(h, c, fid: int = 35) -> bool:
+    """Everything of this field is sold, and its key pillar is up."""
+    at = lambda ctl: next(f for f in _world(ctl)["fields"] if f["id"] == fid)
+    h.call("field_add", id=fid, amount=max(0, at(h)["total"] - at(h)["sold"]))
+    done = _check(bool(_wait(lambda: at(h)["complete"] and at(c)["complete"], 10)), f"field {fid} complete for both")
+    time.sleep(1.5)
+    return done
+
+
 def _check(cond: bool, msg: str) -> bool:
     _log(("ok: " if cond else "FAIL: ") + msg)
     return cond
@@ -1173,8 +1193,7 @@ def test_inventory(keep: bool = False) -> bool:
             """The client notices that it is cut off, and gets through again."""
             c.wait_for(lambda s: s["net"].get("lost"), "client notices", timeout=30)
             _tune(c, sim_kbps=0, sim_loss=0)
-            c.wait_for(lambda s: s["net"]["reconnects"] > r0 and _joined(s), "client is back", timeout=240)
-            time.sleep(1.5)
+            _comes_back(c, r0)
 
         me = h.call("state")["player"]["pos"]
         gate = sorted((g for g in h.call("list", kind="gate")["items"] if not g["unlocked"]), key=lambda g: _dist(g["pos"], me))[0]["id"]
@@ -1194,7 +1213,7 @@ def test_inventory(keep: bool = False) -> bool:
         ok &= _check(ci["source"] == "host" and ci["keys"] == 4 and ci["carrots"] == 4, f"and its key is back (source={ci['source']} keys={ci['keys']} carrots={ci['carrots']})")
 
         # The connection breaks in the middle of a sale: out of the bag, not paid yet. The carrots are back, or they are sold.
-        point = min((s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"]), key=lambda s: _dist(s["pos"], me))
+        point = _sell_point(h, me)
         beside = [p + d for p, d in zip(point["pos"], (2, 1, 2))]
         hosts_copy = lambda: h.call("players")["players"][pid]["carrots"]
         c.call("teleport", pos=beside)
@@ -1319,12 +1338,7 @@ def test_purchases(keep: bool = False) -> bool:
 
         # ---- keys: the game's keys come from field key pillars once a field is complete (loose keys can't appear
         # in this game version: GameConfig.KeyPrefab is empty). Complete a field together, then the client takes the key.
-        fields = _world(h)["fields"]
-        f = next(f for f in fields if f["id"] == 35)
-        h.call("field_add", id=35, amount=max(0, f["total"] - f["sold"]))
-        ok &= _check(bool(_wait(lambda: all(next(x for x in _world(ctl)["fields"] if x["id"] == 35)["complete"] for ctl in (h, c)), timeout=10)),
-                     "field 35 complete for both")
-        time.sleep(1.5)  # pillar activation animation
+        ok &= _finish_field(h, c)
         pillar = next((p for p in c.call("pillars")["items"] if p["field"] == 35), None)
         _log(f"field 35 key pillar on the client: {pillar}")
         if pillar is None:

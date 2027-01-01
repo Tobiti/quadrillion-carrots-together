@@ -183,7 +183,7 @@ def overlap(a, b) -> bool:
 def main() -> int:
     # The lists first: every test in one place, and what there is only once never in the second group.
     shared, all_ = qc.SHARED_TESTS, qc.GAME_TESTS + qc.OFFLINE_TESTS
-    first, second, last = qc.groups.split(all_, shared, qc.ONLY_ONE, qc.SECOND_GROUP, qc.THREE_GAMES | set(qc.OFFLINE_TESTS))
+    first, second, last = qc.in_groups(all_)
     check(sorted(first + second + last) == sorted(all_), f"every test is in one of them: {len(first)}, {len(second)} and {len(last)} afterwards")
     check(not qc.ONLY_ONE & set(second) and qc.THREE_GAMES <= set(last), "what needs the keys, the mouse or the settings is in the first, three games come afterwards")
     check([n in shared for n in first] == sorted((n in shared for n in first), reverse=True) and second[[n in shared for n in second].index(False) - 1] == "reconnect",

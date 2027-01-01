@@ -223,5 +223,5 @@ internal static unsafe partial class Sync
         return null;
     }
 
-    private static bool Flag(nint method, nint obj, nint arg) => Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(method, obj, arg)) != 0;
+    private static bool Flag(nint method, nint obj, nint arg) => Il2Cpp.Flag(method, obj, arg);
 }

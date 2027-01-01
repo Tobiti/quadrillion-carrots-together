@@ -63,7 +63,7 @@ internal static unsafe class Controller
         _ => Part(pad, "get_leftTrigger"),
     };
 
-    private static bool Pressed(nint button) => Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_isPressed, button)) != 0;
+    private static bool Pressed(nint button) => Il2Cpp.Flag(_isPressed, button);
 
     /// <summary>all: also the buttons that only count while the wheel is open.</summary>
     public static PadWheel.Keys Down(nint pad, int opener, bool all)
@@ -122,7 +122,7 @@ internal static unsafe class Controller
     {
         Init();
         var input = Il2Cpp.Invoke(_uiInput, 0);
-        return input != 0 && Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_requested, input, Il2Cpp.NewString("Player"))) != 0;
+        return input != 0 && Il2Cpp.Flag(_requested, input, Il2Cpp.NewString("Player"));
     }
 
     /// <summary>Every frame while the wheel is open. The game switches its maps itself, and may do so in between.</summary>
@@ -132,7 +132,7 @@ internal static unsafe class Controller
         if (actions == 0) return;
         foreach (var map in Il2Cpp.ArrayItems(*(nint*)(actions + _mapsOff)))
         {
-            if (GameIsOff && !Off.Contains(map) || Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_mapEnabled, map)) == 0) continue;
+            if (GameIsOff && !Off.Contains(map) || !Il2Cpp.Flag(_mapEnabled, map)) continue;
             Il2Cpp.Invoke(_mapDisable, map);
             if (!GameIsOff) Off.Add(map);
         }

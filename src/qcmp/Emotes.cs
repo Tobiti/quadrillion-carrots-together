@@ -166,14 +166,14 @@ internal static unsafe class Emotes
         _testPoint = -1;
     }
 
-    private const int VK_ESCAPE = 0x1B, VK_PRIOR = 0x21, VK_NEXT = 0x22, VK_LEFT = 0x25, VK_RIGHT = 0x27, Accept = -1, HoldMs = 300, Empty = -2;
+    private const int VK_ESCAPE = 0x1B, VK_PRIOR = 0x21, VK_NEXT = 0x22, VK_LEFT = 0x25, VK_RIGHT = 0x27, Accept = -1, Empty = -2;
     private const uint WM_KEYDOWN = 0x100, WM_KEYUP = 0x101, WM_CHAR = 0x102, WM_SYSKEYDOWN = 0x104, WM_SYSKEYUP = 0x105,
         WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_RBUTTONUP = 0x205, WM_MOUSEWHEEL = 0x20A;
 
     /// <summary>emote_key in qcmp.ini, as a virtual-key code (Config.KeyOf).</summary>
     public static int OpenKey = 'B';
     public static bool WheelOpen => _open;
-    /// <summary>The slice the mouse is on, or below 0: in the middle, or on a slice without an emote.</summary>
+    /// <summary>The slice the mouse or the stick points at, or below 0: in the middle, or on a slice without an emote.</summary>
     public static int Pointed => _point;
     private static volatile bool _open, _free, _held, _cursorFree;
     private static volatile int _picked, _point = -1;
@@ -207,7 +207,7 @@ internal static unsafe class Emotes
         if (msg == WM_KEYUP && key == OpenKey)
         {
             // Held down, it chooses when it's let go; after a short press the wheel stays open for a click.
-            if (_open && _held && Environment.TickCount64 - _openedMs > HoldMs) Pick();
+            if (_open && _held && Environment.TickCount64 - _openedMs > PadWheel.HoldMs) Pick();
             _held = false;
         }
         if (!_open)
@@ -528,9 +528,8 @@ internal static unsafe class Emotes
     private static IEnumerable<string> GameActions()
     {
         var asset = Il2Cpp.Class("Unity.InputSystem", "UnityEngine.InputSystem", "InputActionAsset");
-        var all = Il2Cpp.Method(Il2Cpp.Class("UnityEngine.CoreModule", "UnityEngine", "Resources"), "FindObjectsOfTypeAll", "System.Type");
         var toJson = Il2Cpp.Method(asset, "ToJson", 0);
-        return Il2Cpp.ArrayItems(Il2Cpp.Invoke(all, 0, Il2Cpp.TypeObject(asset))).Select(a => Il2Cpp.ReadString(Il2Cpp.Invoke(toJson, a)) ?? "");
+        return Probe.AllLoaded(asset).Select(a => Il2Cpp.ReadString(Il2Cpp.Invoke(toJson, a)) ?? "");
     }
 
     private static SortedSet<string> GameButtons()

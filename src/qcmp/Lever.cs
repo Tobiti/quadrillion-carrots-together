@@ -88,10 +88,9 @@ internal static unsafe partial class Sync
         ForgetLooseCarrots(); // carrots followed until now may be planted again
         _coinsOwed = owed;
         var inWorld = OtherPlayers();
-        // The copy with the higher revision counts. A player's own goes up by one with every change, far behind the time in ms.
         foreach (var p in inWorld)
             if (_net!.Peers.TryGetValue(p.id, out var peer) && InvOf(peer) is { } inv)
-                inv.Rev = Math.Max(inv.Rev + 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                inv.Outrank();
         HostWorldChanged();
         Log.Info($"lever: {_leverPlanted} carrots and mandragoras are back; {inWorld.Count} player(s) load the world again");
         if (inWorld.Count > 0) Chat.Notice(Tr("The lever changed the whole world: the others load it again now."));

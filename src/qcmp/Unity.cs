@@ -258,5 +258,14 @@ internal static unsafe class Unity
         return arr;
     }
 
+    /// <summary>Switches a device of the Input System off for the game, or on again.</summary>
+    public static void SetInputDevice(nint device, bool on)
+    {
+        var system = Il2Cpp.Class("Unity.InputSystem", "UnityEngine.InputSystem", "InputSystem");
+        byte keepSending = 0;
+        if (on) Il2Cpp.Invoke(Il2Cpp.Method(system, "EnableDevice", 1), 0, device);
+        else Il2Cpp.Invoke(Il2Cpp.Method(system, "DisableDevice", 2), 0, device, (nint)(&keepSending));
+    }
+
     public static void Quit() => Il2Cpp.Invoke(_application_Quit, 0);
 }

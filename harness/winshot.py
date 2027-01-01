@@ -8,6 +8,8 @@ import time
 import zlib
 from ctypes import wintypes
 
+import groups
+
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32")
 try:  # per-monitor: coordinates stay right on a second screen with another scale
@@ -77,14 +79,13 @@ def screens() -> list[tuple[int, int, int, int]]:
 def move_window(hwnd: int, x: int, y: int) -> None:
     """QC_SCREEN=N (1 = main) puts the windows on that screen instead, the second one below the first if the screen
     is too narrow for both. Those of a second group of tests go below, where the mouse of the first one's tests doesn't get."""
-    if os.environ.get("QC_GROUP") == "2":
+    second, n = groups.GROUP == 2, int(os.environ.get("QC_SCREEN", "0"))
+    left, top, right, _ = screens()[n - 1] if n else (0, 0, 1 << 16, 0)
+    if right - left < 980 + 960:  # one below the other, the second group's beside them
+        x, y = 960 * second, y + 600 * (x >= 900)
+    elif second:
         y += 580
-    n = int(os.environ.get("QC_SCREEN", "0"))
-    if n:
-        left, top, right, _ = screens()[n - 1]
-        if x >= 900:
-            x, y = (0, y + 600) if right - left < x + 960 else (x, y)
-        x, y = left + x, top + y
+    x, y = left + x, top + y
     SWP_NOSIZE, SWP_NOZORDER, SWP_NOACTIVATE = 0x1, 0x4, 0x10
     user32.SetWindowPos(hwnd, 0, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
 
@@ -136,8 +137,15 @@ def capture_png(hwnd: int, path: str) -> None:
 
 # ---- input (window messages; works without focus for Unity's legacy/UI input only partially) ----
 
+def _hands() -> None:
+    """With two groups, the keys, the mouse and the window in front are for the one whose turn it is (groups.HANDS)."""
+    if groups.GROUP and not groups.HANDS.depth:
+        raise RuntimeError("this test uses real keys, the mouse or the window in front: it belongs into ONLY_ONE in qc.py")
+
+
 def click(hwnd: int, x: int, y: int) -> None:
     """Bring the window to the front and click at client coords using real mouse input."""
+    _hands()
     user32.SetForegroundWindow(hwnd)
     pt = wintypes.POINT(x, y)
     user32.ClientToScreen(hwnd, ctypes.byref(pt))
@@ -176,6 +184,7 @@ class _INPUT(ctypes.Structure):
 
 
 def focus(hwnd: int) -> None:
+    _hands()
     if user32.IsIconic(hwnd):
         print("note: the game was minimised, back to its window", flush=True)
         user32.ShowWindow(hwnd, 9)  # SW_RESTORE

@@ -323,6 +323,9 @@ internal static unsafe class Il2Cpp
 
     public static T UnboxValue<T>(nint obj) where T : unmanaged => *(T*)_object_unbox(obj);
 
+    /// <summary>Calls a method that answers yes or no.</summary>
+    public static bool Flag(nint method, nint obj, params ReadOnlySpan<nint> args) => UnboxValue<byte>(Invoke(method, obj, args)) != 0;
+
     public static nint NewString(string s)
     {
         var b = Utf8(s);

@@ -562,8 +562,7 @@ internal static unsafe partial class Sync
         if (!_invApplied || !inGameplay || HoldReports || NowMs < _nextInvCheckMs) return;
         _nextInvCheckMs = NowMs + 250;
         if (WorldBusy()) return;
-        var cur = CaptureWithSales();
-        if (cur == null || (!_tookSinceReport && _lastSent != null && cur.SameAs(_lastSent))) return;
+        if (!_tookSinceReport && _lastSent != null && (CaptureWithSales() is not { } cur || cur.SameAs(_lastSent))) return;
         StoreInventory();
     }
 

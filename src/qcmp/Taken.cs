@@ -101,7 +101,6 @@ internal static unsafe partial class Sync
         if (_robotTook || _told.Any(t => Followed.ContainsKey((t.manager, t.pid)))) TellTakenNow();
         var told = _told;
         _told = new();
-        List<(byte by, int field, float coins)> late = [];
         bool was = _applyingRemote;
         _applyingRemote = true;
         try
@@ -118,8 +117,11 @@ internal static unsafe partial class Sync
                     {
                         if (first != Nobody)
                         {
-                            Unreported.RemoveAll(u => u.by == t.by && u.manager == t.manager && u.pid == t.pid);
-                            late.Add((t.by, t.field, t.coins));
+                            if (_net is { IsHost: true })
+                            {
+                                Unreported.RemoveAll(u => u.by == t.by && u.manager == t.manager && u.pid == t.pid);
+                                TooLate(t.by, t.field, t.coins);
+                            }
                             continue;
                         }
                         GoneForAll[(m, t.pid)] = t.by;
@@ -141,7 +143,6 @@ internal static unsafe partial class Sync
             }
         }
         finally { _applyingRemote = was; }
-        if (_net is { IsHost: true }) foreach (var (by, field, coins) in late) TooLate(by, field, coins);
     }
 
     /// <summary>Takes those of the wanted carrots that are in the air away, and off the list. Returns how many.</summary>
@@ -305,11 +306,23 @@ internal static unsafe partial class Sync
             ToGiveBack.Clear();
             if (_invApplied) StoreInventory(); // together with what was paid back: the host must not do so again
         }
-        if (Late.Count + Unreported.Count > 0)
-            foreach (var player in Late.Select(l => l.Player).Concat(Unreported.Select(u => u.player)).Distinct().ToList())
-                if (_net is not { IsHost: true } net || net.Peers.Values.All(p => p.PlayerId != player)) SettleLate(player);
+        if (Late.Count + Unreported.Count > 0 && WhoLeft() is { } player) SettleLate(player); // one a frame is enough
         if (_coinsOwed <= 0 || Inventory() is not (not 0 and var inv) || Coins(inv) < _coinsOwed) return; // spent already: as soon as there is enough again
         CorrectWallet(inv, -_coinsOwed);
         _coinsOwed = 0;
+    }
+
+    /// <summary>A player with something open who isn't here any more, or null. Every frame while others harvest, so without garbage.</summary>
+    private static string? WhoLeft()
+    {
+        foreach (var l in Late) if (!Here(l.Player)) return l.Player;
+        foreach (var u in Unreported) if (!Here(u.player)) return u.player;
+        return null;
+
+        static bool Here(string player)
+        {
+            if (_net is { IsHost: true } net) foreach (var p in net.Peers.Values) if (p.PlayerId == player) return true;
+            return false;
+        }
     }
 }
