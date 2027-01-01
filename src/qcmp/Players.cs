@@ -581,8 +581,8 @@ internal static unsafe partial class Sync
     }
 
     /// <summary>What changes an inventory by more than a carrot, or moves it all into a box.</summary>
-    private static bool ChangesInventory(Ev kind) => kind is Ev.GateUnlocked or Ev.FieldKeyClaimed or Ev.UpgradeUnlocked
-        or Ev.TeleportStoneActivated or Ev.ChainStoneActivated or Ev.RabbitHoleFed or Ev.MandraCaught or Ev.BoxSpawn;
+    private static bool ChangesInventory(Ev kind) => kind is Ev.MandraCaught or Ev.BoxSpawn
+        || Messages.Of(kind).Twice is Twice.PaysKey or Twice.GetsKey or Twice.PaysMandragora or Twice.PaysUltimate;
 
     private static void StoreInventory()
     {
