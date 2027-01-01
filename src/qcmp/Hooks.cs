@@ -49,6 +49,16 @@ internal static unsafe class Hooks
         foreach (var target in targets) Api.DisableHook(target);
     }
 
+    /// <summary>The game runs as if there were no mod: even the save guard's hooks are off. False if that didn't work.</summary>
+    public static bool AllOff()
+    {
+        _collected = null;
+        _someOff = true;
+        int rc = Api.DisableHook(0); // MH_ALL_HOOKS
+        if (rc != 0) Log.Error($"MH_DisableHook(all) = {rc}");
+        return rc == 0;
+    }
+
     private const int Enabled = 5; // MH_ERROR_ENABLED: it is already
 
     /// <summary>Hooks the native code of an IL2CPP method. Returns the trampoline to the original.</summary>
