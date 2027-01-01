@@ -165,6 +165,7 @@ def test_tally(keep: bool = False) -> bool:
         _wait(lambda: _mp(h)["language"] == "de")
         picture(hp, "game-de")
         _tune(h, lang="en")
+        _wait(lambda: "Back" in buttons(h))  # the page is in English again
         h.call("mp_press", label="Back")
         ok &= _check(bool(_wait(lambda: PAGE in buttons(h))), "Back leads back")
         h.call("ui_show", id="")
@@ -204,6 +205,7 @@ def test_tally(keep: bool = False) -> bool:
             _wait(lambda: _mp(h)["language"] == lang)
             picture(hp, f"full-{lang}")
         _tune(h, lang="en")
+        _wait(lambda: "Back" in buttons(h))  # the page is in English again
         h.call("mp_press", label="Back")
         h.call("ui_show", id="")
         h.call("mp_host_ip")

@@ -185,6 +185,19 @@ and takes out what isn't so any more.
 - To clone a game object for its looks only, instantiate it under an inactive parent so that no script awakes, then `DestroyImmediate` the scripts first, then
   colliders and Rigidbody.
 
+## The others' tools, heard and seen
+- A tool hits only in the game of the player who holds it: `Tool.OnHit`. `ToolEffects` has the hook and counts there; whatever else needs it
+  goes through that one. `PlayerState.Work` takes it along with the position: bit 7 the tool runs, bit 6 the last hit had a carrot, bits 0 to
+  5 the hits, round and round (ToolWork.cs). A hit whose packet is lost shows in the next one.
+- All tools of this game's own player are there from the start, also those that aren't bought yet: clips, particles and the mixer group
+  come from them. How loud it is, is worked out in the mod, and Unity only adds from which side it comes.
+- The game never plays the whoosh of fork and rake: `ToolAnimationEvents.PlaySound` looks for "Whoosh", and the source is called "AS_Whoosh".
+  So the others' have none either.
+- `CarrotPickupBatch` draws carrots that fly to a Transform: `FlyTo`, then `Animate(dt, true)` once a frame, `Dispose` at the end. It keeps
+  a group for each target, so there is one lasting Transform per player.
+- `AudioService.PlayCarrotPull` limits itself, and is silent beyond 24 m.
+- Tools and their particles are on the layers 0, 3 and 13.
+
 ## Pointing at places
 - The game aims through the static class `bn` (our name `PlayerAim`): `bym(Camera)` is the ray through the crosshair, whose height depends on a setting.
   The camera is `Game.get_Camera()`.
