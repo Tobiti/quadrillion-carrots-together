@@ -280,6 +280,7 @@ internal static unsafe partial class Sync
         By.Taken => ApplyTakenEvent(origin, kind, r),
         By.Flight => ApplyFlightEvent(kind, r),
         By.Shots => ApplyShotEvent(r),
+        By.Throws => ApplyThrowEvent(kind, r),
         By.Loot => ApplyLootEvent(origin, kind, r),
         By.Boxes => ApplyBoxEvent(origin, kind, r),
         By.Robots => ApplyRobotEvent(origin, kind, r),

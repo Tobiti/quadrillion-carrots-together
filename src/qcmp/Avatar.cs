@@ -23,6 +23,7 @@ internal sealed unsafe partial class RemoteAvatar
     public int ToolParts;
     public nint ToolObject => Il2Cpp.Target(_toolHandle);
     private bool _toolHidden;
+    public bool ToolHidden => _toolHidden;
     private bool _figure;     // the plain figure, not an animal
     private AvatarModel? _model;
     private int _layer;
@@ -566,7 +567,8 @@ internal sealed unsafe partial class RemoteAvatar
         Unity.SetLocalRotation(_armL, pose.ArmL);
         Unity.SetLocalRotation(_armR, pose.ArmR);
         Unity.SetLocalRotation(_grip, pose.Grip());
-        if (_toolHandle != 0 && _toolHidden != emoting) Unity.SetActive(Il2Cpp.Target(_toolHandle), !(_toolHidden = emoting));
+        bool empty = emoting || Tool == Sync.ToolBoomerang && Sync.HasThrownAll(_id);
+        if (_toolHandle != 0 && _toolHidden != empty) Unity.SetActive(Il2Cpp.Target(_toolHandle), !(_toolHidden = empty));
         if (!_figure)
         {
             Turn(_tail, pose.Tail);

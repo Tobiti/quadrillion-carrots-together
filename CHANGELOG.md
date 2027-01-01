@@ -6,6 +6,8 @@
 
 - New: you see and hear your friends fire the grenade launcher, and their grenades fly through the air until they go off. Before, there
   was only the explosion.
+- New: you see your friends' boomerangs fly, bounce off walls and come back, and their hand is empty meanwhile. The plane of an air
+  strike flies over for everyone, with its engine and its falling bombs.
 
 ## 1.0.2.5 (2027-01-01)
 

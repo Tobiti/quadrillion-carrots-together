@@ -24,7 +24,7 @@ internal enum Ev : byte
     Explosion = 73, PropTakeAsk = 74, PropTaken = 75, PropPlaced = 76, PropInstallAsk = 77, PropInstalled = 78, PropRefused = 79,
     BeaconPlaced = 80, CarrotMoved = 81, CarrotAsk = 82, CarrotBlock = 83, CarrotWant = 84, CarrotRestore = 85, WildCarrotWoke = 86,
     LootShare = 87, LootAsk = 88, LootTaken = 89, Tweaks = 90, Emotes = 91, Mods = 92, LootMoved = 93,
-    CarrotLate = 94, CarrotUnsold = 95, CarrotNews = 96, InvShare = 97, Shot = 102,
+    CarrotLate = 94, CarrotUnsold = 95, CarrotNews = 96, InvShare = 97, Shot = 102, Boomerang = 104, Plane = 105,
 }
 
 /// <summary>The streams: what goes on all the time, where the newest counts and one that gets lost doesn't matter.</summary>
@@ -90,7 +90,7 @@ internal enum Twice : byte
 internal enum By : byte
 {
     Sync, Join, Players, Chat, Tweaks, EmoteNode, ModsTalk, CarrotCheck,
-    World, Interactables, Creatures, Boss, Taken, Flight, Shots, Loot, Boxes, Robots, Elevators, Propellers, Beacons, Expansion, Objectives, Wallet,
+    World, Interactables, Creatures, Boss, Taken, Flight, Shots, Throws, Loot, Boxes, Robots, Elevators, Propellers, Beacons, Expansion, Objectives, Wallet,
 }
 
 /// <summary>What a message is made of. Guard.In reads each of them, and refuses what the game can't live with.</summary>
@@ -158,6 +158,8 @@ internal static class Messages
         new(Ev.CarrotBlast, Everyone, Hold, CatchUp, No, By.Flight, [Text, Place, Blast, Triple, Damage]),
         new(Ev.Explosion, Everyone, Drop, Skip, No, By.Flight, [Place, Triple, Blast, U8]), // only its flash and bang: what it digs up is a CarrotBlast
         new(Ev.Shot, Everyone, Drop, Skip, No, By.Shots, [Place, Speed, U8]), // a grenade in the air, only to look at: its Explosion ends it
+        new(Ev.Boomerang, Everyone, Drop, Skip, No, By.Throws, [U8, U8, Place, Speed, Blast]), // in the air, only to look at: which, what happened, how far it goes
+        new(Ev.Plane, Everyone, Drop, Skip, No, By.Throws, [Place, Speed, NotNegative, Positive, NotNegative]), // of an air strike, as well
         new(Ev.CarrotMoved, Everyone, Hold, SayBack, No, By.Flight, [Text, Carrot, Pose]),
         new(Ev.CarrotTaken, Everyone, Hold, CatchUp, Own, By.Taken, [Text, Carrot, Field, NotNegative]),
         new(Ev.CarrotLate, FromHost, Hold, CatchUp, No, By.Taken, [I32, Field]),

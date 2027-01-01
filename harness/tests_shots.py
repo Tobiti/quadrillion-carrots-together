@@ -13,21 +13,21 @@ from tests_movers import _landed
 
 LAUNCHER = 3  # its ToolType
 CLUSTER = 3   # so many come out of one that goes off, with the last upgrade
-MOST = 48     # copies at once
+MOST = 64     # copies at once
 
 
 def _shots(ctl) -> dict:
     return ctl.call("shots")
 
 
-def _watched(pad, watcher, seconds: float) -> tuple[list, list]:
-    """Presses the trigger once and looks at both games for so long: what "shots" says in the shooter's and in the other one."""
+def _watched(pad, watcher, seconds: float, ask=_shots) -> tuple[list, list]:
+    """Presses the trigger once and looks at both games for so long: what "shots" (or ask) says in the shooter's and in the other one."""
     end = time.time() + seconds
 
     def look(ctl) -> list:
         seen = []
         while time.time() < end:
-            seen.append(_shots(ctl))
+            seen.append(ask(ctl))
         return seen
     with ThreadPoolExecutor(2) as pool:
         other = pool.submit(look, watcher)
