@@ -37,6 +37,7 @@ internal static unsafe partial class Sync
             if (coins < 0) _frameCoinsPaid += coins; else _frameCoinsGot += coins;
             return;
         }
+        if (kind == Ev.PropPulled && payload[^1] == 0) return; // the giant carrot isn't out yet: no coins
         var d = new Deed { Event = payload, At = NowMs };
         switch (d.Kind)
         {
