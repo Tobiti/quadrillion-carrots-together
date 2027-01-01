@@ -1,5 +1,10 @@
 # Changelog
 
+## Next
+
+- Fixed: the coins of the giant carrot were paid twice when two players pulled it out at the same moment.
+- Fixed: whoever joined saw and heard every grenade at once that had gone off while their game was loading.
+
 ## 1.0.2.4 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones.

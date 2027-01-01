@@ -57,7 +57,7 @@ def _changed(what: str, who: str, before: dict, after: dict, **want) -> bool:
 
 
 def test_paytwice(keep: bool = False) -> bool:
-    """Upgrades, tools, sell points, robots, gates, keys, stones, chests and coin piles, taken by both players at once."""
+    """Upgrades, tools, sell points, robots, gates, keys, stones, chests, coin piles and the giant carrot, taken by both players at once."""
     ok = True
     hp, cp, h, c = start_pair()
     try:
@@ -142,6 +142,23 @@ def test_paytwice(keep: bool = False) -> bool:
             got = _world(h)["coins"] - coins
             ok &= _settled(h, c, f"a {kind}")
             ok &= _check(got > 0 and abs(_world(h)["coins"] - coins - got) < 0.01, f"{kind}: {_world(h)['coins'] - coins} coins for {got} in it")
+
+        # ---- the giant carrot: both pull at it, and then both get it out
+        props = [i for i, left in h.call("objectives", timeout_ms=20000)["prop"].items() if left]
+        if props:
+            pull = lambda damage: _at_once(h, c, lambda ctl: ctl.call("once_use", kind="prop", id=props[0], damage=damage))
+            coins, returned = _world(h)["coins"], _world(c)["payments_returned"]
+            pull(100)  # the same from both, and both count
+            ok &= _settled(h, c, "pulling at the giant carrot")
+            ok &= _check(_world(h)["coins"] == coins and _world(c)["payments_returned"] == returned, "giant carrot: nothing paid or taken back before it's out")
+            pull(1e6)
+            time.sleep(0.2)
+            got = _world(h)["coins"] - coins
+            ok &= _settled(h, c, "the giant carrot")
+            ok &= _check(got > 0 and abs(_world(h)["coins"] - coins - got) < 0.01, f"giant carrot: {_world(h)['coins'] - coins} coins for {got} in it")
+            ok &= _check(_world(c)["payments_returned"] == returned + 1, "giant carrot: the client gave its coins back")
+        else:
+            _skip("the giant carrot")
 
         # ---- the key of a finished field: one player has it
         ok &= _finish_field(h, c)

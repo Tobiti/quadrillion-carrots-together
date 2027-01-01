@@ -9,7 +9,8 @@ import time
 import qc
 import winshot
 from pad import Pad
-from tests import HOST_CTRL, _carrots, _check, _dist, _joined, _log, _new_game, _open_gates, _peer, _skip, _stand_up, _wait, _world, start_pair
+from tests import (HOST_CTRL, _carrots, _check, _dist, _joined, _log, _new_game, _open_gates, _peer, _skip, _stand_up, _to_menu, _tune, _wait, _world,
+                   start_pair)
 
 
 def _host_only():
@@ -1124,7 +1125,8 @@ def test_elevatorjoin(keep: bool = False) -> bool:
 
 
 def test_explosion(keep: bool = False) -> bool:
-    """A grenade going off is seen and heard by everyone: each side's explosion plays once on the other, never echoed back."""
+    """A grenade going off is seen and heard by everyone: each side's explosion plays once on the other, never echoed back, and not
+    for someone who was still loading the world."""
     ok = True
     hp, cp, h, c = start_pair()
     try:
@@ -1152,6 +1154,24 @@ def test_explosion(keep: bool = False) -> bool:
         if hs != 1 or cs != 1:
             _log(f"FAIL: explosions were sent back (host sent {hs}, client sent {cs})")
             ok = False
+
+        # What goes off while someone loads the world is over when they are in it.
+        shown, sent = counts(c)[1], h.call("state")["net"]["join"]["worlds_sent"]
+        _tune(c, auto_join=False)
+        _to_menu(c, "client")
+        _tune(c, auto_join=True)
+        ok &= _check(_wait(lambda: h.call("state")["net"]["join"]["worlds_sent"] > sent, 60, 0.1), "the host sent its world")
+        me = h.call("state")["player"]["pos"]
+        for _ in range(5):
+            h.call("explode", pos=[me[0] + 4, me[1], me[2]])
+            time.sleep(0.1)
+        ok &= _check(not _joined(c.call("state")), "the client is still loading when five grenades go off")
+        c.wait_for(_joined, "client joined", timeout=120)
+        time.sleep(3)
+        late = counts(c)[1] - shown
+        ok &= _check(late == 0, f"none of them goes off once more for the client when it is there: {late}")
+        h.call("explode", pos=[me[0] + 4, me[1], me[2]])
+        ok &= _check(_wait(lambda: counts(c)[1] - shown - late == 1, 8), "the next one does")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e}")
         ok = False

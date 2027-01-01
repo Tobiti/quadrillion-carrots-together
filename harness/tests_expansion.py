@@ -286,6 +286,8 @@ def test_trio(keep: bool = False) -> bool:
                     who.call("creature", id=i, action="hit", damage=0.1, lethal=False)
                     time.sleep(0.1)
                     up += i in _creatures(away)
+                told = [ctl.call("heard")["events"].get("67", 0) for ctl in ctls]  # MandraDamage
+                check(told[0] and not any(told[1:]), f"the friends' hits are told to the host and nobody else: {told}")
                 check(apart and not up, f"a mandragora hit by the {tag} doesn't come up for the {t}, who is far away: {f'{up} of 10 times' if apart else 'none came up for the ' + tag + ' alone'}")
 
             i, at = wild[n * 5]
