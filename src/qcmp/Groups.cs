@@ -34,10 +34,11 @@ internal static class Groups
         Beacon = new("beacon", "The shared beacon", By.Beacons),
         Intro = new("intro", "Skipping the intro"),
         OwnBody = new("own_body", "See your own body"),
+        Map = new("map", "Friends on the map"),
         Goodbye = new("goodbye"), // the others wait for a timeout then
         Menu = new("menu"); // only without Steam: with it there is no playing together without the menu
 
-    public static readonly Group[] All = [Boss, Elevators, Propellers, Beacon, Intro, OwnBody, Goodbye, Menu];
+    public static readonly Group[] All = [Boss, Elevators, Propellers, Beacon, Intro, OwnBody, Map, Goodbye, Menu];
 
     /// <summary>Starts one of them: with all of its hooks or, if anything fails, with none. False: it is off.</summary>
     public static bool Start(Group group, Action init)

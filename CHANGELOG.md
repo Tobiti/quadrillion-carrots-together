@@ -4,6 +4,9 @@
 
 **Everyone needs this version.** It doesn't play together with older ones.
 
+- New: your friends are on the game's map, each with an arrow in their colour that shows where they look, and their name. As with
+  everything on it, you see them on the layer they are in: the surface, the cave or the island.
+
 ## 1.0.2.5 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones.

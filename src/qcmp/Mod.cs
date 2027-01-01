@@ -248,6 +248,7 @@ public static unsafe class Mod
                 Updates.Init(Repository, Version, Path.GetDirectoryName(_modDir)!);
                 if (Session.SteamMode) Menu.Init(); else Groups.Start(Groups.Menu, Menu.Init);
                 if (!Groups.Start(Groups.OwnBody, OwnBody.Init)) Tweaks.Problem[Option.OwnBody] = Groups.OwnBody.Problem;
+                Groups.Start(Groups.Map, MapMarks.Init);
             }
             else Session.InitSavesOnly(_cfg);
             if (!Hooks.GoLive()) throw new InvalidOperationException("not all hooks went live");
@@ -759,6 +760,8 @@ public static unsafe class Mod
                 return true;
             case "tweaks":
                 return Tweaks.HandleCommand(req, w);
+            case "map":
+                return MapMarks.HandleCommand(req, w);
             case "cost":
                 Cost.Write(w);
                 return true;
