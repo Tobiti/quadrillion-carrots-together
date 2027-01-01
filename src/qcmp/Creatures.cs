@@ -15,12 +15,10 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvMandraDamage = (Ev)67, EvMandraCaught = (Ev)68;
-    private const byte StreamCreatures = 3;
 
     private static readonly Dictionary<nint, Puppet> MandraPuppets = new();
     /// <summary>Creatures caught lately, by anyone: when, and whether it was the player here who got it.</summary>
-    private static readonly Dictionary<string, (float At, bool Here)> MandrasCaught = new();
+    private static readonly Dictionary<string, (float At, bool Here)> MandrasCaught = new(); // kept: each only counts for seconds (CaughtLately)
     private static nint _mandraCatchOrig;
     private static int _mandraCatchThisOff, _mandraSaveRemovedOff;
     public static long CatchesAnnounced, CatchesRefused, CatchesGivenBack;
@@ -31,17 +29,17 @@ internal static unsafe partial class Sync
     private static nint _screamerOrig, _creatureAudioPlay;
     private static int _mandraWakeSoundOff, _mandraDiscoveredOff;
     private static nint _setBool, _mandraParams;
-    private static int _animSleep, _animSpeed, _animDead; // the animator's own settings
-    private static bool _dugUpElsewhere;                                // host: the creature being hit wakes up because of another player
-    private static readonly Dictionary<string, float> _dugUpHere = new(); // client: when the player here woke it up
+    private static int _animSleep, _animSpeed, _animDead; // kept: the animator's own settings
+    private static bool _dugUpElsewhere;                                // kept: true within one call. Host: the creature being hit wakes up because of another player
+    private static readonly Dictionary<string, float> _dugUpHere = new(); // client: when the player here woke it up. kept: each only counts for seconds (DugUpHere)
     public static int ScreamersShown;
     private static float _nextCreatureStream;
     public static long CreaturePosesApplied, CreatureHitsForwarded;
 
     private static void InitCreatures()
     {
-        _wsMandragorasOff = Il2Cpp.FieldOffset(_worldServiceClass, "_mandragoras");
-        _wsMandragoraSpawnsOff = Il2Cpp.FieldOffset(_worldServiceClass, "_mandragoraSpawns");
+        _wsMandragorasOff = Il2Cpp.TableField<nint, nint>(_worldServiceClass, "_mandragoras");
+        _wsMandragoraSpawnsOff = Il2Cpp.TableField<nint, nint>(_worldServiceClass, "_mandragoraSpawns");
         _mandraAnimatorOff = Il2Cpp.FieldOffset(_mandragoraClass, "Animator");
         _mandraAgentOff = Il2Cpp.FieldOffset(_mandragoraClass, "Agent");
         _mandraCollectedOff = Il2Cpp.FieldOffset(_mandragoraClass, "_collected");
@@ -51,7 +49,7 @@ internal static unsafe partial class Sync
         _screamerOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "MandragoraScreamer"), "Play", 1),
             (nint)(delegate* unmanaged<nint, nint, nint, void>)&ScreamerHook, "MandragoraScreamer.Play");
         _setBool = Il2Cpp.Method(Il2Cpp.Class("UnityEngine.AnimationModule", "UnityEngine", "Animator"), "SetBool", "System.Int32", "System.Boolean");
-        _mandraParams = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots.AI", "cy");
+        _mandraParams = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots.AI", "MandragoraAnimations");
         _spawnMandragora = Il2Cpp.Method(_worldServiceClass, "SpawnMandragora", 3);
         _closestSpawnArea = Il2Cpp.Method(_worldServiceClass, "GetClosestSpawnArea", 1);
         _spawnMandragorasOrig = Hooks.Install(Il2Cpp.Method(_worldServiceClass, "SpawnMandragoras", 0),
@@ -70,13 +68,13 @@ internal static unsafe partial class Sync
         _mandraDamageOrig = Hooks.Install(_mandraDamage2, // grenades
             (nint)(delegate* unmanaged<nint, float, byte, nint, float>)&MandraDamageHook, "Mandragora.ReceiveDamage(float,bool)");
         // What Mandragora.Interact runs once the pickup is done: +1 mandragora, then the creature is destroyed.
-        var done = Il2Cpp.Nested(_mandragoraClass, "<>c__DisplayClass69_0");
+        var done = Il2Cpp.Nested(_mandragoraClass, "Interact");
         _mandraCatchThisOff = Il2Cpp.FieldOffset(done, "<>4__this");
         var save = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "MandragoraSave");
         _mandraSaveRemovedOff = Il2Cpp.FieldOffset(save, "Removed");
         _mandraSavePosOff = Il2Cpp.FieldOffset(save, "Position");
         _mandraSaveActivityOff = Il2Cpp.FieldOffset(save, "Activity");
-        _mandraCatchOrig = Hooks.Install(Il2Cpp.Method(done, "<Interact>b__0", 0),
+        _mandraCatchOrig = Hooks.Install(Il2Cpp.Method(done, "Caught", 0),
             (nint)(delegate* unmanaged<nint, nint, void>)&MandraCatchHook, "Mandragora caught");
     }
 
@@ -114,7 +112,7 @@ internal static unsafe partial class Sync
         MandrasCaught[id] = (Unity.RealTime, true);
         CatchesAnnounced++;
         Log.Info($"creature {id} caught here: telling the others");
-        Send(EvMandraCaught, w => w.Write(id));
+        Send(Ev.MandraCaught, w => w.Write(id));
     }
 
     /// <summary>The save entries of the creatures, by id; also those not spawned here because nobody is near them.</summary>
@@ -264,7 +262,7 @@ internal static unsafe partial class Sync
         try
         {
             if (_net == null || _net.IsHost || _applyingRemote || LiveMandragoras().FirstOrDefault(kv => kv.Value == self).Key is not string id) return false;
-            Send(EvMandraDamage, w => { w.Write(id); w.Write(damage); w.Write(lethal); });
+            Send(Ev.MandraDamage, w => { w.Write(id); w.Write(damage); w.Write(lethal); });
             CreatureHitsForwarded++;
             if (*(byte*)(self + _mandraSleepingOff) == 0 || DugUpHere(id)) return true;
             _dugUpHere[id] = Unity.RealTime;
@@ -311,17 +309,15 @@ internal static unsafe partial class Sync
         var res = new List<(nint id, nint m)>();
         var world = Il2Cpp.Invoke(_gameGetWorld, 0);
         if (world == 0) return res;
-        foreach (var (key, value) in DictEntries(*(nint*)(world + _wsMandragoraSpawnsOff)))
+        foreach (ref readonly var e in Il2Cpp.Table<nint, nint>(*(nint*)(world + _wsMandragoraSpawnsOff)))
         {
-            var actor = *(nint*)(value + SpawnActorOff(value));
-            if (actor == 0 || !Unity.Alive(actor)) continue;
-            res.Add((key, actor));
+            if (!e.Used || e.Value == 0) continue;
+            var actor = *(nint*)(e.Value + SpawnActorOff(e.Value));
+            if (Unity.Alive(actor)) res.Add((e.Key, actor));
         }
         // Creatures made through SpawnMandragora (ours from the host) can sit only in _mandragoras.
-        foreach (var (key, value) in DictEntries(*(nint*)(world + _wsMandragorasOff)))
-        {
-            if (Unity.Alive(value) && !Listed(res, key)) res.Add((key, value));
-        }
+        foreach (ref readonly var e in Il2Cpp.Table<nint, nint>(*(nint*)(world + _wsMandragorasOff)))
+            if (e.Used && Unity.Alive(e.Value) && !Listed(res, e.Key)) res.Add((e.Key, e.Value));
         return res;
     }
 
@@ -365,21 +361,13 @@ internal static unsafe partial class Sync
         catch (Exception e) { LogOnceSync("spawn host creature", e); return 0; }
     }
 
-    /// <summary>The (key, value) pairs of an IL2CPP Dictionary with reference keys and values.</summary>
+    /// <summary>The (key, value) pairs of a Dictionary with objects as keys and values. A copy: what is done with them may change it.</summary>
     private static List<(nint, nint)> DictEntries(nint dict)
     {
-        if (dict == 0) return [];
-        var entries = *(nint*)(dict + 0x18);
-        int count = *(int*)(dict + 0x20);
-        if (entries == 0) return [];
-        var res = new List<(nint, nint)>(count);
-        for (int i = 0; i < count; i++)
-        {
-            var e = entries + 0x20 + i * 24;
-            if (*(int*)(e + 4) < -1) continue; // free slot
-            nint key = *(nint*)(e + 8), value = *(nint*)(e + 16);
-            if (key != 0 && value != 0) res.Add((key, value));
-        }
+        var entries = Il2Cpp.Table<nint, nint>(dict);
+        var res = new List<(nint, nint)>(entries.Length);
+        foreach (ref readonly var e in entries)
+            if (e.Used && e.Value != 0) res.Add((e.Key, e.Value));
         return res;
     }
 
@@ -434,7 +422,7 @@ internal static unsafe partial class Sync
         {
             var near = places.Where(c => c.pos.DistanceTo(at) < CreatureReleaseDistance + 10f).OrderBy(c => c.pos.DistanceTo(at)).Take(16)
                 .Select(c => poses.TryGetValue(c.m, out var pose) ? pose : poses[c.m] = PoseOfCreature(c.id, c.m, c.pos)).ToList();
-            foreach (var packet in Poses.Packets(StreamCreatures, near, 16, static (c, w) => c.Write(w))) _net!.SendStreamTo(peer, packet);
+            foreach (var packet in Poses.Packets((byte)StreamKind.Creatures, near, 16, static (c, w) => c.Write(w))) _net!.SendStreamTo(peer, packet);
         }
     }
 
@@ -452,9 +440,8 @@ internal static unsafe partial class Sync
     /// <summary>Client: the ids of the creatures that the host told of, by what it calls them in between.</summary>
     private static readonly Dictionary<uint, string> CreatureIds = new();
 
-    private static void OnCreatureStream(byte origin, BinaryReader r)
+    private static void OnCreatureStream(BinaryReader r)
     {
-        if (origin != 0 || _net == null || _net.IsHost || WorldBusy()) return;
         int n = r.ReadUInt16();
         Dictionary<string, nint>? live = null;
         HashSet<string>? known = null;
@@ -534,14 +521,13 @@ internal static unsafe partial class Sync
     {
         switch (kind)
         {
-            case EvMandraDamage:
+            case Ev.MandraDamage:
             {
                 var id = r.ReadString();
                 float damage = r.ReadSingle();
                 byte lethal = r.ReadBoolean() ? (byte)1 : (byte)0;
-                // The hit is the host's to deal with. Its stream brings the creature up for those near it; for anyone else it
-                // would come up without the host, and one that isn't asleep would run about there on its own.
-                if (_net is not { IsHost: true }) return true;
+                // Only the host gets this. Its stream brings the creature up for those near it; for anyone else it would come up
+                // without the host, and one that isn't asleep would run about there on its own.
                 var m = LiveMandragoras().FirstOrDefault(kv => kv.Key == id).Value;
                 if (m == 0) m = ActivateById(id);
                 if (m == 0) return true;
@@ -551,7 +537,7 @@ internal static unsafe partial class Sync
                 finally { _dugUpElsewhere = false; if (aimed) PlayerSeemsAt = null; }
                 return true;
             }
-            case EvMandraCaught:
+            case Ev.MandraCaught:
             {
                 var id = r.ReadString();
                 if (CaughtLately(id) && MandrasCaught[id].Here)

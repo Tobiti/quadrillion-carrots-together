@@ -14,9 +14,8 @@ internal static unsafe partial class Sync
     private const int ChunkSize = 1000;
     /// <summary>More than any world (they are a few MB): a bad host can't make us unpack or collect without end.</summary>
     private const int MaxWorldBytes = 256 * 1024 * 1024;
-    private const Ev EvWorldPad = (Ev)14;
     /// <summary>Tests only (control "tune": join_pad_kb): filler sent with the world, as if it were that much bigger.</summary>
-    public static int JoinPadKb;
+    public static int JoinPadKb; // kept: a setting of the tests
 
     private enum JoinState { Idle, Requested, Receiving, Loading }
 
@@ -30,8 +29,8 @@ internal static unsafe partial class Sync
     public static long WorldBytesReceived;
 
     // host
-    private static DateTime _fileBefore;                             // the world file as it was at that capture
-    private static long _fileDeadlineMs, _fileLastSize = -1, _fileStableSinceMs;
+    private static DateTime _fileBefore;                             // the world file as it was at that capture. kept: each capture sets these anew
+    private static long _fileDeadlineMs, _fileLastSize = -1, _fileStableSinceMs; // kept: as above
     public static long WorldsSent;
 
     private static nint _gameGetWorld, _gameGetSave, _worldSaveAsync, _worldIsLoaded, _worldIsLoading,
@@ -58,7 +57,7 @@ internal static unsafe partial class Sync
             (nint)(delegate* unmanaged<nint, nint, int, nint, nint, nint, nint>)&LoadWorldHook, "WorldService.LoadAsync");
         _recoverSalesOrig = Hooks.Install(Il2Cpp.Method(world, "RecoverPendingSales", 1),
             (nint)(delegate* unmanaged<nint, nint, nint>)&RecoverPendingSalesHook, "WorldService.RecoverPendingSales");
-        _wsaveSalesOff = Il2Cpp.FieldOffset(Il2Cpp.Class(asm, "QuadrillionCarrots", "WorldSave"), "PendingSales");
+        _wsaveSalesOff = Il2Cpp.ListField(Il2Cpp.Class(asm, "QuadrillionCarrots", "WorldSave"), "PendingSales");
     }
 
     private static nint _recoverSalesOrig;
@@ -79,7 +78,7 @@ internal static unsafe partial class Sync
     }
 
     private static nint _loadWorldOrig;
-    private static bool _loadsHosts; // client: the last world that was loaded comes from the file the host sent
+    private static bool _loadsHosts; // client: the last world that was loaded comes from the file the host sent. kept: set for every world
 
     /// <summary>A world is loaded. Of two presses in the menu the game takes the first: a player's New Game can win from our Continue.
     /// The task it returns is larger than a register, so where it goes comes first.</summary>
@@ -148,12 +147,10 @@ internal static unsafe partial class Sync
     public static void RequestWorld()
     {
         if (_net == null || _net.IsHost || !_net.Connected) return;
+        Forget(When.JoinBegins);
         _join = JoinState.Requested;
         _joinStartMs = _joinRequestMs = NowMs;
-        _incoming = null;
-        _buffered.Clear();
         JoinStatus = "requested";
-        _assigned = _invApplied = false;
         _net.SendEvent(Packet(Ev.WorldRequest, w => w.Write(PlayerId)));
         Log.Info("join: asked the host for its world");
     }
@@ -172,7 +169,7 @@ internal static unsafe partial class Sync
         if (_join != JoinState.Idle)
         {
             Log.Info($"join: reconnected during a join ({JoinStatus}): starting it over");
-            ForgetJoin();
+            Forget(When.JoinGivenUp);
         }
         else Log.Info($"join: reconnected to {(newSession ? "a restarted" : "the")} host: reloading its world");
     }
@@ -184,6 +181,13 @@ internal static unsafe partial class Sync
         _buffered.Clear();
         _continueAtFrame = 0;
         JoinStatus = "idle";
+    }
+
+    private static void ForgetJoinSession()
+    {
+        _resync = false;
+        ForgetJoin();
+        WorldBytesReceived = 0;
     }
 
     private static void LoadMenu()
@@ -222,7 +226,7 @@ internal static unsafe partial class Sync
         {
             Log.Info($"join: in another world than the host's ({JoinStatus}): leaving it");
             Chat.Notice(Tr("This isn't the host's world: going back to load it."));
-            ForgetJoin();
+            Forget(When.JoinGivenUp);
             _resync = true;
         }
         if (_resync && inGameplay && _join == JoinState.Idle && _net!.Connected && WorldReady())
@@ -288,7 +292,6 @@ internal static unsafe partial class Sync
                 ApplyAssignedInventory();
             }
         }
-        ClientInventoryTick(inGameplay);
     }
 
     private static void HostJoinTick(bool inGameplay)
@@ -341,7 +344,7 @@ internal static unsafe partial class Sync
     [UnmanagedCallersOnly]
     private static void CaptureWorldSaveHook(nint self, nint save, nint pose, nint method) // pose: Pose?, by reference
     {
-        try { TakeTold(); } // it goes without what the others have taken
+        try { SettleUnreported(); } // it goes without what the others have taken, and that is in their bags
         catch (Exception e) { Log.Error("CaptureWorldSave pre", e); }
         ((delegate* unmanaged<nint, nint, nint, nint, void>)_captureWorldOrig)(self, save, pose, method);
         try
@@ -389,7 +392,7 @@ internal static unsafe partial class Sync
                 for (int k = 0; k < padKb * 1024 / ChunkSize; k++)
                 {
                     rng.NextBytes(filler);
-                    _net!.SendEventTo(id, Packet(EvWorldPad, w => w.Write(filler)));
+                    _net!.SendEventTo(id, Packet(Ev.WorldPad, w => w.Write(filler)));
                 }
             }
             _net!.SendEventTo(id, Packet(Ev.WorldDone, w => { w.Write(data.Length); w.Write(Fnv(data)); }));
@@ -427,16 +430,25 @@ internal static unsafe partial class Sync
         return h;
     }
 
-    /// <summary>
-    /// Handles join traffic and decides what to do with ordinary world events while a join is in progress.
-    /// Returns true when the event was consumed here.
-    /// </summary>
-    private static bool JoinFilter(byte origin, Ev kind, BinaryReader r, byte[] payload)
+    /// <summary>True when an event about the world must not be applied now: this game is still joining.</summary>
+    private static bool HeldBack(Message m, byte origin, byte[] payload)
+    {
+        if (_join == JoinState.Idle && !InHostsWorld) return true;
+        if (_join == JoinState.Requested) return true;            // already in the host's snapshot
+        if (_join is JoinState.Receiving or JoinState.Loading)    // newer than the snapshot: replay after loading
+        {
+            if (m.Joining == Joining.Hold) _buffered.Add((origin, payload));
+            return true;
+        }
+        return false;
+    }
+
+    private static void ApplyJoinEvent(byte origin, Ev kind, BinaryReader r, byte[] payload)
     {
         switch (kind)
         {
             case Ev.WorldRequest:
-                if (_net!.IsHost && _net.Peers.TryGetValue(origin, out var peer))
+                if (_net!.Peers.TryGetValue(origin, out var peer))
                 {
                     peer.AsksWorld = true;
                     peer.HasWorld = peer.SharesLoot = false; // it left the one it had
@@ -449,45 +461,27 @@ internal static unsafe partial class Sync
                     peer.PlayerId = taken ? $"{pid}-{origin}" : pid;
                     Log.Info($"join: player {origin} wants the world");
                 }
-                return true;
-            case (Ev)Chat.EvChat:
-                Chat.Receive(origin, r);
-                return true;
-            case (Ev)EvInvAssign:
-                OnInvAssign(r);
-                return true;
-            case (Ev)EvInvReport:
-                OnInvReport(origin, r);
-                return true;
-            case (Ev)Tweaks.EvTweaks:
-                Tweaks.Receive(origin, r);
-                return true;
-            case (Ev)Mods.Event:
-                Mods.Receive(origin, payload);
-                return true;
-            case (Ev)EmoteNode.Event:
-                Emotes.Node.Receive(origin, payload);
-                return true;
+                break;
             case Ev.WorldSnapshot:
-                if (_join != JoinState.Requested) return true;
+                if (_join != JoinState.Requested) return;
                 _join = JoinState.Receiving;
                 _incoming = new MemoryStream();
                 JoinStatus = "receiving";
-                return true;
-            case EvWorldPad:
-                return true;
+                break;
+            case Ev.WorldPad:
+                break;
             case Ev.WorldChunk:
-                if (_join != JoinState.Receiving || _incoming == null) return true;
+                if (_join != JoinState.Receiving || _incoming == null) return;
                 int off = r.ReadInt32();
                 // They come in order. Seeking to any other place would allocate everything up to it; leaving the chunk
                 // out makes WorldDone find the file corrupt.
-                if (off != _incoming.Length || off + payload.Length > MaxWorldBytes) return true;
+                if (off != _incoming.Length || off + payload.Length > MaxWorldBytes) return;
                 _incoming.Write(payload, 5, payload.Length - 5);
                 WorldBytesReceived = _incoming.Length;
-                return true;
+                break;
             case Ev.WorldDone:
             {
-                if (_join != JoinState.Receiving || _incoming == null) return true;
+                if (_join != JoinState.Receiving || _incoming == null) return;
                 int size = r.ReadInt32();
                 uint hash = r.ReadUInt32();
                 var data = _incoming.ToArray();
@@ -496,7 +490,7 @@ internal static unsafe partial class Sync
                 {
                     Log.Warn($"join: world file corrupt ({data.Length}/{size} bytes); asking again");
                     RequestWorld();
-                    return true;
+                    return;
                 }
                 byte[] world;
                 try { world = Decompress(data); }
@@ -504,38 +498,28 @@ internal static unsafe partial class Sync
                 {
                     Log.Error("join: unpacking the world", e);
                     RequestWorld();
-                    return true;
+                    return;
                 }
                 Log.Info($"join: world received, {data.Length} bytes ({world.Length} unpacked)");
                 if (WorldCheck.Problem(world) is { } problem)
                 {
                     Log.Warn($"join: the host's world is refused: {problem}");
-                    ForgetJoin();
+                    Forget(When.JoinGivenUp);
                     JoinStatus = "refused"; // not asked for again
-                    return true;
+                    return;
                 }
                 try { LoadReceivedWorld(world); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
                     Log.Error("join: writing the world", e);
-                    Session.LastError = Trf($"The host's world can't be saved on this PC ({e.Message}) Trying again...");
+                    Session.LastError = Trf($"The host's world can't be saved on this PC ({Session.Why(e)}) Trying again...");
                     _buffered.Clear();
                     _join = JoinState.Requested; // asks again in 15 s
                     _joinRequestMs = NowMs;
                 }
-                return true;
+                break;
             }
         }
-        // An ordinary world event.
-        if (_join == JoinState.Idle && !InHostsWorld) return true;
-        if (_join == JoinState.Requested) return true;            // already in the host's snapshot
-        if (_join is JoinState.Receiving or JoinState.Loading)    // newer than the snapshot: replay after loading
-        {
-            // Blows and noises of a fight are over by then; the next stream shows where the boss is.
-            if (kind is not (EvBossWave or EvBossEffect or EvBossCarrotOut or EvBossCarrotEnded)) _buffered.Add((origin, payload));
-            return true;
-        }
-        return false;
     }
 
     private static void LoadReceivedWorld(byte[] data)

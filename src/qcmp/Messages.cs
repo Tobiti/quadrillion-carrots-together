@@ -1,0 +1,258 @@
+using static Qcmp.Way;
+using static Qcmp.Joining;
+using static Qcmp.Twice;
+using static Qcmp.Part;
+
+namespace Qcmp;
+
+/// <summary>The events: what has to arrive, once and in order. The number is the first byte of each. A new one takes any number that is
+/// free, and a line in Messages.</summary>
+internal enum Ev : byte
+{
+    CoinsDelta = 1, FieldCollect = 2, CarrotDug = 4,
+    WorldRequest = 10, WorldSnapshot = 11, WorldChunk = 12, WorldDone = 13, WorldPad = 14,
+    GateUnlocked = 20, ChestOpened = 21, FieldKeyClaimed = 22, LooseKeyTaken = 23, ToolUnlocked = 24, UpgradeUnlocked = 25,
+    Objective = 26, PickedUp = 27, ZoneUnlocked = 28, PropPulled = 29,
+    InvReport = 30, InvAssign = 31, Chat = 32, BossField = 34,
+    DoorState = 40, HingeDoorState = 41, CoinPileTaken = 42, SellPointUnlocked = 43, TeleportStoneActivated = 44,
+    ChainStoneActivated = 45, RabbitHoleFed = 46, GreatGateOpened = 47, SafeOpened = 48,
+    RaftReleased = 50, BridgePopped = 51, TargetShattered = 52, WildCarrotGone = 53,
+    BossHit = 54, BossWave = 55, BossEffect = 56, BossCarrotOut = 57, BossCarrotEnded = 58,
+    CarrotBlast = 60, CarrotTaken = 61, BoxSpawn = 62, BoxDespawn = 63, BoxOwner = 64, BoxTable = 65,
+    RobotPurchased = 66, MandraDamage = 67, MandraCaught = 68, RobotCarry = 69, RobotRelease = 70, ElevatorCall = 71, HatchOpened = 72,
+    Explosion = 73, PropTakeAsk = 74, PropTaken = 75, PropPlaced = 76, PropInstallAsk = 77, PropInstalled = 78, PropRefused = 79,
+    BeaconPlaced = 80, CarrotMoved = 81, CarrotAsk = 82, CarrotBlock = 83, CarrotWant = 84, CarrotRestore = 85, WildCarrotWoke = 86,
+    LootShare = 87, LootAsk = 88, LootTaken = 89, Tweaks = 90, Emotes = 91, Mods = 92, LootMoved = 93,
+    CarrotLate = 94, CarrotUnsold = 95, CarrotNews = 96,
+}
+
+/// <summary>The streams: what goes on all the time, where the newest counts and one that gets lost doesn't matter.</summary>
+internal enum StreamKind : byte { Boxes = 1, Robots = 2, Creatures = 3, Wallet = 4, Elevators = 5, Carrots = 6, Boss = 7 }
+
+/// <summary>Who says it, and who hears it.</summary>
+internal enum Way : byte
+{
+    /// <summary>Only the host says it. From anyone else it is refused.</summary>
+    FromHost,
+    /// <summary>Only the others say it, and only the host does anything about it.</summary>
+    ToHost,
+    /// <summary>Anyone says it to everyone: the host passes on what it gets.</summary>
+    Everyone,
+    /// <summary>Anyone says it, but what comes from one of the others is only for the host: it tells the rest itself what they need.</summary>
+    ViaHost,
+}
+
+/// <summary>What happens to it while this game is still loading the host's world.</summary>
+internal enum Joining : byte
+{
+    /// <summary>It isn't about the world: as ever.</summary>
+    Now,
+    /// <summary>It is newer than the world that is loaded: it waits, and is done after that.</summary>
+    Hold,
+    /// <summary>It is over by then.</summary>
+    Drop,
+}
+
+/// <summary>What is done about two players who did it at the same moment, each before they heard of the other.</summary>
+internal enum Twice : byte
+{
+    /// <summary>Nothing. For most nothing has to be: both count, or the second changes nothing any more.</summary>
+    No,
+    /// <summary>The file that applies it sees to it.</summary>
+    Own,
+    /// <summary>These can be done only once. Whoever was second takes back what it cost or gave them (Twice.cs).</summary>
+    PaysKey, GetsKey, PaysCoins, GetsCoins,
+    /// <summary>It gives an ultimate point for the mandragora.</summary>
+    PaysMandragora,
+    /// <summary>An upgrade: ultimate points or coins.</summary>
+    PaysUltimate,
+}
+
+/// <summary>Who applies it: the file of that name, and no other.</summary>
+internal enum By : byte
+{
+    Sync, Join, Players, Chat, Tweaks, EmoteNode, ModsTalk, CarrotCheck,
+    World, Interactables, Creatures, Boss, Taken, Flight, Loot, Boxes, Robots, Elevators, Propellers, Beacons, Expansion, Objectives, Wallet,
+}
+
+/// <summary>What a message is made of. Guard.In reads each of them, and refuses what the game can't live with.</summary>
+internal enum Part : byte
+{
+    U8, I32, F32, F64, Text,
+    /// <summary>A number the game itself lets be infinite.</summary>
+    AnyF32,
+    /// <summary>A place in the world; any three numbers; a rotation; one as the streams have it (Poses.cs).</summary>
+    Place, Triple, Rotation, Turn,
+    /// <summary>The number of a field (-1: none), of a carrot, of one of the boss's carrots.</summary>
+    Field, Carrot, Loot,
+    /// <summary>Where a carrot lies: place, rotation, size and field.</summary>
+    Pose,
+    /// <summary>So many carrots or the like; at least one of them; more or less of them; a list of Amount.</summary>
+    Amount, Some, Change, Amounts,
+    /// <summary>Of the carrot check: the number of a block, a list of blocks with their hashes, which 8 carrots and a hash for each.</summary>
+    Block, Hashes, Bits,
+    /// <summary>The level of an upgrade.</summary>
+    Level,
+    /// <summary>The metres a blast reaches; what it does to a creature or a carrot.</summary>
+    Blast, Damage,
+    /// <summary>F32: not below zero; above zero.</summary>
+    NotNegative, Positive,
+    /// <summary>I32, not below zero.</summary>
+    Size,
+    /// <summary>U8, up to 3.</summary>
+    UpTo3,
+    /// <summary>The player who says it: nobody speaks for another one, or only the host does.</summary>
+    Self, SelfOrHost,
+    /// <summary>The number of a box that whoever says it made.</summary>
+    OwnBox,
+    /// <summary>A byte, and only if it says so what comes with it.</summary>
+    Flight, Animation, Caught,
+    /// <summary>A carrot the boss threw or called up: from the byte that says which, to the end.</summary>
+    BossCarrot,
+    /// <summary>A number, and then so many times what stands behind this, to the end of the message.</summary>
+    TimesU8, TimesU16,
+    /// <summary>Whatever else there is: who applies it checks it.</summary>
+    Rest,
+}
+
+/// <summary>A line of the tables below. No column has a default, so that a new message can't forget one.</summary>
+internal sealed record Message(byte Number, Way Way, Joining Joining, Twice Twice, By By, Part[] Layout)
+{
+    public Message(Ev kind, Way way, Joining joining, Twice twice, By by, Part[] layout) : this((byte)kind, way, joining, twice, by, layout) { }
+    /// <summary>A stream waits for nobody, the next one is on its way.</summary>
+    public Message(StreamKind kind, Way way, By by, Part[] layout) : this((byte)kind, way, Drop, No, by, layout) { }
+}
+
+/// <summary>
+/// All that the games say to each other, and everything that has to be known about each of them. A new message needs its line here and
+/// a case in the file that applies it; harness/guardcheck finds what is missing. No game calls in here.
+/// Should a connection that broke ever go on in the same world, one more column has to say what becomes of each that was said in between:
+/// made up for, or left out.
+/// </summary>
+internal static class Messages
+{
+    public static readonly Message[] Events =
+    [
+        // the wallet, fields and carrots
+        new(Ev.CoinsDelta, Everyone, Hold, No, By.Sync, [F32]),
+        new(Ev.FieldCollect, Everyone, Hold, No, By.Sync, [Field, Some]),
+        new(Ev.CarrotDug, Everyone, Hold, No, By.Sync, [Text, Carrot, Field, UpTo3]),
+        new(Ev.CarrotBlast, Everyone, Hold, No, By.Flight, [Text, Place, Blast, Triple, Damage]),
+        new(Ev.Explosion, Everyone, Drop, No, By.Flight, [Place, Triple, Blast, U8]), // only its flash and bang: what it digs up is a CarrotBlast
+        new(Ev.CarrotMoved, Everyone, Hold, No, By.Flight, [Text, Carrot, Pose]),
+        new(Ev.CarrotTaken, Everyone, Hold, Own, By.Taken, [Text, Carrot, Field, NotNegative]),
+        new(Ev.CarrotLate, FromHost, Hold, No, By.Taken, [I32, Field]),
+        new(Ev.CarrotUnsold, Everyone, Hold, No, By.Taken, [Field, Some]),
+
+        // the carrot check: what was asked about another world needs no answer
+        new(Ev.CarrotAsk, ToHost, Drop, No, By.CarrotCheck, [Text, I32, I32, Hashes]),
+        new(Ev.CarrotNews, FromHost, Drop, No, By.CarrotCheck, [Text, Hashes]),
+        new(Ev.CarrotBlock, FromHost, Drop, No, By.CarrotCheck, [Text, Block, I32, Bits, Bits, Bits]),
+        new(Ev.CarrotWant, ToHost, Drop, No, By.CarrotCheck, [Text, TimesU16, I32]),
+        new(Ev.CarrotRestore, FromHost, Drop, No, By.CarrotCheck, [Text, Carrot, Pose]),
+
+        // joining, and what each player has
+        new(Ev.WorldRequest, ToHost, Now, No, By.Join, [Text]),
+        new(Ev.WorldSnapshot, FromHost, Now, No, By.Join, []),
+        new(Ev.WorldPad, FromHost, Now, No, By.Join, [Rest]),
+        new(Ev.WorldChunk, FromHost, Now, No, By.Join, [Size, Rest]),
+        new(Ev.WorldDone, FromHost, Now, No, By.Join, [Size, I32]),
+        new(Ev.InvReport, ToHost, Now, No, By.Players, [Rest]),
+        new(Ev.InvAssign, FromHost, Now, No, By.Players, [Text, Rest]),
+
+        // things of the world, each by the id it has in the save
+        new(Ev.GateUnlocked, Everyone, Hold, PaysKey, By.World, [Text]),
+        new(Ev.ChestOpened, Everyone, Hold, GetsCoins, By.World, [Text]),
+        new(Ev.FieldKeyClaimed, Everyone, Hold, GetsKey, By.World, [Text]),
+        new(Ev.LooseKeyTaken, Everyone, Hold, No, By.World, [Place]),
+        new(Ev.ToolUnlocked, Everyone, Hold, PaysCoins, By.World, [I32]),
+        new(Ev.UpgradeUnlocked, Everyone, Hold, PaysUltimate, By.World, [Text, Level]),
+        new(Ev.DoorState, Everyone, Hold, No, By.Interactables, [Text, U8, Rotation]),
+        new(Ev.HingeDoorState, Everyone, Hold, No, By.Interactables, [Text, U8, F32]),
+        new(Ev.CoinPileTaken, Everyone, Hold, GetsCoins, By.Interactables, [Text]),
+        new(Ev.SellPointUnlocked, Everyone, Hold, PaysCoins, By.Interactables, [Text]),
+        new(Ev.TeleportStoneActivated, Everyone, Hold, PaysMandragora, By.Interactables, [Text]),
+        new(Ev.ChainStoneActivated, Everyone, Hold, PaysMandragora, By.Interactables, [Text]),
+        new(Ev.RabbitHoleFed, Everyone, Hold, PaysMandragora, By.Interactables, [Text, Some]),
+        new(Ev.GreatGateOpened, Everyone, Hold, No, By.Interactables, [Text]),
+        new(Ev.SafeOpened, Everyone, Hold, No, By.Interactables, [Text]),
+        new(Ev.Objective, Everyone, Hold, No, By.Objectives, [Text, TimesU8, Text, Some]),
+        new(Ev.PickedUp, Everyone, Hold, No, By.Objectives, [U8, Text]),
+        new(Ev.ZoneUnlocked, Everyone, Hold, No, By.Objectives, [Text, F32]),
+        new(Ev.PropPulled, Everyone, Hold, GetsCoins, By.Objectives, [Text, NotNegative, U8]),
+        new(Ev.RaftReleased, Everyone, Hold, No, By.Expansion, [Text]),
+        new(Ev.BridgePopped, Everyone, Hold, No, By.Expansion, [Text, U8]),
+        new(Ev.TargetShattered, Everyone, Hold, No, By.Expansion, [Text]),
+        new(Ev.WildCarrotWoke, Everyone, Hold, No, By.Expansion, [Text, Self, Place, Text]),
+        new(Ev.WildCarrotGone, Everyone, Hold, No, By.Expansion, [Text, U8]),
+        new(Ev.ElevatorCall, ToHost, Hold, No, By.Elevators, [I32, U8, U8]),
+        new(Ev.HatchOpened, Everyone, Hold, No, By.Elevators, [Text]),
+        new(Ev.BeaconPlaced, Everyone, Hold, Own, By.Beacons, [Place]),
+
+        // the boss: the host runs it. Blows and noises of a fight are over after loading; the next stream shows where it is.
+        new(Ev.BossField, FromHost, Hold, No, By.Boss, [Field, Change]),
+        new(Ev.BossHit, ToHost, Hold, No, By.Boss, [Positive, U8, Triple, Triple]),
+        new(Ev.BossWave, FromHost, Drop, No, By.Boss, [Triple, Triple, F32, F32, I32, F32, F32, F32]),
+        new(Ev.BossEffect, FromHost, Drop, No, By.Boss, [U8, Place, F32, F32]),
+        new(Ev.BossCarrotOut, FromHost, Drop, No, By.Boss, [I32, BossCarrot]),
+        new(Ev.BossCarrotEnded, Everyone, Drop, No, By.Boss, [I32, U8]),
+
+        // its carrots for everyone: players say what they picked up or moved, the host decides
+        new(Ev.LootShare, FromHost, Hold, No, By.Loot, [Text, TimesU16, Loot, Pose, Flight]),
+        new(Ev.LootAsk, ToHost, Hold, No, By.Loot, []),
+        new(Ev.LootTaken, ViaHost, Hold, Own, By.Loot, [TimesU16, Loot, Field]),
+        new(Ev.LootMoved, ViaHost, Hold, Own, By.Loot, [TimesU16, Loot, Pose]),
+
+        // boxes: everyone claims them for themselves only
+        new(Ev.BoxSpawn, Everyone, Hold, No, By.Boxes, [OwnBox, Place, Rotation, Amount, Amounts]),
+        new(Ev.BoxDespawn, Everyone, Hold, Own, By.Boxes, [I32, U8]),
+        new(Ev.BoxOwner, Everyone, Hold, Own, By.Boxes, [I32, Self, Amount, Amounts, U8]),
+        new(Ev.BoxTable, FromHost, Hold, No, By.Boxes, [TimesU16, I32, U8, Place]),
+
+        // creatures and robots; the host also says who carries what to someone who joins
+        new(Ev.MandraDamage, ToHost, Hold, No, By.Creatures, [Text, Damage, U8]),
+        new(Ev.MandraCaught, Everyone, Hold, Own, By.Creatures, [Text]),
+        new(Ev.RobotPurchased, Everyone, Hold, PaysCoins, By.Robots, [Text]),
+        new(Ev.RobotCarry, Everyone, Hold, Own, By.Robots, [Text, SelfOrHost]),
+        new(Ev.RobotRelease, Everyone, Hold, No, By.Robots, [Text, Place, Rotation]),
+
+        // propellers: players ask, the host answers, and everyone puts down their own
+        new(Ev.PropTakeAsk, ToHost, Hold, Own, By.Propellers, [I32, Self]),
+        new(Ev.PropTaken, FromHost, Hold, No, By.Propellers, [I32, U8]),
+        new(Ev.PropPlaced, Everyone, Hold, No, By.Propellers, [I32, Self, Place]),
+        new(Ev.PropInstallAsk, ToHost, Hold, Own, By.Propellers, [Text, I32, Self]),
+        new(Ev.PropInstalled, FromHost, Hold, No, By.Propellers, [Text, I32, U8]),
+        new(Ev.PropRefused, FromHost, Hold, No, By.Propellers, [I32, U8, U8]),
+
+        // between the players, and the mods
+        new(Ev.Chat, Everyone, Now, No, By.Chat, [Text]),
+        new(Ev.Tweaks, ViaHost, Now, No, By.Tweaks, [Rest]),
+        new(Ev.Emotes, ViaHost, Now, No, By.EmoteNode, [Rest]),
+        new(Ev.Mods, ViaHost, Now, No, By.ModsTalk, [Rest]),
+    ];
+
+    public static readonly Message[] Streams =
+    [
+        // only boxes and robots can be in someone else's hands
+        new(StreamKind.Boxes, Everyone, By.Boxes, [TimesU16, I32, Place, Turn, U8]),
+        new(StreamKind.Robots, Everyone, By.Robots, [TimesU16, I32, Place, Turn, Animation]),
+        new(StreamKind.Creatures, FromHost, By.Creatures, [TimesU16, I32, Place, Turn, I32, AnyF32, Caught]),
+        new(StreamKind.Wallet, FromHost, By.Wallet, [I32, F64]),
+        new(StreamKind.Elevators, FromHost, By.Elevators, [TimesU16, I32, U8, U8, Place, Triple]),
+        new(StreamKind.Carrots, FromHost, By.CarrotCheck, [TimesU8, Text, I32, Hashes]),
+        new(StreamKind.Boss, FromHost, By.Boss, [U8, U8, I32, U8, Place, Rotation, Triple, AnyF32, I32, TimesU8, I32, AnyF32]),
+    ];
+
+    private static readonly Message?[] EventsByNumber = ByNumber(Events), StreamsByNumber = ByNumber(Streams);
+
+    public static Message? Event(byte number) => EventsByNumber[number];
+    public static Message? Stream(byte number) => StreamsByNumber[number];
+    public static Message Of(Ev kind) => EventsByNumber[(byte)kind]!;
+
+    private static Message?[] ByNumber(Message[] all)
+    {
+        var table = new Message?[256];
+        foreach (var m in all) table[m.Number] = m;
+        return table;
+    }
+}

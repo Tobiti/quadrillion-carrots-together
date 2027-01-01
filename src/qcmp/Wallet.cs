@@ -9,11 +9,10 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const byte StreamWallet = 4;
     private const long WalletEveryMs = 2000;
     private static long _nextWalletMs;
     public static long WalletFixes;
-    public static double WalletLastFix;
+    public static double WalletLastFix; // kept: for the tests
 
     private static double Coins(nint inv) => StatFloat(*(nint*)(inv + _invCoinsOff));
 
@@ -29,15 +28,15 @@ internal static unsafe partial class Sync
         {
             if (p.EndPoint == null) continue;
             var ms = new MemoryStream(16);
-            using (var w = new BinaryWriter(ms)) { w.Write(StreamWallet); w.Write(p.Link.LastOut); w.Write(coins); }
+            using (var w = new BinaryWriter(ms)) { w.Write((byte)StreamKind.Wallet); w.Write(p.Link.LastOut); w.Write(coins); }
             _net.SendStreamTo(p.Id, ms.ToArray());
         }
     }
 
     /// <summary>Client: the host's wallet total.</summary>
-    private static void OnWalletStream(byte origin, BinaryReader r)
+    private static void OnWalletStream(BinaryReader r)
     {
-        if (origin != 0 || _net is not { IsHost: false, Connected: true }) return;
+        if (_net is not { IsHost: false, Connected: true }) return;
         uint upTo = r.ReadUInt32();
         double coins = r.ReadDouble();
         if (_join != JoinState.Idle || _resync || JoinStatus == "rejoining" || _loadingDepth > 0) return;

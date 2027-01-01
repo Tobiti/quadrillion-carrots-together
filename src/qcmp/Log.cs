@@ -29,6 +29,20 @@ internal static class Log
         };
         FileName = path;
         Info($"log started: {path}");
+        Private(Environment.UserName);
+    }
+
+    /// <summary>A line that says: what follows is a name or an address.</summary>
+    public const string PrivateLine = "private: ";
+    private static readonly HashSet<string> Known = [];
+
+    /// <summary>For names and typed addresses that get into the log. Each is also said once in a line of its own: LogPack takes them out
+    /// of what players send to others, wherever they are.</summary>
+    public static string Private(string what)
+    {
+        lock (Gate)
+            if (_writer != null && what.Length > 0 && Known.Add(what)) Info(PrivateLine + what);
+        return what;
     }
 
     public static void Info(string msg) => Write("INFO", msg);

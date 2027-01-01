@@ -24,10 +24,10 @@ internal static unsafe partial class Sync
     /// </summary>
     private static void InitToolPurchase()
     {
-        var display = Il2Cpp.Nested(_inventoryClass, "<>c__DisplayClass28_0");
+        var display = Il2Cpp.Nested(_inventoryClass, "TryPurchaseTool");
         _toolPurchaseCostOff = Il2Cpp.FieldOffset(display, "cost");
         _toolPurchaseToolOff = Il2Cpp.FieldOffset(display, "tool");
-        _toolPurchaseDoneOrig = Hooks.Install(Il2Cpp.Method(display, "<TryPurchaseTool>b__0", 0),
+        _toolPurchaseDoneOrig = Hooks.Install(Il2Cpp.Method(display, "Paid", 0),
             (nint)(delegate* unmanaged<nint, nint, void>)&ToolPurchaseDoneHook, "Inventory.TryPurchaseTool completion");
     }
 
@@ -223,5 +223,5 @@ internal static unsafe partial class Sync
         return null;
     }
 
-    private static bool Flag(nint method, nint obj, nint arg) => Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(method, obj, arg)) != 0;
+    private static bool Flag(nint method, nint obj, nint arg) => Il2Cpp.Flag(method, obj, arg);
 }

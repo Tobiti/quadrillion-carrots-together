@@ -7,14 +7,11 @@ import time
 
 import qc
 import winshot
-from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
-                   _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _peer, _sold, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
+from pad import Pad
+from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _all_landed, _dug, _sell_point, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
+                   _in_gameplay, _inv, _joined, _log, _mp, _new_game, _open_gates, _peer, _repaired, _skip, _sold, _start_client, _start_host, _to_menu, _tune, _wait, _world, start_pair)
 from tests_movers import _boxes, _flight, _robots
 from tests_safety import _mod_log
-
-
-def _dug(ctl) -> int:
-    return sum(m["collected"] for m in ctl.call("carrots")["managers"])
 
 
 def _bag(inv: dict) -> dict:
@@ -70,7 +67,7 @@ def _lever(h, c) -> bool:
 
     c.wait_for(lambda s: s["net"]["reconnects"] > before and _joined(s), "the friend in the changed world", timeout=180)
     ok &= _check(bool(_wait(lambda: _bag(_inv(c)) == kept, 5)), f"the friend still has the same carrots: {_bag(_inv(c))}")
-    time.sleep(25)  # two carrot checks: what is planted again must stay in the ground
+    time.sleep(8)  # several carrot checks: what is planted again must stay in the ground
     ok &= _check(_pulled(h) == kept and _pulled(c) == kept, f"still so in both games: {_pulled(h)} and {_pulled(c)}")
     for at in (loose, mine, theirs):
         a, b = _flight(h, at), _flight(c, at)
@@ -118,14 +115,14 @@ def test_worlds(keep: bool = False) -> bool:
         # 2. Something is dug, then the host starts a new world while the friend is in the old one.
         at = h.call("state")["player"]["pos"]
         c.call("dig", pos=[at[0], at[1], at[2] + 6.0], radius=2.5)
-        time.sleep(3)
+        _all_landed(h, c)
         ok &= _check(_dug(h) > 0, f"dug in the first world: {_dug(h)}")
         _to_menu(h, "host")
         ok &= _check(_joined(c.call("state")), "the friend plays on while the host is at its menu")
         _new_game(h, "host")
         c.wait_for(lambda s: s.get("scene") == "Menu", "client leaves the old world", timeout=60)
         c.wait_for(_joined, "client in the new world", timeout=180)
-        time.sleep(25)  # two carrot checks: they used to dig up here what was dug in the old world
+        time.sleep(8)  # several carrot checks: they used to dig up here what was dug in the old world
         ok &= _check(_dug(h) == 0, f"the new world is untouched: {_dug(h)} carrots dug")
         ok &= _carrots_converge(h, c, "in the new world")
         c.call("earn", amount=7)
@@ -154,12 +151,6 @@ def _take_half(ctl) -> dict:
     for f, n in had.items():
         ctl.call("collect", field=f, amount=n - n // 2)
     return {f: n // 2 for f, n in had.items() if n > 1}
-
-
-def _all_landed(*ctls) -> None:
-    """Waits until no carrot flies any more."""
-    time.sleep(1)  # a blast launches them one after the other
-    _wait(lambda: not any(m["flying"] for ctl in ctls for m in ctl.call("carrots", timeout_ms=15000)["managers"]), 10)
 
 
 def _buy_robot(h) -> str:
@@ -305,7 +296,7 @@ def test_lever(keep: bool = False) -> bool:
             ok &= pull(have, what)
             slow.call("tune", sim_kbps=0, sim_delay_ms=0)
 
-        time.sleep(25)  # two carrot checks: what is planted again must stay in the ground
+        time.sleep(8)  # several carrot checks: what is planted again must stay in the ground
         ok &= _check(all_there() and all(_pulled(ctl) == _pulled(h) for ctl in friends), f"still so after the carrot checks: {_pulled(h)}")
         ok &= _carrots_converge(h, a, "with the first") & _carrots_converge(h, b, "with the second")
     except Exception as e:  # noqa: BLE001
@@ -396,7 +387,7 @@ def _take_over(hp, h, cp) -> bool:
         return _mp(h).get("panel_buttons") or []
 
     had = _inv(h)
-    winshot.key(winshot.main_window(hp.pid), 0x1B)  # Escape: the pause menu
+    Pad(h).pause_menu(True)
     ok = _check(bool(_wait(lambda: take in buttons())), f"what the client had is on offer ({buttons()})")
     h.call("mp_button", label=take)  # opens the screen: the list is only there while that is
     ok &= _check(bool(_wait(lambda: _mp(h).get("panel_open"))), "the screen opens")
@@ -436,7 +427,7 @@ def test_handover(keep: bool = False) -> bool:
         time.sleep(1.5)
         a, b = h.call("robot_carry", id=rid), c.call("robot_carry", id=rid)
         _log(f"both lift it: host {a}, client {b}")
-        time.sleep(2)
+        _wait(lambda: _robots(h)[0][rid]["carried"] and not _robots(c)[0][rid]["carried"], 5)
         hr, cr = _robots(h)[0][rid], _robots(c)[0][rid]
         ok &= _check(hr["carried"] and not cr["carried"], f"only the host has it (host {hr['carried']}, client {cr['carried']})")
         h.call("teleport", pos=[hr["pos"][0] + 6, hr["pos"][1] + 0.5, hr["pos"][2]])
@@ -557,12 +548,14 @@ def test_alone(keep: bool = False) -> bool:
             for dx, dz in ((3, 0), (-3, 0), (0, 3), (0, -3)):
                 h.call("dig", pos=[s["pos"][0] + dx, s["pos"][1] - 0.3, s["pos"][2] + dz], radius=2.0, impulse=6)
                 time.sleep(1)
-            time.sleep(8)
+            _all_landed(h, c)
             a, b = _robots(h)[1], _robots(c)[1]
             _log(f"thrown at the sell point: sold by the host {a['carrot_sales']}, by the client {b['carrot_sales']}, refused there {b['carrot_sales_blocked']}")
             ok &= _check(a["carrot_sales"] > 0 and b["carrot_sales_blocked"] > 0, "carrots landed on it on both sides")
             ok &= _check(b["carrot_sales"] == 0, "the client's copies of the host's carrots aren't sold again")
             ok &= _converge(h, c, lambda w: w.get("coins"), "coins")
+        else:
+            _skip("carrots thrown at a sell point: none is open")
 
         h.call("earn", amount=500_000)
         free = sorted((r for r in _robots(h)[0].values() if not r["purchased"]), key=lambda r: _dist(r["pos"], me))
@@ -610,6 +603,88 @@ def test_alone(keep: bool = False) -> bool:
     return bool(ok)
 
 
+def test_friendhosts(keep: bool = False) -> bool:
+    """A friend goes on alone when the host stops, and then hosts that world without having loaded it again. What the old host
+    knocked out is the new one's to sell now, and the old host can come in as a friend."""
+    ok = True
+    try:
+        env = {"QCMP_PORT": str(qc.IP_PORT), "QCMP_TIMEOUT": "8"}
+        games = []
+        for n, tag in enumerate(("oldhost", "newhost")):
+            shutil.rmtree(qc.RUNS / tag, ignore_errors=True)
+            proc = qc.launch("steam", HOST_CTRL + n, tag, extra_env=env)
+            games.append(qc.Ctl(HOST_CTRL + n))
+            winshot.move_window(winshot.main_window(proc.pid), 980 * n, 40)
+            time.sleep(2)
+        a, b = games
+        for ctl in games:
+            ctl.connect(120).wait_for(lambda s: s.get("scene") == "Menu", "main menu", timeout=120)
+        time.sleep(2)
+        a.call("mp_host_ip")
+        _new_game(a, "oldhost")
+        b.call("mp_join_ip", address="127.0.0.1")
+        b.wait_for(_joined, "the friend in the host's world", timeout=120)
+        time.sleep(3)
+        me = a.call("state")["player"]["pos"]
+        p = _sell_point(a, me)["pos"]
+        for ctl in games:
+            ctl.call("teleport", pos=[p[0] + 8, p[1] + 2, p[2] + 8])
+        time.sleep(2)
+
+        # Where they fall into the sell point, tried out by the one whose carrots they are.
+        name, ids = _knock_out(a, games, me, 25)
+        grid = [[p[0] + dx, p[1] + 6, p[2] + dz] for dx in (0, -1, 1, -2, 2) for dz in (0, -1, 1, -2, 2)][:len(ids)]
+        _where(a, name, ids, at=grid)
+        time.sleep(4)
+        spots = [at for at, w in zip(grid, _where(a, name, ids)) if w == "gone"]
+        ok &= _check(bool(spots), f"{len(spots)} of {len(ids)} fell into the sell point")
+        over = lambda ids: [spots[n % len(spots)] for n in range(len(ids))]
+        name, ids = _knock_out(a, games, me, 12)
+        ok &= _check(len(ids) >= 8, f"the host knocked out {len(ids)} more")
+        mine, later = ids[:4], ids[4:]
+
+        # As long as the host is there, its carrots are its own to sell.
+        counts = lambda: (lambda r, w: {"sold here": r["carrot_sales"], "refused": r["carrot_sales_blocked"], "coins": w["coins"],
+                                        "in the fields": sum(f["sold"] for f in w["fields"])})(_robots(b)[1], _world(b))
+        was = counts()
+        _where(b, name, mine, at=over(mine))
+        time.sleep(3)
+        now = counts()
+        ok &= _check(now["sold here"] == was["sold here"] and now["refused"] > was["refused"], f"the friend's game doesn't sell the host's: {was} -> {now}")
+
+        # The host stops, the friend stays in that world and hosts it.
+        a.call("mp_leave")
+        ok &= _check(bool(_wait(lambda: _mp(b).get("phase") == "Idle", 15)), "the friend hears that the host stopped")
+        ok &= _check(_in_gameplay(b.call("state")), "and is still in that world")
+        b.call("mp_host_ip")
+        ok &= _check(bool(_wait(lambda: _mp(b).get("phase") == "Hosting", 10)) and _in_gameplay(b.call("state")), "and hosts it from there")
+        ids = [i for i, w in zip(later, _where(b, name, later)) if w == "lying"]
+        ok &= _check(len(ids) >= 4, f"{len(ids)} of the old host's carrots lie there")
+        was = counts()
+        _where(b, name, ids, at=over(ids))
+        time.sleep(4)
+        now, gone = counts(), _where(b, name, ids).count("gone")
+        diff = {k: round(now[k] - was[k], 3) for k in now}
+        ok &= _check(gone == len(ids) and diff["refused"] == 0 and diff["sold here"] == diff["in the fields"] == gone and diff["coins"] > 0,
+                     f"{gone} of {len(ids)} were sold: {diff}")
+
+        # The old host comes in.
+        _to_menu(a, "oldhost")
+        a.call("mp_join_ip", address="127.0.0.1")
+        a.wait_for(_joined, "the old host in the new one's world", timeout=180)
+        time.sleep(3)
+        ok &= _converge(b, a, lambda w: w.get("coins"), "coins")
+        ok &= _carrots_converge(b, a, "in the new host's world")
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e!r}")
+        ok = False
+    finally:
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
+
+
 def _where(ctl, name: str, ids: list, **kw) -> list:
     """Where these dug-up carrots are in one game: flying, lying, below (the world) or gone. at=[...]: throws them there first."""
     return ctl.call("loose", name=name, ids=ids, timeout_ms=15000, **kw)["where"]
@@ -629,12 +704,13 @@ def _paid(h, c) -> dict:
     a, b, w = _robots(h)[1], _robots(c)[1], _world(h)
     unsold = sum(x.call("carrots", timeout_ms=15000)["unsold"] for x in (h, c))
     return {"coins": w["coins"], "sold": sum(f["sold"] for f in w["fields"]), "host": a["carrot_sales"], "client": b["carrot_sales"],
-            "refused_host": a["carrot_sales_blocked"], "refused_client": b["carrot_sales_blocked"], "unsold": unsold}
+            "refused_host": a["carrot_sales_blocked"], "refused_client": b["carrot_sales_blocked"], "unsold": unsold,
+            "repaired": sum(_repaired(h, c).values())}
 
 
 def _paid_once(h, c, what: str, was: dict, name: str, ids: list, price: float) -> tuple:
-    """Those of these carrots that were sold are gone for both players, long before the carrot check looks a second time, and
-    were paid and counted for their field once. Returns that, what has changed, the price of a carrot and the ones that are gone."""
+    """Those of these carrots that were sold are gone for both players, without the carrot check (repaired), and were paid
+    and counted for their field once. Returns that, what has changed, the price of a carrot and the ones that are gone."""
     where = lambda: [_where(x, name, ids) for x in (h, c)]
     ok = _check(bool(_wait(lambda: (w := where())[0] == w[1] and "flying" not in w[0], 8)), f"{what}: the same for both: {where()}")
     ok &= _converge(h, c, lambda w: w.get("coins"), f"{what}: coins")
@@ -648,6 +724,80 @@ def _paid_once(h, c, what: str, was: dict, name: str, ids: list, price: float) -
     return ok, diff, price, gone
 
 
+def test_carrotcheck(keep: bool = False) -> bool:
+    """Carrots that one game has lost, or only one has dug up, without telling: how long until both are the same again. And what
+    the players really do is no business of the carrot check, also when everything takes long to arrive."""
+    from tests_twice import DELAY_MS, _at_once, _delay
+    ok = True
+    try:
+        hp, h = _start_host(fresh=True)
+        cp, c = _start_client()
+        both, took = (h, c), []
+        me = h.call("state")["player"]["pos"]
+        time.sleep(5)
+        ok &= _carrots_converge(h, c, "at start")
+
+        def lives(what: str, ctl, name: str, ids: list, then: str, counter: str) -> None:
+            """One game forgets them: how long until both have the same, and that the check did it."""
+            nonlocal ok
+            was = _repaired(h, c)
+            _where(ctl, name, ids, forget=True)
+            t = time.time()
+            same = _wait(lambda: all(set(_where(x, name, ids)) == {then} for x in both), 20, 0.1)
+            took.append(time.time() - t)
+            diff = {k: v - was[k] for k, v in _repaired(h, c).items() if v != was[k]}
+            ok &= _check(bool(same) and took[-1] < 4, f"{what}: {len(ids)} carrots {then} for both after {took[-1]:.1f} s")
+            ok &= _check(diff == {counter: len(ids)}, f"{what}: the carrot check did that and no more: {diff}")
+
+        # Each kind at other moments between two looks.
+        for n in range(3):
+            for who, ctl, then, counter in (("the host", h, "gone", "ghosts"), ("the client", c, "lying", "missing")):
+                name, ids = _knock_out(ctl, both, me, 3)
+                time.sleep(2.3 + 0.3 * n)
+                lives(f"lying ones that {who} lost", ctl, name, ids, then, counter)
+            for who, ctl, counter in (("the host", h, "dug"), ("the client", c, "host_dug")):
+                side = 12 if ctl is h else -12
+                near = ctl.call("pull_drop", pos=[me[0] + side, me[1], me[2] + 5 * n], radius=60, look=True, timeout_ms=30000)["ids"]
+                name, ids = next(iter(near.items()))
+                time.sleep(0.3 * n)
+                lives(f"a planted one that only {who} dug up", ctl, name, ids, "gone", counter)
+        ok &= _check(sum(took) / len(took) < 3, f"{sum(took) / len(took):.1f} s on average, {max(took):.1f} at most")
+
+        # Nothing is wrong here, only late: knocked out by both, picked up in the air and off the ground, with a slow line.
+        was = _repaired(h, c)
+        for ms in (0, DELAY_MS):
+            _delay(h, c, ms)
+            for n in range(4):
+                _at_once(h, c, lambda ctl: ctl.call("pull_drop", pos=[me[0] + (6 if ctl is h else -6), me[1], me[2] + 4 * n], radius=60, count=8, timeout_ms=30000))
+                time.sleep(1.7)
+            name, ids = _knock_out(c, both, me, 6)
+            _at_once(h, c, lambda ctl: _where(ctl, name, ids[::2] if ctl is h else ids[1::2], take=True))
+            time.sleep(4)
+        _delay(h, c, 0)
+        _all_landed(h, c)
+        ok &= _carrots_converge(h, c, "after all that")
+        ok &= _check(_repaired(h, c) == was, f"the carrot check had nothing to put right: {was}, {_repaired(h, c)}")
+        for who, ctl in (("host", h), ("client", c)):
+            r = ctl.call("carrots", timeout_ms=15000)
+            _log(f"{who}: {({k: r[k] for k in ('looks', 'look_ms', 'look_worst_ms', 'blocks_asked', 'blocks_sent')})}")
+            ok &= _check(r["look_ms"] < 2, f"{who}: a look takes {r['look_ms']} ms")
+
+        # If the game's own list can't be read any more, the check gives up after ten tries. The player has to hear of it, once.
+        _tune(c, carrots_unreadable=True)
+        said = lambda: [ln for ln in c.call("chat_state")["chat"]["lines"] if "can't compare the carrots" in ln["text"]]
+        ok &= _check(bool(_wait(said, 40)), "the client's list can't be read: the player is told that the check is off")
+        time.sleep(15)
+        ok &= _check(len(said()) == 1 and not [ln for ln in h.call("chat_state")["chat"]["lines"] if "can't compare" in ln["text"]], "once, and the host isn't")
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e!r}")
+        ok = False
+    finally:
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
+
+
 def test_soldonce(keep: bool = False) -> bool:
     """A carrot that gets into a sell point by itself, or falls out of the world, is paid once and gone for both: when it does so
     in one game only, in both at the same moment, while the other game's still flies, and while a friend joins."""
@@ -658,16 +808,17 @@ def test_soldonce(keep: bool = False) -> bool:
         cp, c = _start_client()
         both, sold, price = (h, c), {}, 0.0
 
-        def settled(what: str, was: dict, name: str, ids: list, right, then: str) -> tuple:
+        def settled(what: str, was: dict, name: str, ids: list, right, then: str, repaired: int = 0) -> tuple:
             """_paid_once, and right(what has changed, how many are gone). Returns what has changed and the ones that are gone."""
             nonlocal ok, price
             good, diff, price, gone = _paid_once(h, c, what, was, name, ids, price)
             ok &= good & _check(right(diff, len(gone)), then)
+            ok &= _check(diff["repaired"] <= repaired, f"{what}: the carrot check put {diff['repaired']} right")
             sold.setdefault(name, []).extend(gone)
             return diff, gone
 
         me = h.call("state")["player"]["pos"]
-        p = min((s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"]), key=lambda s: _dist(s["pos"], me))["pos"]
+        p = _sell_point(h, me)["pos"]
         for ctl in both:
             ctl.call("teleport", pos=[p[0] + 8, p[1] + 2, p[2] + 8])
         time.sleep(2)
@@ -724,12 +875,12 @@ def test_soldonce(keep: bool = False) -> bool:
         a, b = _where(c, *theirs), _where(h, *mine)
         ok &= _check(set(a) == set(b) == {"below"}, f"they wait under the world: {a} {b}")
         time.sleep(12)
-        settled("out of the world in the host's game only", was, *mine, lambda d, n: n == len(mine[1]), "all of them are sold")
+        settled("out of the world in the host's game only", was, *mine, lambda d, n: n == len(mine[1]), "all of them are sold", repaired=len(theirs[1]))  # the check brings theirs back
         ok &= _check(bool(_wait(lambda: set(_where(c, *theirs)) == {"lying"}, 40)), f"out of the client's only: they lie there again: {_where(c, *theirs)}")
         ok &= _check(set(_where(h, *theirs)) == {"lying"}, "as in the host's game")
 
-        # The carrot check has looked more than twice since most of them were sold.
-        time.sleep(15)
+        # The carrot check has looked several times since they were sold.
+        time.sleep(5)
         back = {n: [w for x in both for w in _where(x, n, i) if w != "gone"] for n, i in sold.items()}
         ok &= _check(not any(back.values()), f"none of the sold ones came back: {back}")
         for who, ctl in (("host", h), ("client", c)):

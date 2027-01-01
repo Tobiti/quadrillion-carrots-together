@@ -9,10 +9,14 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/qcmp/EmoteNode.cs" />
+    <Compile Include="../../src/qcmp/Messages.cs" />
     <Compile Include="../../src/qcmp/ModEmotes.cs" />
     <Compile Include="../../src/qcmp/ContentFiles.cs" />
     <Compile Include="../../src/qcmp/Lang.cs" />
     <Compile Include="../../src/qcmp/OldFiles.cs" />
+    <Compile Include="../../src/qcmp/WorldCopies.cs" />
+    <Compile Include="../../src/qcmp/PadWheel.cs" />
+    <Compile Include="../../src/qcmp/LogPack.cs" />
     <Using Include="Qcmp.Lang" Static="true" />
   </ItemGroup>
 </Project>

@@ -21,11 +21,13 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\qcmp\Lang.cs" />
+    <Compile Include="..\qcmp\Releases.cs" />
     <EmbeddedResource Include="..\qcmp\lang\*.json" LogicalName="lang.%(Filename).json" WithCulture="false" />
     <Using Include="Qcmp.Lang" Static="true" />
     <Using Include="Qcmp" />
     <EmbeddedResource Include="..\..\build\QCMP-mod.zip" LogicalName="QCMP-mod.zip" />
     <EmbeddedResource Include="..\..\REPOSITORY" LogicalName="REPOSITORY" />
+    <EmbeddedResource Include="..\qcmp\names.txt" LogicalName="names.txt" />
     <EmbeddedResource Include="..\..\assets\setup\*" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

@@ -8,19 +8,10 @@ internal static unsafe partial class Sync
     {
         Emotes.Stop(); // while the inventory still counts as this session's
         if (_net != null) { _net.OnEvent = null; _net.OnReconnected = null; }
-        _resync = false;
-        _net = null;
-        WriteLocalInv(); // the game may be closing
-        _join = JoinState.Idle;
-        _incoming = null;
-        _buffered.Clear();
-        _continueAtFrame = 0;
-        JoinStatus = "idle";
-        WorldBytesReceived = 0;
-        ForgetDeeds();
-        BeaconUnheard.Clear();
-        ForgetLootSession();
-        try { if (!WorldBusy()) ReleaseAll(); }
+        _net = null; // before ReleaseAll: what it gives back is told to nobody
+        WriteLocalInv(); // before anything is forgotten: the game may be closing
+        Forget(When.SessionEnds);
+        try { if (!WorldBusy()) Forget(When.WorldIsOurs); }
         catch (Exception e) { Log.Error("letting go of what the others ran", e); }
     }
 
@@ -92,8 +83,8 @@ internal static unsafe partial class Sync
         var res = new List<byte[]>();
         foreach (var p in RobotsByKey.Values)
             if (p.CarriedBy != Nobody && Il2Cpp.Target(p.Handle) is var robot && Unity.Alive(robot))
-                res.Add(Packet(EvRobotCarry, w => { w.Write(RobotId(robot)); w.Write(p.CarriedBy); }));
-        foreach (var (field, by) in _propAway) res.Add(Packet(EvPropTaken, w => { w.Write(field); w.Write(by); }));
+                res.Add(Packet(Ev.RobotCarry, w => { w.Write(RobotId(robot)); w.Write(p.CarriedBy); }));
+        foreach (var (field, by) in _propAway) res.Add(Packet(Ev.PropTaken, w => { w.Write(field); w.Write(by); }));
         return res;
     }
 

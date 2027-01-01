@@ -146,12 +146,12 @@ internal static unsafe class ModSounds
         var config = Il2Cpp.Invoke(Il2Cpp.Method(Il2Cpp.Class("Assembly-CSharp", ns, "Game"), "get_Config", 0), 0);
         if (config == 0) return 0;
         var bindings = *(nint*)(config + Il2Cpp.FieldOffset(Il2Cpp.Class("Assembly-CSharp", ns, "GameConfig"), "SfxMixers"));
-        if (bindings == 0) return 0;
-        for (int i = 0; i < *(int*)(bindings + 0x18); i++)
-        {
-            var binding = bindings + 0x20 + i * 16; // SoundMixerBinding: the group's number, then its output
-            if (*(int*)binding == SfxGroup) return *(nint*)(binding + 8);
-        }
+        var binding = Il2Cpp.Class("Assembly-CSharp", ns, "SoundMixerBinding");
+        var (group, size) = Il2Cpp.StructField(binding, "Group");
+        var (output, _) = Il2Cpp.StructField(binding, "Output");
+        var (items, count) = Il2Cpp.ArrayData(bindings);
+        for (nint b = items; b < items + count * size; b += size)
+            if (*(int*)(b + group) == SfxGroup) return *(nint*)(b + output);
         return 0;
     }
 

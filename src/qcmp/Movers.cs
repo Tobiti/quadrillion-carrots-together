@@ -34,7 +34,7 @@ internal static unsafe partial class Sync
         _boxAmountOff = Il2Cpp.FieldOffset(_boxClass, "Amount");
         _boxCarriedOff = Il2Cpp.FieldOffset(_boxClass, "<IsCarried>k__BackingField");
         _dynCarrotClass = Il2Cpp.Nested(_cmbClass, "DynamicCarrot");
-        _chunkMatricesOff = Il2Cpp.FieldOffset(_chunkClass, "Matrices");
+        _chunkMatricesOff = Il2Cpp.NativeListField<System.Numerics.Matrix4x4>(_chunkClass, "Matrices");
         _dynPidOff = Il2Cpp.FieldOffset(_dynCarrotClass, "PersistentId");
         InitFlight();
         InitCarrotSales();
@@ -130,25 +130,22 @@ internal static unsafe partial class Sync
 
     private static void OnStream(byte origin, byte[] payload)
     {
-        // Nothing of the host's world while this game still loads it, as JoinFilter does for events. What is in the scene is
+        // Nothing of the host's world while this game still loads it, as HeldBack does for events. What is in the scene is
         // there before the save is in it: a robot bought by us then would not get its state from the save any more. A stream
-        // may lose packets at any time, so what was missed comes again.
-        if (_join != JoinState.Idle || WorldBusy()) return;
+        // may lose packets at any time, so what was missed comes again. Nor what comes after the session ended.
+        if (_net == null || _join != JoinState.Idle || WorldBusy()) return;
         using var r = new BinaryReader(new MemoryStream(payload));
-        switch (r.ReadByte())
+        switch (Messages.Stream(r.ReadByte())?.By)
         {
-            case StreamBoxes: OnBoxStream(origin, r); break;
-            case StreamRobots: OnRobotStream(origin, r); break;
-            case StreamCreatures: OnCreatureStream(origin, r); break;
-            case StreamWallet: OnWalletStream(origin, r); break;
-            case StreamElevators: OnElevatorStream(origin, r); break;
-            case StreamCarrots: OnCarrotStream(origin, r); break;
-            case StreamBoss: OnBossStream(origin, r); break;
+            case By.Boxes: OnBoxStream(origin, r); break;
+            case By.Robots: OnRobotStream(origin, r); break;
+            case By.Creatures: OnCreatureStream(r); break;
+            case By.Wallet: OnWalletStream(r); break;
+            case By.Elevators: OnElevatorStream(r); break;
+            case By.CarrotCheck: OnCarrotStream(r); break;
+            case By.Boss: OnBossStream(r); break;
         }
     }
-
-    private static bool ApplyMoverEvent(byte origin, Ev kind, BinaryReader r) => ApplyTakenEvent(origin, kind, r) || ApplyFlightEvent(kind, r) || ApplyLootEvent(origin, kind, r) || ApplyBoxEvent(kind, r) || ApplyRobotEvent(kind, r) || ApplyElevatorEvent(kind, r) || ApplyPropellerEvent(kind, r) || ApplyBeaconEvent(origin, kind, r)
-        || ApplyExpansionEvent(kind, r) || ApplyObjectiveEvent(kind, r);
 
     private static bool? HandleMoverCommand(string cmd, JsonElement req, Utf8JsonWriter w)
     {
@@ -193,9 +190,9 @@ internal static unsafe partial class Sync
                     var pick = new HashSet<int>();
                     foreach (var chunk in LooseChunks(m))
                     {
-                        var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-                        for (int i = 0; i < len && lost + pick.Count < max; i++)
-                            if (PoseAt(chunk, i).Pos.DistanceTo(pos) <= radius && IsCollected(m, ((int*)ptr)[i])) pick.Add(((int*)ptr)[i]);
+                        var ids = ChunkIds(chunk);
+                        for (int i = 0; i < ids.Length && lost + pick.Count < max; i++)
+                            if (PoseAt(chunk, i).Pos.DistanceTo(pos) <= radius && IsCollected(m, ids[i])) pick.Add(ids[i]);
                     }
                     lost += RemoveFromChunks(m, pick).Count;
                 }
@@ -205,24 +202,29 @@ internal static unsafe partial class Sync
             case "take_lying":
             {
                 // Test helper: pick up dug-up carrots lying near a point the way the game removes them (RemoveCarrotAt).
+                // With "look":true it only says where the nearest one lies.
                 var pos = req.GetProperty("pos").ReadVec();
                 float radius = req.TryGetProperty("radius", out var rr) ? rr.GetSingle() : 5f;
                 int max = req.TryGetProperty("max", out var mx) ? mx.GetInt32() : 1000, taken = 0;
+                bool look = req.TryGetProperty("look", out var lq) && lq.GetBoolean();
+                Vec3? nearest = null;
                 foreach (var m in Managers())
                     foreach (var chunk in LooseChunks(m))
                     {
-                        var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-                        for (int i = len - 1; i >= 0 && taken < max; i--)
+                        var ids = ChunkIds(chunk);
+                        for (int i = ids.Length - 1; i >= 0 && taken < max; i--)
                         {
                             var at = PoseAt(chunk, i).Pos;
-                            if (MathF.Abs(at.X - pos.X) > radius || MathF.Abs(at.Z - pos.Z) > radius || !IsCollected(m, ((int*)ptr)[i])) continue;
+                            if (MathF.Abs(at.X - pos.X) > radius || MathF.Abs(at.Z - pos.Z) > radius || !IsCollected(m, ids[i])) continue;
+                            if (look) { if (nearest is not { } n || at.DistanceTo(pos) < n.DistanceTo(pos)) nearest = at; continue; }
                             int index = i; byte no = 0;
                             Il2Cpp.Invoke(_removeCarrotAt, m, chunk, (nint)(&index), (nint)(&no), DropTool(), 0); // null throws
-                            (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
+                            ids = ChunkIds(chunk);
                             taken++;
                         }
                     }
                 w.WriteNumber("taken", taken);
+                if (nearest is { } lies) w.WriteVec("at", lies);
                 return true;
             }
             case "robot_carry":

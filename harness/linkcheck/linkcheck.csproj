@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TieredPGO>false</TieredPGO>
     <TieredCompilation>false</TieredCompilation>
     <NoWarn>$(NoWarn);CS0649</NoWarn>
@@ -11,10 +12,14 @@
   <ItemGroup>
     <Compile Include="../../src/qcmp/Reliable.cs" />
     <Compile Include="../../src/qcmp/Net.cs" />
+    <Compile Include="../../src/qcmp/Breaks.cs" />
+    <Compile Include="../../src/qcmp/LogPack.cs" />
     <Compile Include="../../src/qcmp/Bundle.cs" />
     <Compile Include="../../src/qcmp/Transport.cs" />
     <Compile Include="../../src/qcmp/Guard.cs" />
+    <Compile Include="../../src/qcmp/Messages.cs" />
     <Compile Include="../../src/qcmp/Door.cs" />
     <Compile Include="../../src/qcmp/Poses.cs" />
+    <Compile Include="../../src/qcmp/CarrotView.cs" />
   </ItemGroup>
 </Project>

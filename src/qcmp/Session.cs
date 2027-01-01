@@ -94,6 +94,7 @@ internal static class Session
     private static void Start(Net net)
     {
         Net = net;
+        if (net.IsHost) WorldCopies.Want();
         net.OnOtherVersion = (name, version) =>
             Chat.Notice(Trf($"{name} couldn't join: their multiplayer mod is version {version}, yours is {Mod.Version}. Everyone needs the newest QCMP-Setup.exe from {Mod.Home}."));
         Sync.Attach(net);
@@ -111,6 +112,7 @@ internal static class Session
     public static string Password => _cfg.Password;
     private static long _ipJoinStartMs;
     private static string _lastAddress = "";
+    private static string AddressFile => Path.Combine(Mod.PlayerDataDir, "last-address.txt");
 
     /// <summary>The address typed last time (kept in QCMP\last-address.txt).</summary>
     public static string LastAddress
@@ -118,13 +120,13 @@ internal static class Session
         get
         {
             if (_lastAddress.Length == 0)
-                try { var f = Path.Combine(_cfg.SaveDir.Length > 0 ? _cfg.SaveDir : _modDir, "last-address.txt"); if (File.Exists(f)) _lastAddress = File.ReadAllText(f).Trim(); } catch { }
+                try { if (File.Exists(AddressFile)) _lastAddress = Log.Private(File.ReadAllText(AddressFile).Trim()); } catch { }
             return _lastAddress;
         }
         set
         {
-            _lastAddress = value;
-            try { File.WriteAllText(Path.Combine(_cfg.SaveDir.Length > 0 ? _cfg.SaveDir : _modDir, "last-address.txt"), value); } catch (Exception e) { Log.Error("saving the address", e); }
+            _lastAddress = Log.Private(value);
+            try { File.WriteAllText(AddressFile, value); } catch (Exception e) { Log.Error("saving the address", e); }
         }
     }
 
@@ -182,6 +184,7 @@ internal static class Session
             if (!int.TryParse(text[(colon + 1)..], out port) || port is <= 0 or > 65535) { LastError = Trf($"'{text}': the port after ':' must be a number up to 65535."); return; }
             host = text[..colon];
         }
+        Log.Private(host);
         UdpTransport? t = null;
         try
         {
@@ -291,6 +294,7 @@ internal static class Session
     public static void Leave()
     {
         Log.Info($"session: leaving ({State})");
+        if (State == Phase.Hosting) LastError = "";
         CancelPending();
         if (Net != null)
         {
@@ -318,6 +322,7 @@ internal static class Session
     {
         if (SteamMode) SteamTick(scene);
         IpTick();
+        CopyTick();
         Tweaks.Tick();
         if (Chat.FieldDone is string typed)
         {
@@ -343,6 +348,19 @@ internal static class Session
             Log.Info($"session: saves back to {(SaveRedirect.Length > 0 ? SaveRedirect : "the normal save folder")}");
             Sync.ReloadSave();
         }
+    }
+
+    /// <summary>What went wrong with a file, in Windows' own words: .NET's are left out of the mod (UseSystemResourceKeys).</summary>
+    public static string Why(Exception e) => (e.HResult & 0xFFFF0000) == 0x80070000 ? new System.ComponentModel.Win32Exception(e.HResult & 0xFFFF).Message : e.Message;
+
+    /// <summary>A copy of the world from before friends come in. Not of a friend's world that goes on here after they left: that isn't
+    /// the player's own, and the next one they join replaces it.</summary>
+    private static void CopyTick()
+    {
+        if (State != Phase.Hosting || _clientWorld || WorldCopies.Idle || !Mod.InGameplay) return;
+        if (WorldCopies.Tick(Mod.WorldSavePath, Path.Combine(Mod.PlayerDataDir, "world-copies")) is not { } problem) return;
+        LastError = Trf($"Your world couldn't be copied as a backup ({Why(problem)}) You can play on: the game saves it as always.");
+        Chat.Notice(LastError); // the Multiplayer screen shows it too
     }
 
     private static void SteamTick(string scene)
@@ -468,7 +486,7 @@ internal static class Session
             LastError = Tr("That game has ended (the host left)");
             return;
         }
-        var name = Net.CleanName(Steam.LobbyData(lobby, "host_name"));
+        var name = Log.Private(Net.CleanName(Steam.LobbyData(lobby, "host_name")));
         if (name.Length > 0) HostName = name;
         // From here on the world on disk is the host's, never the player's own save.
         _clientWorld = true;
@@ -528,6 +546,7 @@ internal static class Session
         w.WriteString("pending", PendingLobby.ToString());
         w.WriteString("error", LastError);
         w.WriteString("save_redirect", SaveRedirect);
+        w.WriteString("world_copy", WorldCopies.Last);
         w.WriteBoolean("ip_session", IpSession);
         w.WriteString("last_address", LastAddress);
         w.WriteNumber("friends_in_lobbies", Friends.Count);

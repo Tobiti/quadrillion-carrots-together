@@ -16,7 +16,7 @@ internal static unsafe partial class Menu
     private static readonly Unity.Color Dark = new(0.224f, 0.365f, 0.247f); // the game's text on light backgrounds
 
     private enum Tab { Play, Character, Difficulty, Options, Mods }
-    private enum View { Main, HostChoice, Join, Absent, Remove } // steps of the Play tab
+    private enum View { Main, HostChoice, Join, Absent, Remove, Update } // steps of the Play tab
     private enum Kind { Button, Switch, Choice }
 
     /// <summary>A line of a tab. A Switch has two choices (off, on).</summary>
@@ -34,6 +34,8 @@ internal static unsafe partial class Menu
     private static int _lastCheckFrame;
     private static long _typedMs;
     private static nint _menuScreenClass, _pauseOnMenu;
+    private static long _atMenuMs; // when the main menu was there first, 0 = it isn't
+    private static readonly HashSet<Peer> _told = []; // the friends whose game the player agreed to end with their own, for an update
 
     // ---------------------------------------------------------------- per frame
 
@@ -49,12 +51,13 @@ internal static unsafe partial class Menu
             bool inMenu = menu != 0;
             if (!inMenu) menu = PauseMenu;
             _visible = menu != 0;
-            if (!_visible) { Emotes.StopListening(); CloseScreen(); return; }
+            if (!_visible) { _atMenuMs = 0; Emotes.StopListening(); CloseScreen(); return; }
             LanguageTick();
             PrepareScreen(inMenu ? 0 : 1, Unity.ComponentTransform(menu));
             KeyLineTick();
             ReadScreen();
             _rows = [];
+            UpdateTick(inMenu);
             var net = Session.Net;
             _status = _tab switch
             {
@@ -134,7 +137,33 @@ internal static unsafe partial class Menu
     {
         for (int i = Option.MaxPlayers; i < Option.All.Length; i++) AddOption(i);
         AddButton(Tr("Reset to default"), () => Tweaks.Reset(Option.MaxPlayers, Option.All.Length - 1));
-        return Saved(Tr("The two numbers of players count for games you host."));
+        AddButton(Tr("Pack the logs for sending"), PackLogs);
+        return Saved(Tr("The two numbers of players count for games you host.") + _packing switch
+        {
+            null => "",
+            { IsCompleted: false } => "\n" + Tr("Packing the logs..."),
+            { IsCompletedSuccessfully: true } p => "\n" + Trf($"The logs are in {p.Result} now. Names, addresses, Steam numbers and the chat aren't in them: you can send this file to others."),
+            var p => "\n" + Trf($"The logs couldn't be packed: {Session.Why(p.Exception!.InnerException!)}"),
+        });
+    }
+
+    private static Task<string>? _packing;
+
+    /// <summary>When something goes wrong in a game with friends, it takes everyone's logs to find out why.</summary>
+    private static void PackLogs()
+    {
+        if (_packing is { IsCompleted: false }) return;
+        string[] own = [Environment.UserName, Environment.MachineName, Environment.UserDomainName, Path.GetFileName(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), Session.Password];
+        var (folder, name) = (Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"QCMP-logs-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
+        // With Proton (Steam Deck) the desktop is one that nobody sees.
+        if (Mod.ForTests || !Directory.Exists(folder) || NativeLibrary.TryGetExport(NativeLibrary.Load("ntdll"), "wine_get_version", out _)) folder = Mod.PlayerDataDir;
+        _packing = Task.Run(() =>
+        {
+            try { LogPack.Write(Path.Combine(folder, name), Mod.Folder, Path.GetDirectoryName(Log.FileName)!, own); }
+            catch (Exception e) { Log.Error("packing the logs", e); throw; }
+            Log.Info($"logs packed: {folder}\\{name}");
+            return Path.GetFileName(folder) + "\\" + name;
+        });
     }
 
     private static string Saved(string status) => Tweaks.SaveError.Length > 0 ? status + "\n" + Tweaks.SaveError : status;
@@ -172,10 +201,14 @@ internal static unsafe partial class Menu
             foreach (var (id, name, things) in absent) items.Add(($"{name} ({things})", () => Sync.TakeOver(id)));
             items.Add((Tr("Back"), Back));
         }
+        else if (_view == View.Update)
+        {
+            status = UpdatePage(inMenu, items);
+        }
         else if (!Session.SteamMode)
         {
             status = net == null ? (Session.LastError.Length > 0 ? Session.LastError : Tr("Multiplayer is off (role = off in QCMP\\qcmp.ini)."))
-                : net.IsHost ? Trf($"Hosting over UDP. {Players(net)}")
+                : net.IsHost ? ErrorLine + Trf($"Hosting over UDP. {Players(net)}")
                 : WhyNot(net, Tr("The host"), items)
                 ?? (!net.Connected ? (net.Lost ? Tr("Lost the host. Reconnecting over UDP...") : Tr("Looking for the host over UDP..."))
                 : Sync.JoinStatus == "rejoining" ? Tr("Reconnected: reloading the host's world...")
@@ -205,7 +238,7 @@ internal static unsafe partial class Menu
                 status = Tr("Creating a Steam lobby...");
                 break;
             case Session.Phase.Hosting:
-                status = Trf($"Hosting. {Players(net!)}") + (inMenu ? "\n" + Tr("Start or continue a game: friends join your world.") : "");
+                status = ErrorLine + Trf($"Hosting. {Players(net!)}") + (inMenu ? "\n" + Tr("Start or continue a game: friends join your world.") : "");
                 items.Add((Tr("Invite friends"), Session.Invite));
                 items.Add((Tr("Stop hosting"), Session.Leave));
                 break;
@@ -236,6 +269,9 @@ internal static unsafe partial class Menu
             if (absent.Count > 0) items.Add((Tr("Take over an absent player's things"), () => _view = View.Absent));
             if (removable.Count > 0) items.Add((Tr("Remove a player"), () => _view = View.Remove));
             if (net is { IsHost: true, Removed: > 0 }) items.Add((Tr("Let removed players back in"), net.LetRemovedBack));
+            // Always the last line, also for a player whom a host refused for their version: when GitHub has answered, only its text
+            // changes, and nobody presses it instead of another one.
+            items.Add((Updates.Version.Length > 0 && Updates.Now != Updates.Step.Newest ? Trf($"Update now (version {Updates.Version})") : Tr("Look for updates"), PressUpdate));
         }
 
         if (net != null && !net.IsHost && net.Connected && net.HostVersion != Mod.Version)
@@ -293,6 +329,80 @@ internal static unsafe partial class Menu
         };
     }
 
+    // ---------------------------------------------------------------- a newer version
+
+    /// <summary>The friends whose game ends when this player's does.</summary>
+    private static IEnumerable<Peer> Friends => Session.Net is { IsHost: true } net ? net.Peers.Values : [];
+
+    private static void UpdateTick(bool inMenu)
+    {
+        if (!inMenu) _atMenuMs = 0;
+        else if (_atMenuMs == 0) _atMenuMs = Environment.TickCount64;
+        if (ScreenShown && Tweaks.UpdateCheck && !Mod.ForTests) Updates.LookOnce();
+        bool close = false;
+        if (inMenu && Updates.Now is Updates.Step.Ready or Updates.Step.Starting)
+        {
+            if (!ScreenShown) Open(Tab.Play);
+            _view = View.Update;
+            close = Friends.All(_told.Contains);
+            if (close && (Session.Net != null || Session.Lobby != 0)) Session.Leave(); // or a client would load the host's world again
+        }
+        // At the main menu the world is saved. A few seconds more, for whatever else the game writes, and to read what happens now.
+        if (Updates.Tick(close && Environment.TickCount64 - _atMenuMs > 3000)) Unity.Quit();
+    }
+
+    private static void PressUpdate()
+    {
+        _view = View.Update;
+        Updates.Look();
+        if (!Friends.Any()) Updates.Get();
+    }
+
+    private static string UpdatePage(bool inMenu, List<(string label, Action action)> items)
+    {
+        var names = string.Join(", ", Friends.Select(p => p.Name));
+        string others = Friends.Any() ? "\n" + Trf($"You're the host: the game ends for {names} too.") : "";
+        void Agree() => _told.UnionWith(Friends);
+        void Get() { Agree(); Updates.Get(); }
+        void Cancel() { _told.Clear(); Updates.Cancel(); Back(); }
+        switch (Updates.Now)
+        {
+            case Updates.Step.Newer:
+                items.Add((Tr("Update now"), Get));
+                items.Add((Tr("Back"), Back));
+                return Trf($"Version {Updates.Version} is out, you have {Mod.Version}.") + others;
+            case Updates.Step.Downloading:
+                items.Add((Tr("Cancel"), Cancel));
+                return Trf($"Downloading version {Updates.Version}...") + $" {(int)(Updates.Progress * 100)}%\n" + Tr("Then the game closes, the update is installed, and the game starts again.");
+            case Updates.Step.Ready when !inMenu:
+                items.Add((Tr("Back to main menu"), () => { Agree(); ReturnToMenu(); }));
+                items.Add((Tr("Cancel"), Cancel));
+                return Tr("The update is ready. Go back to the main menu (the game saves your world): there the game closes, the update is installed, and the game starts again.") + others;
+            case Updates.Step.Ready when !Friends.All(_told.Contains): // also one who joined since
+                items.Add((Tr("Update now"), Agree));
+                items.Add((Tr("Cancel"), Cancel));
+                return Tr("The update is ready.") + others;
+            case Updates.Step.Ready or Updates.Step.Starting or Updates.Step.Close:
+                if (Updates.Now == Updates.Step.Ready) items.Add((Tr("Cancel"), Cancel));
+                return Tr("The game closes now. The update is installed, and then the game starts again.");
+            case Updates.Step.NoDownload or Updates.Step.NotStarted:
+                items.Add((Tr("Try again"), Get));
+                items.Add((Tr("Back"), Back));
+                return (Updates.Now == Updates.Step.NoDownload ? Tr("The download failed. Check your internet connection and try again.")
+                    : Trf($"Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {Mod.Home}.")) + others;
+            case Updates.Step.NoAnswer:
+                items.Add((Tr("Try again"), Updates.Look));
+                items.Add((Tr("Back"), Back));
+                return Tr("Couldn't reach GitHub. Check your internet connection and try again.");
+            case Updates.Step.Newest:
+                items.Add((Tr("Back"), Back));
+                return Trf($"You have the newest version ({Mod.Version}). If a friend has another one, they have to update.");
+            default:
+                items.Add((Tr("Back"), Back));
+                return Tr("Looking for a newer version...");
+        }
+    }
+
     private static void Back()
     {
         if (Chat.FieldOpen) Chat.Close();
@@ -310,7 +420,7 @@ internal static unsafe partial class Menu
             {
                 var mine = Session.LocalAddresses();
                 items.Add((Tr("Stop hosting"), Session.Leave));
-                return Trf($"Hosting by IP address on UDP port {Session.Port}. {Players(net)}") + "\n" + OwnPassword(items) + "\n" +
+                return ErrorLine + Trf($"Hosting by IP address on UDP port {Session.Port}. {Players(net)}") + "\n" + OwnPassword(items) + "\n" +
                        (mine.Count > 0 ? Trf($"Friends on your network (or VPN) type: {string.Join("  /  ", mine)}") + "\n" : "") +
                        Trf($"Over the internet they type your public IP, and your router must forward UDP port {Session.Port} to this PC.") +
                        (inMenu ? "\n" + Tr("Start or continue a game: friends join your world.") : "");
@@ -338,7 +448,7 @@ internal static unsafe partial class Menu
                 items.Add((Tr("Host by IP address"), () => { _view = View.Main; Session.HostByIp(); }));
                 string password = OwnPassword(items);
                 items.Add((Tr("Back"), Back));
-                return steamNote + (Session.LastError.Length > 0 ? Session.LastError + "\n" : "") +
+                return steamNote + ErrorLine +
                        Tr("Steam: your Steam friends join from their panel.") + "\n" +
                        Trf($"IP address: friends type your IP address (UDP port {Session.Port}).") + " " + password;
             case View.Join when inMenu:
@@ -348,7 +458,7 @@ internal static unsafe partial class Menu
                 items.Add((typing ? $"IP: {typed}_" : typed.Length > 0 ? Trf($"IP: {typed}  (click to change)") : Tr("IP: click to type the address"), OpenAddressBox));
                 if (!typing && typed.Length > 0) items.Add((Trf($"Connect to {typed}"), () => Session.JoinByIp(typed)));
                 items.Add((Tr("Back"), Back));
-                return steamNote + (Session.LastError.Length > 0 ? Session.LastError + "\n" : "") +
+                return steamNote + ErrorLine +
                        (typing ? Tr("Type the host's IP address, then press Enter to connect (Esc cancels).")
                                        : Trf($"The host's IP address, like 192.168.1.20 (add :port if it isn't {Session.Port})."));
             }
@@ -359,6 +469,8 @@ internal static unsafe partial class Menu
                 return steamNote + (Session.LastError.Length > 0 ? Session.LastError : Tr("Host a game, or join a friend's by their IP address."));
         }
     }
+
+    private static string ErrorLine => Session.LastError.Length > 0 ? Session.LastError + "\n" : "";
 
     private static string Players(Net net)
     {
@@ -380,6 +492,7 @@ internal static unsafe partial class Menu
         w.WriteBoolean("panel_broken", _broken);
         w.WriteString("panel_tab", _tab.ToString());
         w.WriteString("panel_status", _status);
+        w.WriteString("update", Updates.Now.ToString());
         w.WriteString("language", Lang.Code);
         w.WriteStartArray("panel_buttons");
         foreach (var row in _rows) w.WriteStringValue(row.Shown);

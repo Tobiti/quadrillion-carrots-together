@@ -8,12 +8,9 @@ namespace Qcmp;
 /// targets (the challenges) and the exploding carrots living in the fields. Whoever sets one off tells the others, and
 /// the game does the rest the same way everywhere: a raft's fall is the same for everyone, the last target gives
 /// everyone the golden grenade launcher. The boss is in Boss.cs.
-/// The game's names here are the scrambled ones of build 27552034: these classes are newer than the readable build.
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvRaftReleased = (Ev)50, EvBridgePopped = (Ev)51, EvTargetShattered = (Ev)52, EvWildCarrotGone = (Ev)53,
-        EvWildCarrotWoke = (Ev)86;
 
     private static nint _raftClass, _raftRelease, _raftReleaseOrig, _bridgeClass, _bridgePop, _bridgePopOrig, _targetClass, _targetShatter,
         _targetShatterOrig, _wildClass, _wildDie, _wildDieOrig, _wildExplode, _wildExplodeOrig, _wildWake, _wildWakeOrig, _activateWild;
@@ -29,19 +26,19 @@ internal static unsafe partial class Sync
         const string asm = "Assembly-CSharp", ns = "QuadrillionCarrots";
         _raftClass = Il2Cpp.Class(asm, ns, "FallingRaft");
         _raftReleasedOff = Il2Cpp.FieldOffset(_raftClass, "_released");
-        _raftRelease = Il2Cpp.Method(_raftClass, "wa", 1);
+        _raftRelease = Il2Cpp.Method(_raftClass, "ReceiveDamage", 1);
         _raftReleaseOrig = Hooks.Install(_raftRelease,
             (nint)(delegate* unmanaged<nint, float, nint, float>)&RaftReleaseHook, "FallingRaft hit");
         _bridgeClass = Il2Cpp.Class(asm, ns, "BalloonBridge");
         _bridgeLeftOff = Il2Cpp.FieldOffset(_bridgeClass, "_leftBalloon");
         _bridgeRightOff = Il2Cpp.FieldOffset(_bridgeClass, "_rightBalloon");
         _bridgePoppedOff = Il2Cpp.FieldOffset(_bridgeClass, "<PoppedEnds>k__BackingField");
-        _bridgePop = Il2Cpp.Method(_bridgeClass, "bbj", 1);
+        _bridgePop = Il2Cpp.Method(_bridgeClass, "PopBalloon", 1);
         _bridgePopOrig = Hooks.Install(_bridgePop,
             (nint)(delegate* unmanaged<nint, nint, nint, byte>)&BridgePopHook, "BalloonBridge balloon popped");
         _targetClass = Il2Cpp.Class(asm, ns, "ShatterableTarget");
         _targetShatteredOff = Il2Cpp.FieldOffset(_targetClass, "<IsShattered>k__BackingField");
-        _targetShatter = Il2Cpp.Method(_targetClass, "bkc", 1); // true: shattered now, false: restored from a save
+        _targetShatter = Il2Cpp.Method(_targetClass, "Shatter", 1); // true: shattered now, false: restored from a save
         _targetShatterOrig = Hooks.Install(_targetShatter,
             (nint)(delegate* unmanaged<nint, byte, nint, void>)&TargetShatterHook, "ShatterableTarget shattered");
         _wildClass = Il2Cpp.Class(asm, ns, "ExplosiveCarrot");
@@ -49,18 +46,18 @@ internal static unsafe partial class Sync
         _wildHealthOff = Il2Cpp.FieldOffset(_wildClass, "_health");
         _wildByBossOff = Il2Cpp.FieldOffset(_wildClass, "_spawnedByBoss");
         _wildSaveRemovedOff = Il2Cpp.FieldOffset(Il2Cpp.Class(asm, ns, "ExplosiveCarrotSave"), "Removed");
-        _wsWildSpawnsOff = Il2Cpp.FieldOffset(_worldServiceClass, "_explosiveCarrotSpawns");
+        _wsWildSpawnsOff = Il2Cpp.TableField<nint, nint>(_worldServiceClass, "_explosiveCarrotSpawns");
         _wildArmedOff = Il2Cpp.FieldOffset(_wildClass, "_isArmed");
         _wildArmedTimeOff = Il2Cpp.FieldOffset(_wildClass, "_armedTime");
         _wildMaxChaseOff = Il2Cpp.FieldOffset(_wildClass, "_maxChaseDuration");
         _wildAgentOff = Il2Cpp.FieldOffset(_wildClass, "_agent");
         _wildSavePosOff = Il2Cpp.FieldOffset(Il2Cpp.Class(asm, ns, "ExplosiveCarrotSave"), "Position");
-        _activateWild = Il2Cpp.Method(_worldServiceClass, "bsc", 1);
-        _wildWake = Il2Cpp.Method(_wildClass, "wg", 0);
+        _activateWild = Il2Cpp.Method(_worldServiceClass, "ActivateExplosiveCarrot", 1);
+        _wildWake = Il2Cpp.Method(_wildClass, "WakeUp", 0);
         _wildWakeOrig = Hooks.Install(_wildWake, (nint)(delegate* unmanaged<nint, nint, void>)&WildWakeHook, "ExplosiveCarrot woken");
-        _wildDie = Il2Cpp.Method(_wildClass, "wl", 0);
+        _wildDie = Il2Cpp.Method(_wildClass, "Die", 0);
         _wildDieOrig = Hooks.Install(_wildDie, (nint)(delegate* unmanaged<nint, nint, void>)&WildDieHook, "ExplosiveCarrot killed");
-        _wildExplode = Il2Cpp.Method(_wildClass, "wm", 0);
+        _wildExplode = Il2Cpp.Method(_wildClass, "Explode", 0);
         _wildExplodeOrig = Hooks.Install(_wildExplode, (nint)(delegate* unmanaged<nint, nint, void>)&WildExplodeHook, "ExplosiveCarrot explodes");
     }
 
@@ -69,7 +66,7 @@ internal static unsafe partial class Sync
     {
         bool before = *(byte*)(self + _raftReleasedOff) != 0;
         float res = ((delegate* unmanaged<nint, float, nint, float>)_raftReleaseOrig)(self, damage, method);
-        try { if (!before && *(byte*)(self + _raftReleasedOff) != 0) SendWorld(EvRaftReleased, w => w.Write(SaveId(self))); }
+        try { if (!before && *(byte*)(self + _raftReleasedOff) != 0) SendWorld(Ev.RaftReleased, w => w.Write(SaveId(self))); }
         catch (Exception e) { Log.Error("FallingRaft hook", e); }
         return res;
     }
@@ -81,7 +78,7 @@ internal static unsafe partial class Sync
         try
         {
             bool left = balloon == *(nint*)(self + _bridgeLeftOff);
-            if (popped != 0) SendWorld(EvBridgePopped, w => { w.Write(SaveId(self)); w.Write(left); });
+            if (popped != 0) SendWorld(Ev.BridgePopped, w => { w.Write(SaveId(self)); w.Write(left); });
         }
         catch (Exception e) { Log.Error("BalloonBridge hook", e); }
         return popped;
@@ -92,7 +89,7 @@ internal static unsafe partial class Sync
     {
         bool before = *(byte*)(self + _targetShatteredOff) != 0;
         ((delegate* unmanaged<nint, byte, nint, void>)_targetShatterOrig)(self, now, method);
-        try { if (now != 0 && !before) SendWorld(EvTargetShattered, w => w.Write(SaveId(self))); }
+        try { if (now != 0 && !before) SendWorld(Ev.TargetShattered, w => w.Write(SaveId(self))); }
         catch (Exception e) { Log.Error("ShatterableTarget hook", e); }
     }
 
@@ -109,7 +106,7 @@ internal static unsafe partial class Sync
             var robot = *(nint*)(self + _wildRobotOff);
             byte me = _net.MyId;
             var at = Pos(self);
-            SendWorld(EvWildCarrotWoke, w => { w.Write(id); w.Write(me); WriteVec(w, at); w.Write(robot == 0 ? "" : RobotId(robot)); });
+            SendWorld(Ev.WildCarrotWoke, w => { w.Write(id); w.Write(me); w.WriteVec(at); w.Write(robot == 0 ? "" : RobotId(robot)); });
         }
         catch (Exception e) { Log.Error("ExplosiveCarrot woken hook", e); }
     }
@@ -158,7 +155,7 @@ internal static unsafe partial class Sync
             if (first && _net != null && !was)
             {
                 if (byBoss) BossCarrotEnds(self, explodes);
-                else if (WildId(self) is { } id) SendWorld(EvWildCarrotGone, w => { w.Write(id); w.Write(explodes); });
+                else if (WildId(self) is { } id) SendWorld(Ev.WildCarrotGone, w => { w.Write(id); w.Write(explodes); });
             }
         }
         catch (Exception e) { Log.Error("ExplosiveCarrot hook", e); }
@@ -180,7 +177,7 @@ internal static unsafe partial class Sync
     {
         switch (kind)
         {
-            case EvRaftReleased:
+            case Ev.RaftReleased:
             {
                 var raft = Find(_raftClass, r.ReadString(), "raft");
                 if (raft == 0 || *(byte*)(raft + _raftReleasedOff) != 0) return true;
@@ -188,7 +185,7 @@ internal static unsafe partial class Sync
                 Il2Cpp.Invoke(_raftRelease, raft, (nint)(&damage));
                 return true;
             }
-            case EvBridgePopped:
+            case Ev.BridgePopped:
             {
                 var bridge = Find(_bridgeClass, r.ReadString(), "balloon bridge");
                 bool left = r.ReadBoolean();
@@ -196,18 +193,18 @@ internal static unsafe partial class Sync
                 if (balloon != 0) Il2Cpp.Invoke(_bridgePop, bridge, balloon); // the game ignores one already popped
                 return true;
             }
-            case EvTargetShattered:
+            case Ev.TargetShattered:
             {
                 var target = Find(_targetClass, r.ReadString(), "target");
                 byte now = 1;
                 if (target != 0 && *(byte*)(target + _targetShatteredOff) == 0) Il2Cpp.Invoke(_targetShatter, target, (nint)(&now));
                 return true;
             }
-            case EvWildCarrotWoke:
+            case Ev.WildCarrotWoke:
             {
                 var id = r.ReadString();
                 byte target = r.ReadByte();
-                var at = ReadVec(r);
+                var at = r.ReadVec();
                 var robotId = r.ReadString();
                 var world = Il2Cpp.Invoke(_gameGetWorld, 0);
                 if (world == 0) return true;
@@ -229,7 +226,7 @@ internal static unsafe partial class Sync
                 }
                 return true;
             }
-            case EvWildCarrotGone:
+            case Ev.WildCarrotGone:
             {
                 var id = r.ReadString();
                 bool explodes = r.ReadBoolean();
@@ -254,6 +251,7 @@ internal static unsafe partial class Sync
         return false;
     }
 
+    // kept: a table
     private static readonly (string Kind, Func<nint> Klass)[] ExpansionKinds =
         [("raft", () => _raftClass), ("bridge", () => _bridgeClass), ("target", () => _targetClass)];
 
@@ -303,7 +301,7 @@ internal static unsafe partial class Sync
                 float damage = 1f;
                 if (kind == "raft") Il2Cpp.Invoke(_raftRelease, o, (nint)(&damage));
                 else if (kind == "bridge") Il2Cpp.Invoke(_bridgePop, o, *(nint*)(o + (*(int*)(o + _bridgePoppedOff) == 0 ? _bridgeLeftOff : _bridgeRightOff)));
-                else if (kind == "target") Il2Cpp.Invoke(Il2Cpp.Method(_targetClass, "bka", 0), o);
+                else if (kind == "target") Il2Cpp.Invoke(Il2Cpp.Method(_targetClass, "TakeHit", 0), o);
                 else Il2Cpp.Invoke(req.TryGetProperty("wake", out _) ? _wildWake : _wildExplode, o);
                 return true;
             }

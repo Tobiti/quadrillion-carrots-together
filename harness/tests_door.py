@@ -6,11 +6,12 @@ import time
 
 import qc
 import winshot
-from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _in_gameplay, _kill_proc, _log, _mp, _new_game, _real_click, _stand_up, _to_menu, _wait, _wait_for_field
+from pad import Pad
+from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _in_gameplay, _kill_proc, _log, _mp, _new_game, _real_click, _skip, _stand_up, _to_menu, _wait, _wait_for_field
 from tests_chat import PROTOCOL, other_versions_turned_away
 from tests_safety import _joined, _mod_log
 
-PORT, PASSWORD = 23456, "Möhre 7!"
+PORT, PASSWORD = qc.IP_PORT, "Möhre 7!"
 TURNED_AWAY, OTHER_MODS, PASSWORD_ASKED, WRONG_PASSWORD = 11, 2, 3, 4  # Net.MsgType and Net.Refusal
 SETS, CHANGES, TYPES = "Set a password", "Change the password", "Type the password"
 REMOVES, BACK = "Remove a player", "Let removed players back in"
@@ -91,6 +92,7 @@ def _type(proc, ctl, line: str, text: str) -> None:
                 return
     except Exception as e:  # noqa: BLE001
         _log(f"real input on '{line}' failed: {e}")
+    _skip(f"typing with the real keyboard in '{line}'")
     ctl.call("mp_type_password", text=text, enter=True)
 
 
@@ -115,6 +117,25 @@ def test_door(keep: bool = False) -> bool:
         hp, cp = qc.launch("steam", HOST_CTRL, "host", extra_env=env), qc.launch("steam", CLIENT_CTRL, "client", extra_env=env)
         h, c = at_menu(hp, HOST_CTRL, 0), at_menu(cp, CLIENT_CTRL, 960)
         time.sleep(1)
+
+        # A controller doesn't get at the menu while an address is typed. B closes the box like Esc, and then the menu has it back.
+        pad = Pad(c)
+        press = lambda button: (pad.press(button), time.sleep(0.3))
+        pad.let_go()
+        c.call("mp_button", label="Join by IP address")
+        ok &= _check(bool(_wait(lambda: _mp(c).get("panel_open"))), "the screen opens")
+        c.call("mp_type_address", text="10.0.0.1")
+        off = lambda: c.call("chat_state")["chat"]["actions_off"]
+        ok &= _check(bool(_wait(off, 4)), "while an address is typed, the menu gets nothing of a controller")
+        was = buttons(c)
+        press("a")
+        press("down")
+        ok &= _check(_mp(c).get("panel_open") and buttons(c) == was and c.call("chat_state")["chat"]["draft"] == "10.0.0.1", f"the box is still open ({buttons(c)})")
+        press("b")
+        ok &= _check(bool(_wait(lambda: not c.call("chat_state")["chat"]["open"] and not off(), 4)) and _mp(c).get("panel_open"), "B closes the box, but not the screen")
+        press("b")
+        ok &= _check(bool(_wait(lambda: not _mp(c).get("panel_open"), 4)), "the next B closes the screen: the menu has the controller back")
+        pad.off()
 
         h.call("mp_button", label="Host a game")
         ok &= _check(bool(_wait(lambda: _mp(h).get("panel_open"))), "the host's screen opens")
@@ -168,7 +189,7 @@ def test_door(keep: bool = False) -> bool:
         ok &= _check(bool(back) and not any("password" in s for s in shown), f"after a crash of the host it is back without being asked ({shown})")
 
         name = _wait(lambda: next((p["name"] for p in h.call("state")["net"]["peers"] if p.get("name")), None), 10)
-        winshot.key(winshot.main_window(hp.pid), 0x1B)  # Escape: the pause menu
+        Pad(h).pause_menu(True)
         ok &= _check(bool(_wait(lambda: REMOVES in buttons(h))), f"the host can remove a player ({buttons(h)})")
         h.call("mp_button", label=REMOVES)
         _wait(lambda: _mp(h).get("panel_open"))

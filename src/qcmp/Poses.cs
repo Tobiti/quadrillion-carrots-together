@@ -64,6 +64,14 @@ internal readonly record struct CreaturePose(uint Key, string? Id, Vec3 At, Quat
 
 internal static class Poses
 {
+    /// <summary>A point in space, or a direction: the same in every message that has one.</summary>
+    public static void WriteVec(this BinaryWriter w, Vec3 v) { w.Write(v.X); w.Write(v.Y); w.Write(v.Z); }
+    public static Vec3 ReadVec(this BinaryReader r) => new(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+
+    /// <summary>A rotation that is told only once: all of it, and not in 6 bytes.</summary>
+    public static void WriteQuat(this BinaryWriter w, Quat q) { w.Write(q.X); w.Write(q.Y); w.Write(q.Z); w.Write(q.W); }
+    public static Quat ReadQuat(this BinaryReader r) => new(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+
     private const int Most = (1 << 15) - 2; // even, so that 0 is exactly 0
     private const float Half = 0.70710678f; // none but the largest number of a rotation is further from 0
 
@@ -71,7 +79,7 @@ internal static class Poses
     /// others as the length is 1, and those in 15 bits each. That is less than 0.01 degrees off.</summary>
     public static void Write(BinaryWriter w, Vec3 at, Quat turn)
     {
-        w.Write(at.X); w.Write(at.Y); w.Write(at.Z);
+        w.WriteVec(at);
         ReadOnlySpan<float> q = [turn.X, turn.Y, turn.Z, turn.W];
         int largest = 0;
         for (int i = 1; i < 4; i++) if (MathF.Abs(q[i]) > MathF.Abs(q[largest])) largest = i;
@@ -85,7 +93,7 @@ internal static class Poses
 
     public static (Vec3 At, Quat Turn) Read(BinaryReader r)
     {
-        var at = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+        var at = r.ReadVec();
         ulong bits = r.ReadUInt32() | (ulong)r.ReadUInt16() << 32;
         int largest = (int)(bits >> 45) & 3;
         Span<float> q = stackalloc float[4];

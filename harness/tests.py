@@ -1,15 +1,18 @@
 """End-to-end tests: real game instances driven through the mod's control port."""
 from __future__ import annotations
 
+import contextlib
 import json
 import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import groups
 import qc
 import winshot
+from pad import Pad
 
-HOST_CTRL, CLIENT_CTRL = 28001, 28002
+HOST_CTRL, CLIENT_CTRL = qc.CTRL, qc.CTRL + 1
 
 # ---------------------------------------------------------------- one host and one client for every test
 #
@@ -25,7 +28,7 @@ _S: dict = {}
 _real_kill_all, _real_launch = qc.kill_all, qc.launch
 SHARED_ENV = {"QCMP_TIMEOUT": "4"}
 DEFAULT_TUNE = {"timeout": 4, "field_settle": 120, "field_settle_big": 300, "sim_kbps": 0, "sim_delay_ms": 0,
-                "sim_loss": 0, "join_pad_kb": 0, "save_slow_ms": 0, "bundles": True}
+                "sim_loss": 0, "join_pad_kb": 0, "save_slow_ms": 0, "bundles": True, "hold_reports": False, "carrots_unreadable": False}
 
 
 def _shared_kill_all() -> None:
@@ -83,10 +86,11 @@ def _to_menu(ctl, name: str) -> None:
 
 
 def _shared_reset():
-    """Both copies at the main menu, test knobs back to their defaults, the client not joining on its own."""
+    """Both copies at the main menu, test knobs back to their defaults, real controllers on again, the client not joining on its own."""
     hp, cp, h, c = shared_games()
     for ctl in (h, c):
         _tune(ctl, **DEFAULT_TUNE)
+        ctl.call("pad", on=False)
     _tune(c, auto_join=False)
     _both(lambda: _to_menu(h, "host"), lambda: _to_menu(c, "client"))
     return hp, cp, h, c
@@ -99,6 +103,32 @@ if SHARED:
 
 def _log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+SKIPPED: list[str] = []  # of the test that runs
+
+
+def _skip(what: str) -> None:
+    """There is nothing to test that with, or it was done in another way: the results say so instead of passing over it."""
+    SKIPPED.append(what)
+    _log(f"SKIPPED: {what}")
+
+
+def _check(cond, msg: str) -> bool:
+    _log(("ok: " if cond else "FAIL: ") + msg)
+    return bool(cond)
+
+
+def _wait(pred, timeout: float = 10.0, interval: float = 0.3):
+    """Asks until the answer is a good one, and returns that; or the last one, when the time is over."""
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        last = pred()
+        if last:
+            return last
+        time.sleep(interval)
+    return last
 
 
 def _dist(a, b) -> float:
@@ -216,6 +246,12 @@ def _world(ctl) -> dict:
     return ctl.call("state")["world"]
 
 
+def _blasts(ctl) -> dict:
+    """How many explosions this game told the others, showed for another player, and played in all (its own, theirs, and those of every game)."""
+    e = ctl.call("entities", timeout_ms=15000)
+    return {k: e[f"explosions_{k}"] for k in ("sent", "shown", "played")}
+
+
 def _sold(ctl) -> int:
     """How many carrots of the first field (35) are sold in this game's world."""
     return sum(f["sold"] for f in _world(ctl)["fields"] if f["id"] == 35)
@@ -300,6 +336,12 @@ def _carrots(ctl) -> list:
     return sorted((m["name"], m["collected"], m.get("in_ground_near"), m.get("in_ground_hash")) for m in r["managers"])
 
 
+def _repaired(*ctls) -> dict:
+    """What the carrot check has put right until now, in all these games together."""
+    all_ = [ctl.call("carrots", timeout_ms=15000) for ctl in ctls]
+    return {k[6:]: sum(r[k] for r in all_) for k in ("check_ghosts", "check_missing", "check_dug", "check_host_dug")}
+
+
 def _carrots_converge(h, c, what: str, timeout: float = 10.0) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -310,6 +352,16 @@ def _carrots_converge(h, c, what: str, timeout: float = 10.0) -> bool:
         time.sleep(0.5)
     _log(f"FAIL: carrots {what} differ: host={a} client={b}")
     return False
+
+
+def _dug(ctl) -> int:
+    return sum(m["collected"] for m in ctl.call("carrots")["managers"])
+
+
+def _all_landed(*ctls) -> None:
+    """Waits until no carrot flies any more."""
+    time.sleep(1)  # a blast launches them one after the other
+    _wait(lambda: not any(m["flying"] for ctl in ctls for m in ctl.call("carrots", timeout_ms=15000)["managers"]), 10)
 
 
 def test_carrots(keep: bool = False) -> bool:
@@ -334,12 +386,13 @@ def test_carrots(keep: bool = False) -> bool:
             ctl.call("dig", pos=spot, radius=2.0)
             _log(f"{who} dug at {[round(v, 1) for v in spot]}")
             _log(f"  {who} now: {[(m['name'], m['collected']) for m in ctl.call('carrots')['managers']]}")
-            time.sleep(3)  # carrots fly before they count as dug up
+            _all_landed(h, c)  # before that they don't count as dug up
             ok &= _carrots_converge(h, c, f"after {who} digs")
         # A blast that every game plays for itself, as those of the boss's carrots: a little apart, each digs up some the other
-        # doesn't. They are told, well before the check every 10 s would find them at its second look.
+        # doesn't. They are told: nothing for the carrot check to do.
         yaw = math.radians(h.call("state")["player"]["yaw"])
         spots = iter([(yaw + turn, ahead, up) for ahead in (6, 10, 14) for turn in (0.8, -0.8, 1.6, -1.6, 2.4, -2.4) for up in (0, -2, 2)])
+        was = _repaired(h, c)
         for what, ctls in (("the host alone", (h,)), ("the client alone", (c,)), ("both, a metre apart", (h, c))):
             for turn, ahead, up in spots:  # not everywhere do carrots grow
                 for d, ctl in enumerate(ctls, ahead):
@@ -350,6 +403,7 @@ def test_carrots(keep: bool = False) -> bool:
             _log(f"a blast of its own for {what}: {sum(m[1] for m in x)} and {sum(m[1] for m in y)} dug up")
             ok &= _check(x != y, "other ones in each game at first")
             ok &= _carrots_converge(h, c, "a moment later", timeout=5)
+        ok &= _check(_repaired(h, c) == was, f"and the carrot check did nothing: {was}, {_repaired(h, c)}")
         after = _carrots(h)
         dug = sum(a[1] for a in after) - sum(b[1] for b in before)
         _log(f"carrots dug in total: {dug}")
@@ -376,7 +430,7 @@ def test_carrots(keep: bool = False) -> bool:
 
 
 def test_tool(keep: bool = False) -> bool:
-    """Real input: each player holds the mouse button on carrots with the starting tool; both worlds must agree."""
+    """Each player uses the starting tool on carrots, the host with the real mouse, the client by controller; both worlds must agree."""
     global NEAR
     ok = True
     hp, cp, h, c = start_pair()
@@ -396,18 +450,20 @@ def test_tool(keep: bool = False) -> bool:
         time.sleep(1.5)
         for who, proc, ctl in (("host", hp, h), ("client", cp, c)):
             time.sleep(0.3)
-            before = sum(m["collected"] for m in ctl.call("carrots")["managers"])
+            before = _dug(ctl)
             inv_before = _world(ctl).get("carrots")
-            # The starting hand pulls one carrot slowly; keep holding in bursts until one comes out.
-            after = before
-            for burst in range(6):
-                winshot.mash(winshot.main_window(proc.pid), 30) if burst % 2 == 0 else winshot.hold_mouse(winshot.main_window(proc.pid), 3.0)
+            # The starting hand pulls one carrot slowly; keep going in bursts until one comes out.
+            if ctl is c:
+                Pad(c).dig(lambda: _dug(c) > before)
                 time.sleep(1.5)
-                after = sum(m["collected"] for m in ctl.call("carrots")["managers"])
-                if after > before:
-                    break
-            _log(f"{who}: {burst + 1} mouse bursts (last: {'clicks' if burst % 2 == 0 else 'hold'})")
-            inv_after = _world(ctl).get("carrots")
+            else:
+                for burst in range(6):
+                    winshot.mash(winshot.main_window(proc.pid), 30) if burst % 2 == 0 else winshot.hold_mouse(winshot.main_window(proc.pid), 3.0)
+                    time.sleep(1.5)
+                    if _dug(ctl) > before:
+                        break
+                _log(f"{who}: {burst + 1} mouse bursts (last: {'clicks' if burst % 2 == 0 else 'hold'})")
+            after, inv_after = _dug(ctl), _world(ctl).get("carrots")
             _log(f"{who} pulled with the tool: dug {after - before}, inventory carrots {inv_before} -> {inv_after}")
             winshot.capture_png(winshot.main_window(proc.pid), str(qc.RUNS / who / "tool.png"))
             if after == before:
@@ -502,7 +558,7 @@ def test_join(keep: bool = False) -> bool:
         h.call("earn", amount=50)
         h.call("field_add", id=35, amount=4)
         h.call("dig", pos=[NEAR[0], NEAR[1], NEAR[2] + 6.0], radius=2.5)
-        time.sleep(4)
+        _all_landed(h)
         hw = _world(h)
         _log(f"host progress before join: coins={hw['coins']} carrots={_carrots(h)}")
 
@@ -528,7 +584,7 @@ def test_join(keep: bool = False) -> bool:
         c.call("earn", amount=3)
         ok &= _converge(h, c, lambda w: w.get("coins"), "coins after client earns 3")
         c.call("dig", pos=[NEAR[0] + 3.0, NEAR[1], NEAR[2] + 6.0], radius=2.0)
-        time.sleep(3)
+        _all_landed(h, c)
         ok &= _carrots_converge(h, c, "after client digs")
         for i, (tag, proc) in enumerate((("host", hp), ("client", cp))):
             winshot.capture_png(winshot.main_window(proc.pid), str(qc.RUNS / tag / "join.png"))
@@ -644,7 +700,8 @@ def end_shared() -> None:
 
 def test_all(keep: bool = False, names: list[str] | None = None) -> bool:
     """Every test in one go: the shared host and client (launched once) for all of qc.SHARED_TESTS, then the tests
-    that need their own launches (bad settings), then the ones that need no game."""
+    that need their own launches (bad settings), then the ones that need no game. A test that found nothing at all to test
+    returns None: that is no pass. What one left out (_skip) stands behind its result."""
     global SHARED
     names = names or qc.SHARED_TESTS + qc.OWN_LAUNCH_TESTS + qc.OFFLINE_TESTS
     os.environ["QC_SHARED"] = "1"
@@ -653,23 +710,27 @@ def test_all(keep: bool = False, names: list[str] | None = None) -> bool:
         qc.kill_all, qc.launch = _shared_kill_all, _shared_launch
     results = {}
     try:
+        if groups.GROUP and names[0] in qc.SHARED_TESTS:
+            shared_games()  # before the first test, which may keep the other group from starting its own
         for name in names:
             if name not in qc.SHARED_TESTS and SHARED:
                 end_shared()
             _log(f"===== {name}")
+            SKIPPED.clear()
             t0 = time.time()
             try:
-                passed = bool(globals()["test_" + name](keep=False))
+                with groups.HANDS if name in qc.ONLY_ONE else contextlib.nullcontext():
+                    passed = globals()["test_" + name](keep=False)
             except Exception as e:  # noqa: BLE001
                 _log(f"FAIL: {name} raised {e!r}")
                 passed = False
-            results[name] = (passed, time.time() - t0)
-            _log(f"RESULT {name} {'PASS' if passed else 'FAIL'} {results[name][1]:.0f}s")
+            results[name] = "SKIP" if passed is None else "PASS" if passed else "FAIL"
+            _log(f"RESULT {name} {results[name]} {time.time() - t0:.0f}s" + (f" (skipped: {'; '.join(SKIPPED)})" if SKIPPED else ""))
     finally:
         if not keep:
             end_shared() if SHARED else qc.kill_all()
-    _log("SUMMARY: " + ", ".join(f"{k}={'PASS' if v else 'FAIL'}" for k, (v, _) in results.items()))
-    return all(v for v, _ in results.values())
+    _log("SUMMARY: " + ", ".join(f"{k}={v}" for k, v in results.items()))
+    return "FAIL" not in results.values()
 
 
 def test_popup(keep: bool = False) -> bool:
@@ -841,7 +902,7 @@ def test_ipjoin(keep: bool = False) -> bool:
     the host's address in the panel's box (real clicks and keys). They play together, and the friend hears it when
     the host stops. Works without Steam too. Launches its own two copies."""
     ok = True
-    port = "23456"  # not 1234: Lorenzo's own game may be using that one
+    port = str(qc.IP_PORT)
     procs = []
 
     def check(cond: bool, what: str) -> None:
@@ -857,7 +918,7 @@ def test_ipjoin(keep: bool = False) -> bool:
             _real_click(proc, ctl, label)
             return True
         except Exception as e:  # noqa: BLE001
-            _log(f"real click on '{label}' failed ({e}): pressing it")
+            _skip(f"a real click on '{label}': {e}")
             ctl.call("mp_press", label=label)
             return False
 
@@ -912,6 +973,8 @@ def test_ipjoin(keep: bool = False) -> bool:
             check(typed_real, "typing in the address box with the real keyboard")
             winshot.capture_png(cw, str(qc.RUNS / "ipclient" / "typing.png"))
             winshot.key(cw, 0x0D)
+        else:
+            _skip("typing the address with the real keyboard")
         if not typed_real:
             c.call("mp_type_address", text="127.0.0.1", enter=True)
         s = c.wait_for(lambda s: (s.get("mp") or {}).get("phase") == "Client", "client connecting by IP", timeout=10)
@@ -919,8 +982,8 @@ def test_ipjoin(keep: bool = False) -> bool:
         s = c.wait_for(lambda s: (s.get("net") or {}).get("connected") and (s.get("net") or {}).get("join", {}).get("status") == "joined"
                        and _in_gameplay(s), "client joined the host's world by IP", timeout=120)
         check(True, "the client joined by IP and loaded the host's world")
-        check(bool(_wait_until(lambda: abs(_world(h)["coins"] - _world(c)["coins"]) < 0.5, 20)), "wallet in sync")
-        check(bool(_wait_until(lambda: (p := _peer(h.call("state"), 1)) and p["in_game"], 20)), "the host sees the client in its world")
+        check(bool(_wait(lambda: abs(_world(h)["coins"] - _world(c)["coins"]) < 0.5, 20)), "wallet in sync")
+        check(bool(_wait(lambda: (p := _peer(h.call("state"), 1)) and p["in_game"], 20)), "the host sees the client in its world")
         time.sleep(1)
         winshot.capture_png(winshot.main_window(hp.pid), str(qc.RUNS / "iphost" / "together.png"))
 
@@ -930,7 +993,7 @@ def test_ipjoin(keep: bool = False) -> bool:
         time.sleep(8)
         s = c.call("state")
         check(s["scene"] == "Menu" and s["mp"]["phase"] == "Idle", "the client stays at the main menu, out of the game")
-        check(bool(_wait_until(lambda: _peer(h.call("state"), 1) is None, 10)), "the host sees the client leave")
+        check(bool(_wait(lambda: _peer(h.call("state"), 1) is None, 10)), "the host sees the client leave")
         c.call("mp_join_ip", address="127.0.0.1")
         c.wait_for(_joined, "client joined again", timeout=120)
 
@@ -945,26 +1008,13 @@ def test_ipjoin(keep: bool = False) -> bool:
     finally:
         if not keep:
             for p in procs:
-                try:
-                    p.kill()
-                except Exception:  # noqa: BLE001
-                    pass
+                qc.kill(p.pid)
     _log("PASS" if ok else "FAIL")
     return bool(ok)
 
 
 def _wait_for_field(ctl, timeout: float = 4) -> bool:
-    return bool(_wait_until(lambda: ctl.call("chat_state")["chat"]["input_off"], timeout))
-
-
-def _wait_until(pred, timeout: float, interval: float = 0.3):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        r = pred()
-        if r:
-            return r
-        time.sleep(interval)
-    return None
+    return bool(_wait(lambda: ctl.call("chat_state")["chat"]["input_off"], timeout))
 
 
 from tests_movers import *  # noqa: E402,F401,F403  robots, drones, creatures, boxes, flying carrots
@@ -998,20 +1048,14 @@ def _kill_proc(proc) -> None:
             _to_menu(h, "host")
         time.sleep(1)
         return
-    import subprocess
-    subprocess.run(["taskkill", "/F", "/PID", str(proc.pid)], capture_output=True)
+    qc.kill(proc.pid)
     time.sleep(2)
 
 
 def _start_host(fresh: bool):
     """Host to gameplay: a new game, or Continue its existing save. In a shared run the client waits at the menu."""
     if SHARED:
-        hp, cp, h, c = shared_games()
-        for ctl in (h, c):
-            _tune(ctl, **DEFAULT_TUNE)
-        _tune(c, auto_join=False)
-        _to_menu(c, "client")
-        _to_menu(h, "host")
+        hp, _, h, _ = _shared_reset()
     else:
         hp = qc.launch("host", HOST_CTRL, "host")
         h = qc.Ctl(HOST_CTRL).connect(120)
@@ -1061,20 +1105,24 @@ def _start_client():
     return cp, c
 
 
-def _check(cond: bool, msg: str) -> bool:
-    _log(("ok: " if cond else "FAIL: ") + msg)
-    return cond
+def _sell_point(ctl, near) -> dict:
+    """The nearest sell point that is open."""
+    return min((s for s in ctl.call("list2", kind="sellpoint")["items"] if s["unlocked"]), key=lambda s: _dist(s["pos"], near))
 
 
-def _wait(pred, timeout: float = 10.0, interval: float = 0.5):
-    deadline = time.time() + timeout
-    last = None
-    while time.time() < deadline:
-        last = pred()
-        if last:
-            return last
-        time.sleep(interval)
-    return last
+def _comes_back(c, was: int) -> None:
+    """Until the client is in the host's world again; was: its reconnects before."""
+    c.wait_for(lambda s: s["net"]["reconnects"] > was and _joined(s), "client is back", timeout=240)
+    time.sleep(1.5)
+
+
+def _finish_field(h, c, fid: int = 35) -> bool:
+    """Everything of this field is sold, and its key pillar is up."""
+    at = lambda ctl: next(f for f in _world(ctl)["fields"] if f["id"] == fid)
+    h.call("field_add", id=fid, amount=max(0, at(h)["total"] - at(h)["sold"]))
+    done = _check(bool(_wait(lambda: at(h)["complete"] and at(c)["complete"], 10)), f"field {fid} complete for both")
+    time.sleep(1.5)
+    return done
 
 
 def test_inventory(keep: bool = False) -> bool:
@@ -1160,8 +1208,7 @@ def test_inventory(keep: bool = False) -> bool:
             """The client notices that it is cut off, and gets through again."""
             c.wait_for(lambda s: s["net"].get("lost"), "client notices", timeout=30)
             _tune(c, sim_kbps=0, sim_loss=0)
-            c.wait_for(lambda s: s["net"]["reconnects"] > r0 and _joined(s), "client is back", timeout=240)
-            time.sleep(1.5)
+            _comes_back(c, r0)
 
         me = h.call("state")["player"]["pos"]
         gate = sorted((g for g in h.call("list", kind="gate")["items"] if not g["unlocked"]), key=lambda g: _dist(g["pos"], me))[0]["id"]
@@ -1181,7 +1228,7 @@ def test_inventory(keep: bool = False) -> bool:
         ok &= _check(ci["source"] == "host" and ci["keys"] == 4 and ci["carrots"] == 4, f"and its key is back (source={ci['source']} keys={ci['keys']} carrots={ci['carrots']})")
 
         # The connection breaks in the middle of a sale: out of the bag, not paid yet. The carrots are back, or they are sold.
-        point = min((s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"]), key=lambda s: _dist(s["pos"], me))
+        point = _sell_point(h, me)
         beside = [p + d for p, d in zip(point["pos"], (2, 1, 2))]
         hosts_copy = lambda: h.call("players")["players"][pid]["carrots"]
         c.call("teleport", pos=beside)
@@ -1237,9 +1284,8 @@ def test_inventory(keep: bool = False) -> bool:
 
 # ---------------------------------------------------------------- buying and picking up
 
-def _press_e_at(proc, ctl, target, stand_dist: float = 1.8, eye: float = 1.6) -> bool:
-    """Real input: stand next to target (trying four sides), look at it and press E. True if something happened
-    according to done()."""
+def _press_x_at(ctl, target, stand_dist: float = 1.8, eye: float = 1.6):
+    """Stands next to target, looks at it and presses the controller's button to use things, from one of four sides at a time."""
     import math
     for side in range(4):
         a = math.radians(side * 90)
@@ -1252,7 +1298,7 @@ def _press_e_at(proc, ctl, target, stand_dist: float = 1.8, eye: float = 1.6) ->
         pitch = math.degrees(math.atan2(p[1] + eye - target[1], math.hypot(dx, dz)))
         ctl.call("look", yaw=yaw, pitch=pitch)
         time.sleep(0.3)
-        winshot.key(winshot.main_window(proc.pid), ord("E"), hold=0.12)
+        Pad(ctl).press("x", 120)
         yield side
 
 
@@ -1273,12 +1319,12 @@ def test_purchases(keep: bool = False) -> bool:
         coins0 = _world(h)["coins"]
         tools0 = _objects(h)["tools_unlocked"]
         how = None
-        for side in _press_e_at(hp, h, slot["interact_pos"]):
+        for side in _press_x_at(h, slot["interact_pos"]):
             if _wait(lambda: slot["tool"] in _objects(h)["tools_unlocked"], timeout=4):
-                how = f"real E press (side {side})"
+                how = f"the button to use things (side {side})"
                 break
         if how is None:
-            _log("  E press didn't buy it (blocked view?); using the slot's Interact")
+            _skip("buying a tool with the button (blocked view?): the slot's Interact")
             h.call("buy_tool", tool=slot["tool"])
             if _wait(lambda: slot["tool"] in _objects(h)["tools_unlocked"], timeout=6):
                 how = "Interact call"
@@ -1306,12 +1352,7 @@ def test_purchases(keep: bool = False) -> bool:
 
         # ---- keys: the game's keys come from field key pillars once a field is complete (loose keys can't appear
         # in this game version: GameConfig.KeyPrefab is empty). Complete a field together, then the client takes the key.
-        fields = _world(h)["fields"]
-        f = next(f for f in fields if f["id"] == 35)
-        h.call("field_add", id=35, amount=max(0, f["total"] - f["sold"]))
-        ok &= _check(bool(_wait(lambda: all(next(x for x in _world(ctl)["fields"] if x["id"] == 35)["complete"] for ctl in (h, c)), timeout=10)),
-                     "field 35 complete for both")
-        time.sleep(1.5)  # pillar activation animation
+        ok &= _finish_field(h, c)
         pillar = next((p for p in c.call("pillars")["items"] if p["field"] == 35), None)
         _log(f"field 35 key pillar on the client: {pillar}")
         if pillar is None:
@@ -1319,12 +1360,12 @@ def test_purchases(keep: bool = False) -> bool:
         else:
             hk0, ck0 = _world(h)["keys"], _world(c)["keys"]
             how = None
-            for side in _press_e_at(cp, c, pillar["interact_pos"], stand_dist=1.6):
+            for side in _press_x_at(c, pillar["interact_pos"], stand_dist=1.6):
                 if _wait(lambda: _world(c)["keys"] > ck0, timeout=4):
-                    how = f"real E press (side {side})"
+                    how = f"the button to use things (side {side})"
                     break
             if how is None:
-                _log("  E press didn't take it; using the pillar's Interact")
+                _skip("taking the field key with the button: the pillar's Interact")
                 c.call("claim_pillar", field=35)
                 if _wait(lambda: _world(c)["keys"] > ck0, timeout=6):
                     how = "Interact call"
@@ -1362,3 +1403,6 @@ from tests_modemotes import *  # noqa: E402,F401,F403  emotes, sounds and messag
 from tests_mods import *  # noqa: E402,F401,F403  the Mods page, same-mods check
 from tests_worlds import *  # noqa: E402,F401,F403  worlds that change under a session, players who go away
 from tests_door import *  # noqa: E402,F401,F403  the password of a game hosted by IP address, removing players
+from tests_pad import *  # noqa: E402,F401,F403  both play by controller, without a window in front
+from tests_update import *  # noqa: E402,F401,F403  "Update now", and the setup that the game starts
+from tests_copies import *  # noqa: E402,F401,F403  the copies of a host's world, putting one back

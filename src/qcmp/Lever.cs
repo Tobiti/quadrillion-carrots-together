@@ -12,8 +12,8 @@ namespace Qcmp;
 internal static unsafe partial class Sync
 {
     private static nint _replantLeverClass, _leverInteract, _leverOrig, _replantLostOrig, _cargoByFieldOrig;
-    private static Dictionary<int, int>? _carriedByOthers; // of each field; only while the lever works
-    private static int _leverPlanted;
+    private static Dictionary<int, int>? _carriedByOthers; // of each field. kept: only while the lever works
+    private static int _leverPlanted; // kept: each pull starts at none
 
     private static void InitLever()
     {
@@ -39,7 +39,14 @@ internal static unsafe partial class Sync
     private static int ReplantLostHook(nint self, nint method)
     {
         _leverPlanted = 0;
-        try { if (_net is not { IsHost: false }) _carriedByOthers = CarriedByOthers(); }
+        try
+        {
+            if (_net is not { IsHost: false })
+            {
+                SettleUnreported();
+                _carriedByOthers = CarriedByOthers();
+            }
+        }
         catch (Exception e) { Log.Error("ReplantLostCarrots hook", e); return 0; } // rather none than some of them twice
         try { _leverPlanted = ((delegate* unmanaged<nint, nint, int>)_replantLostOrig)(self, method); }
         finally { _carriedByOthers = null; }
@@ -53,9 +60,10 @@ internal static unsafe partial class Sync
     private static nint CargoByFieldHook(nint self, nint method)
     {
         var counts = ((delegate* unmanaged<nint, nint, nint>)_cargoByFieldOrig)(self, method);
-        if (_carriedByOthers != null && counts != 0)
-            foreach (var (field, n) in _carriedByOthers)
-                if (field < *(long*)(counts + 0x18)) ((int*)(counts + 0x20))[field] += n;
+        if (_carriedByOthers == null) return counts;
+        var of = Il2Cpp.ArraySpan<int>(counts);
+        foreach (var (field, n) in _carriedByOthers)
+            if ((uint)field < (uint)of.Length) of[field] += n;
         return counts;
     }
 
@@ -75,12 +83,15 @@ internal static unsafe partial class Sync
     /// counted it: something picked up a moment later is in the ground again.</summary>
     private static void OthersNeedThisWorld()
     {
-        ForgetLooseCarrots(); // carrots followed until now may be planted again
+        // Nobody will hear any more that they were too late for a carrot. What was paid twice until now goes back all the same.
+        foreach (var player in Late.Select(l => l.Player).Distinct().ToList()) SettleLate(player);
+        float owed = _coinsOwed;
+        Forget(When.CarrotsPlanted);
+        _coinsOwed = owed;
         var inWorld = OtherPlayers();
-        // The copy with the higher revision counts. A player's own goes up by one with every change, far behind the time in ms.
         foreach (var p in inWorld)
             if (_net!.Peers.TryGetValue(p.id, out var peer) && InvOf(peer) is { } inv)
-                inv.Rev = Math.Max(inv.Rev + 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                inv.Outrank();
         HostWorldChanged();
         Log.Info($"lever: {_leverPlanted} carrots and mandragoras are back; {inWorld.Count} player(s) load the world again");
         if (inWorld.Count > 0) Chat.Notice(Tr("The lever changed the whole world: the others load it again now."));

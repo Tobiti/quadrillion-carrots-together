@@ -76,7 +76,7 @@ middle of a game.
 ## Install
 
 You need Windows and your own copy of the game on Steam. This version is for game build 27552034 (20 December 2026);
-after a game update that it doesn't know, the mod says so and stays off until there is a new version.
+after a game update that it doesn't know, the mod says so, stays off, and asks whether to look for a newer version.
 
 1. Download `QCMP-Setup.exe` from the [latest release](../../releases/latest).
 2. Run it and press **Install**. It finds the game through Steam, and **Change** picks another folder. Windows may warn
@@ -86,15 +86,24 @@ after a game update that it doesn't know, the mod says so and stays off until th
 
 ![The setup](docs/images/setup.jpg)
 
-**Updates:** run the same setup again. It looks for the newest version here on GitHub, shows it beside the one you have, and
-installs it; your settings are kept. Everyone who plays together needs the same version. The setup also repairs the mod
+**Updates:** press **Update now** in the game, the last line of the **Multiplayer** screen. It downloads the newest version from
+here; then the game closes, the update is installed, and the game starts again through Steam. Your world is saved first, and if
+friends are playing in it, you're asked before their game ends. Your settings are kept. Everyone who plays together needs the same version.
+
+When you open the Multiplayer screen, the mod asks GitHub once per start of the game whether there is a newer version. GitHub then sees
+your IP address and the version you have, as with any web page. Turn that off under **Options** (or `update_check = 0`): then the
+line says **Look for updates** and asks when you press it. Nothing is downloaded before you press **Update now**, and only what
+GitHub lists, with its checksum, is installed.
+
+Or run the setup again: it shows the newest version beside the one you have and installs it. It also repairs the mod
 and uninstalls it, which Windows' Installed apps can do too.
 
 Playing together through Steam has been tried out with a friend, and works. If something goes wrong for you, please open an
 issue.
 
 By hand: unzip `QCMP-mod.zip` into the game folder (Steam: right-click the game > Manage > Browse local files), so that
-`version.dll` sits next to `Quadrillion_Carrots.exe` with the `QCMP` folder beside it. To uninstall, delete those two.
+`version.dll` sits next to `Quadrillion_Carrots.exe` with the `QCMP` folder beside it. To uninstall, delete those two;
+first move the [copies of your world](#copies-of-your-world) out of `QCMP\world-copies` if you want to keep them.
 
 ## Play
 
@@ -117,9 +126,12 @@ works like the game's Settings: Q and E change the tab, Esc goes back.
   high five or hug) and give them up to 10 of your carrots. What they have no room for stays with you. Change the key in
   the game's Settings, at the bottom of the Controls tab. With emotes from mods the wheel gets more pages: turn them with
   the mouse wheel. **Try an emote** on the Character tab shows each one on your animal.
+  With a controller: **up on the D-pad** opens the wheel and agrees to a high five or hug. Point with a stick, **A** chooses,
+  **B** closes, **LB** and **RB** turn the pages. Or hold up, point with the right stick and let go. `emote_button` in
+  `qcmp.ini` sets another button.
 - **Versions:** everyone needs the same mod version (on the Play tab). Joining a host with another version
-  says which version the host has and where to get the newest. This fork and the original mod don't play together, whatever
-  their versions.
+  says which version the host has and where to get the newest, or press **Update now** there. This fork and the
+  original mod don't play together, whatever their versions.
 - While you play in a friend's world, saves go to `QCMP\client-save`; your own save is untouched and comes back
   when you return to the main menu. Going to the main menu, or **Leave**, takes you out of their game; join again to come back.
 
@@ -178,9 +190,10 @@ where you can also type values in between (with a point: `1.5`).
 | `chat` | 0 or 1 | 1 | In-game chat |
 | `emotes` | 0 or 1 | 1 | Emotes and interactions. At 0 there is no wheel, and nobody can pat or hug you or give you carrots |
 | `own_body` | 0 or 1 | 1 | Your own animal in first person: its paws on the tools, its body when you look down |
+| `update_check` | 0 or 1 | 1 | Ask GitHub for a newer version when you open the Multiplayer screen, once per start |
 
 - In multiplayer the **host's** gameplay options count for everyone. Friends see them in their screen but can't change
-  them, and get their own back when they leave. The last six settings are each player's own.
+  them, and get their own back when they leave. The last seven settings are each player's own.
 - **The coins are real:** what you earn, save or lose through the multipliers goes into the host's saved world and stays
   there, also after you turn the options off. Copy your save first if that matters to you.
 - An option a game update broke shows "not available" and does nothing; the log says why.
@@ -249,6 +262,27 @@ You are recognised by `qcmp-player-id.txt` next to it; keep that file if you mov
 If someone doesn't come back, the host can have their things: in the world, open the Multiplayer screen, choose **Take over
 an absent player's things** and then the player. Should they return after all, they start with an empty inventory.
 
+## Copies of your world
+
+What friends do in your world goes into your save. So when you host, the mod first copies your world, as it was last saved, to
+`QCMP\world-copies` in the game folder: a folder named after the date and time, with `World.bin` and, if friends were there
+before, the `qcmp-players-<run>.json` that belongs to it. The last ten copies stay, and the first of each day for a week. Rename
+a folder and the mod never deletes it. If a copy can't be made, you can host all the same, and the game tells you.
+Setup's uninstall leaves the copies where they are.
+
+To put one back:
+
+1. Close the game.
+2. Open `%USERPROFILE%\AppData\LocalLow\OWN IT SOLUTIONS\Quadrillion Carrots\Game` and copy what is in there somewhere else, in
+   case you want it again.
+3. Delete the `qcmp-players-....json` files there, and copy everything from the copy's folder over it, so that it replaces
+   `World.bin`.
+4. Start the game and press Continue. If Steam asks which files to use, choose the ones on this PC.
+
+The game itself keeps the three states before the last save, in `Quadrillion Carrots.recovery` beside `Quadrillion Carrots`. They
+are often only minutes old. Leave them alone: the game takes the newest of them by itself when `World.bin` is missing or broken,
+so replace that file, don't just delete it. Friends' own PCs remember what they have: what they picked up since then they keep.
+
 ## When something goes wrong
 
 - **Lost connection:** after 15 seconds without hearing from each other (`timeout` in `qcmp.ini`), the game
@@ -264,7 +298,9 @@ an absent player's things** and then the player. Should they return after all, t
   are corrected within a couple of seconds.
 - **Settings mistakes** (unknown role, a UDP port that's taken, a host name that doesn't exist) never stop the
   game: it runs as single player and the Multiplayer screen says what's wrong.
-- Logs are in `QCMP\logs` (the last 30 starts).
+- Logs are in `QCMP\logs` (the last 30 starts). To send them to somebody, press **Pack the logs for sending** under
+  **Options**: it puts a zip on your desktop (on a Steam Deck: in the `QCMP` folder). Names, IP addresses, Steam numbers, the
+  Windows user name and the chat aren't in it.
 
 ## Under the hood
 

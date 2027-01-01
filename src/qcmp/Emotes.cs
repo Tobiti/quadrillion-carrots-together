@@ -5,8 +5,8 @@ namespace Qcmp;
 
 /// <summary>
 /// Emotes and interactions in the game (EmoteNode.cs has the rules): the wheel, opened with emote_key and used with the
-/// mouse (EmoteWheel.cs draws it), who the player is looking at, and the lines on screen. The window's messages come from
-/// Chat.cs, which also keeps the game's input off while the wheel is open. Main thread, except Key and Mouse.
+/// mouse, or with a controller (EmoteWheel.cs draws it), who the player is looking at, and the lines on screen. The window's
+/// messages come from Chat.cs, which also keeps the game's input off while the wheel is open. Main thread, except Key and Mouse.
 /// </summary>
 internal static unsafe class Emotes
 {
@@ -166,14 +166,14 @@ internal static unsafe class Emotes
         _testPoint = -1;
     }
 
-    private const int VK_ESCAPE = 0x1B, VK_PRIOR = 0x21, VK_NEXT = 0x22, VK_LEFT = 0x25, VK_RIGHT = 0x27, Accept = -1, HoldMs = 300, Empty = -2;
+    private const int VK_ESCAPE = 0x1B, VK_PRIOR = 0x21, VK_NEXT = 0x22, VK_LEFT = 0x25, VK_RIGHT = 0x27, Accept = -1, Empty = -2;
     private const uint WM_KEYDOWN = 0x100, WM_KEYUP = 0x101, WM_CHAR = 0x102, WM_SYSKEYDOWN = 0x104, WM_SYSKEYUP = 0x105,
         WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_RBUTTONUP = 0x205, WM_MOUSEWHEEL = 0x20A;
 
     /// <summary>emote_key in qcmp.ini, as a virtual-key code (Config.KeyOf).</summary>
     public static int OpenKey = 'B';
     public static bool WheelOpen => _open;
-    /// <summary>The slice the mouse is on, or below 0: in the middle, or on a slice without an emote.</summary>
+    /// <summary>The slice the mouse or the stick points at, or below 0: in the middle, or on a slice without an emote.</summary>
     public static int Pointed => _point;
     private static volatile bool _open, _free, _held, _cursorFree;
     private static volatile int _picked, _point = -1;
@@ -207,7 +207,7 @@ internal static unsafe class Emotes
         if (msg == WM_KEYUP && key == OpenKey)
         {
             // Held down, it chooses when it's let go; after a short press the wheel stays open for a click.
-            if (_open && _held && Environment.TickCount64 - _openedMs > HoldMs) Pick();
+            if (_open && _held && Environment.TickCount64 - _openedMs > PadWheel.HoldMs) Pick();
             _held = false;
         }
         if (!_open)
@@ -215,9 +215,7 @@ internal static unsafe class Emotes
             if (msg != WM_KEYDOWN || key != OpenKey || !_free || _held) return false;
             _held = true; // the key repeats while it's down
             if (Node.Question != null) { _picked = Accept; return true; }
-            _all = Choices();
-            (_page, _point, _rolled, _openedMs) = (0, -1, 0, Environment.TickCount64);
-            _open = true;
+            OpenWheel(byPad: false);
             return true;
         }
         if (msg == WM_KEYDOWN && (key == OpenKey && !_held || key == VK_ESCAPE))
@@ -246,6 +244,13 @@ internal static unsafe class Emotes
         return true;
     }
 
+    private static void OpenWheel(bool byPad)
+    {
+        _all = Choices();
+        (_page, _point, _rolled, _openedMs, _byPad) = (0, -1, 0, Environment.TickCount64, byPad);
+        _open = true;
+    }
+
     private static void Pick()
     {
         int point = _point;
@@ -260,6 +265,67 @@ internal static unsafe class Emotes
         else { _note = Tr("Nobody is in front of you."); _noteUntilMs = Environment.TickCount64 + NoteMs; }
     }
 
+    /// <summary>emote_button in qcmp.ini: which of Config.EmoteButtons opens the wheel, below 0 for none.</summary>
+    public static int OpenButton;
+    private static volatile bool _byPad; // the wheel was opened with the controller, and is used with it
+    private static readonly PadWheel PadKeys = new();
+    private static (string Choose, string Before, string Next) _padNames;
+    private static bool _padBroken;
+
+    /// <summary>Every frame, after SetFree. A controller sends the window no messages, so it is asked, but only while the wheel can be
+    /// opened or was opened with it. typing: in the chat or a box. The game gets nothing of the controller then either, and B is Esc:
+    /// without it, somebody with only a controller would be stuck.</summary>
+    public static void PadTick(bool typing)
+    {
+        bool mine = _open && _byPad, off = typing || Controller.GameIsOff;
+        if (_padBroken || !off && (OpenButton < 0 || !mine && (_open || !_free))) { PadKeys.Forget(); return; }
+        try
+        {
+            long now = Environment.TickCount64;
+            nint pad = Controller.Current();
+            if (pad == 0) // none there, or it was unplugged
+            {
+                PadKeys.Forget();
+                if (mine) _open = false;
+                Controller.GameBack();
+                return;
+            }
+            var down = Controller.Down(pad, OpenButton, all: mine || off);
+            var act = PadKeys.Step(mine || typing, down, now);
+            if (typing)
+            {
+                if (act == PadWheel.Act.Close && (down & PadWheel.Keys.Close) != 0) Chat.Close();
+                Controller.KeepGameOff();
+                return;
+            }
+            switch (act)
+            {
+                case PadWheel.Act.Open when _free && Controller.PlayerWalks():
+                    if (Node.Question != null) _picked = Accept;
+                    else { _padNames = Controller.Names(pad); OpenWheel(byPad: true); }
+                    break;
+                case PadWheel.Act.Choose when _point >= 0: Pick(); break;
+                case PadWheel.Act.LetGo: Pick(); break;
+                case PadWheel.Act.Close: _open = false; break;
+                case PadWheel.Act.Before: Turn(-1); break;
+                case PadWheel.Act.Next: Turn(1); break;
+            }
+            if (!(_open && _byPad) && !off) return;
+            var (x, y) = Controller.Stick(pad);
+            bool open = _open && _byPad;
+            if (!open && PadKeys.Done(down, x, y, now)) { Controller.GameBack(); return; }
+            Controller.KeepGameOff(); // also until the button that closed it is let go: a menu that changes meanwhile switches the game's on again
+            if (open && PadWheel.Slice(x, y, Slices) is int slice) _point = slice < OnPage.Length ? slice : Empty;
+        }
+        catch (Exception e)
+        {
+            _padBroken = true;
+            Log.Error("the emote wheel with a controller (left out; the keyboard still works)", e);
+            if (_byPad) _open = false;
+            try { Controller.GameBack(); } catch { }
+        }
+    }
+
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point p);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
@@ -268,26 +334,27 @@ internal static unsafe class Emotes
     [DllImport("user32.dll")] private static extern bool GetClientRect(nint hwnd, out Rect r);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
 
-    /// <summary>Every frame: the mouse pointer is free while the wheel is open, and says which slice is meant.
-    /// playing: no menu is up, which would want the pointer for itself.</summary>
+    /// <summary>Every frame: the mouse pointer is free while the wheel is open, and says which slice is meant (with a controller, the
+    /// stick does). playing: no menu is up, which would want the pointer for itself.</summary>
     public static void PointTick(nint window, bool playing)
     {
-        if (_open != _cursorFree)
+        bool open = _open && !_byPad;
+        if (open != _cursorFree)
         {
-            _cursorFree = _open;
+            _cursorFree = open;
             _testPoint = -1;
-            int locked = _open ? 0 : 1;
-            byte visible = _open ? (byte)1 : (byte)0;
+            int locked = open ? 0 : 1;
+            byte visible = open ? (byte)1 : (byte)0;
             var cursor = Il2Cpp.Class("UnityEngine.CoreModule", "UnityEngine", "Cursor");
             if (playing) { Il2Cpp.Invoke(Il2Cpp.Method(cursor, "set_lockState", 1), 0, (nint)(&locked)); Il2Cpp.Invoke(Il2Cpp.Method(cursor, "set_visible", 1), 0, (nint)(&visible)); }
-            if (_open && GetForegroundWindow() == window && Centre(window) is var (x, y, _)) SetCursorPos(x, y);
+            if (open && GetForegroundWindow() == window && Centre(window) is var (x, y, _)) SetCursorPos(x, y);
         }
-        if (!_open) return;
+        if (!open) return;
         if (_testPoint != -1) _point = _testPoint;
         else if (GetForegroundWindow() == window && GetCursorPos(out var p) && Centre(window) is var (x, y, height))
         {
             float dx = p.X - x, dy = y - p.Y;
-            int slices = Slices, slice = ((int)MathF.Round(MathF.Atan2(dx, dy) / MathF.Tau * slices) + slices) % slices;
+            int slice = PadWheel.At(dx, dy, Slices);
             _point = MathF.Sqrt(dx * dx + dy * dy) < 0.07f * height ? -1 : slice < OnPage.Length ? slice : Empty;
         }
         else _point = -1;
@@ -308,7 +375,11 @@ internal static unsafe class Emotes
         string page = Pages == 1 ? "" : $"\n<size=75%>{Trf($"Page {_page + 1} of {Pages}")}</size>";
         int point = _point;
         if (point < 0 || point >= OnPage.Length)
-            return $"<b>{Tr("Emotes")}</b>\n<size=75%>{Tr("Point at one\nand click")}</size>{page}" + (page.Length > 0 ? $"\n<size=75%>{Tr("Mouse wheel: next page")}</size>" : "");
+        {
+            string how = _byPad ? Trf($"Point with a stick\nand press {_padNames.Choose}") : Tr("Point at one\nand click");
+            string turn = _byPad ? Trf($"{_padNames.Before} and {_padNames.Next}: other pages") : Tr("Mouse wheel: next page");
+            return $"<b>{Tr("Emotes")}</b>\n<size=75%>{how}</size>{page}" + (page.Length > 0 ? $"\n<size=75%>{turn}</size>" : "");
+        }
         byte emote = OnPage[point];
         string hint = ModEmotes.Get(emote)?.Text("hint") is { Length: > 0 } own ? $"\n<size=75%>{Menu.Plain(own)}</size>" : "";
         string with = Emote.Alone(emote) ? "" : InFront() is not byte id ? Tr("Stand in front of another player")
@@ -322,7 +393,7 @@ internal static unsafe class Emotes
         if (_open) return "";
         if (_free && Node.Question is var (from, emote, _))
         {
-            string name = Menu.Plain(Node.NameOf(from)), key = $"<b>{Config.KeyName(OpenKey)}</b>";
+            string name = Menu.Plain(Node.NameOf(from)), key = $"<b>{OpenName()}</b>";
             if (ModEmotes.Get(emote) is { } mod)
             {
                 string question = mod.Text("question") is { Length: > 0 } own ? Menu.Plain(own).Replace("{0}", name) : $"{name}: {NameOf(emote)}";
@@ -332,6 +403,9 @@ internal static unsafe class Emotes
         }
         return Environment.TickCount64 < _noteUntilMs ? Menu.Plain(_note) : "";
     }
+
+    /// <summary>The key or the button that opens the wheel, for what the player used last.</summary>
+    private static string OpenName() => !_padBroken && OpenButton >= 0 && Controller.InUse() ? Controller.OpenerName(Controller.Current(), OpenButton) : Config.KeyName(OpenKey);
 
     // ---------------------------------------------------------------- changing its key, in Settings
 
@@ -405,9 +479,13 @@ internal static unsafe class Emotes
                 Menu.PressKeyButton();
                 break;
             case "emote_bindings":
-                // The keys the game itself uses, from its input actions: emote_key must not be one of them.
+                // The keys the game itself uses, from its input actions: emote_key must not be one of them. "pad": the same for a
+                // controller and emote_button, as "map/button", since the game's menus use nearly all of them.
                 w.WriteStartArray("keys");
                 foreach (var k in GameKeys()) w.WriteStringValue(k);
+                w.WriteEndArray();
+                w.WriteStartArray("pad");
+                foreach (var b in GameButtons()) w.WriteStringValue(b);
                 w.WriteEndArray();
                 return true;
             case "emote_state":
@@ -430,6 +508,12 @@ internal static unsafe class Emotes
         ModSounds.WriteState(w);
         w.WriteBoolean("free", _free);
         w.WriteBoolean("open", _open);
+        w.WriteBoolean("by_pad", _open && _byPad);
+        w.WriteNumber("point", _point);
+        w.WriteString("button", OpenButton < 0 ? Config.NoButton : Config.EmoteButtons[OpenButton]);
+        w.WriteString("open_name", OpenName());
+        w.WriteBoolean("actions_off", Controller.GameIsOff);
+        w.WriteBoolean("walks", Controller.PlayerWalks());
         w.WriteBoolean("ready", Node.Known);
         w.WriteString("text", BoxText());
         w.WriteNumber("in_front", InFront() ?? -1);
@@ -446,16 +530,34 @@ internal static unsafe class Emotes
         return true;
     }
 
-    private static List<string> GameKeys()
+    /// <summary>The game's input actions, as JSON.</summary>
+    private static IEnumerable<string> GameActions()
     {
         var asset = Il2Cpp.Class("Unity.InputSystem", "UnityEngine.InputSystem", "InputActionAsset");
-        var all = Il2Cpp.Method(Il2Cpp.Class("UnityEngine.CoreModule", "UnityEngine", "Resources"), "FindObjectsOfTypeAll", "System.Type");
         var toJson = Il2Cpp.Method(asset, "ToJson", 0);
+        return Probe.AllLoaded(asset).Select(a => Il2Cpp.ReadString(Il2Cpp.Invoke(toJson, a)) ?? "");
+    }
+
+    private static SortedSet<string> GameButtons()
+    {
+        var found = new SortedSet<string>();
+        foreach (var json in GameActions().Where(j => j.Length > 0))
+        {
+            using var asset = JsonDocument.Parse(json);
+            foreach (var map in asset.RootElement.GetProperty("maps").EnumerateArray())
+                foreach (var binding in map.GetProperty("bindings").EnumerateArray())
+                    if (binding.GetProperty("path").GetString() is { } path && path.Contains("Gamepad") && path.IndexOf('/') is > 0 and var at)
+                        found.Add($"{map.GetProperty("name").GetString()}{path[at..]}");
+        }
+        return found;
+    }
+
+    private static List<string> GameKeys()
+    {
         const string path = "<Keyboard>/";
         var keys = new SortedSet<string>();
-        foreach (var a in Il2Cpp.ArrayItems(Il2Cpp.Invoke(all, 0, Il2Cpp.TypeObject(asset))))
+        foreach (var json in GameActions())
         {
-            var json = Il2Cpp.ReadString(Il2Cpp.Invoke(toJson, a)) ?? "";
             for (int i = 0; (i = json.IndexOf(path, i, StringComparison.Ordinal)) >= 0;)
             {
                 i += path.Length;

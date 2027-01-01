@@ -8,11 +8,9 @@ namespace Qcmp;
 /// of their own: collectables, tools lying around, zones, the giant carrot.
 /// The game counts an objective for what its own player does, so a key one player took stayed to be taken for the others.
 /// Whoever gets a step further tells the others how much it adds to which step: the sum is the same in any order.
-/// The game's names here are the scrambled ones of build 27552034: these classes are newer than the readable build.
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvObjective = (Ev)26, EvPickedUp = (Ev)27, EvZoneUnlocked = (Ev)28, EvPropPulled = (Ev)29;
 
     // TutorialCondition
     private const int CarrotsPicked = 0, CarrotsSold = 1, UpgradeBought = 2, FieldKeyTaken = 4, PlaceKeyTaken = 6, GateOpened = 7, StoodUp = 11;
@@ -22,8 +20,8 @@ internal static unsafe partial class Sync
         _tutorialRunClass;
     private static int _worldTutorialOff, _tutorialRunOff, _runConfigOff, _runProgressOff, _configStepsOff, _stepIdOff, _stepConditionOff, _stepTargetOff, _countsOff,
         _gateIdsOff, _collectedOff, _toolTakenOff, _propHarvestedOff, _propHealthOff, _propWaitOff, _propDelayOff, _propSaveHarvestedOff;
-    private static float _nextObjectiveCheck, _nextPropSend, _propDamage;
-    private static nint _prop; // a handle: the giant carrot pulled at here, _propDamage of it not sent yet
+    private static float _nextObjectiveCheck, _nextPropSend, _propDamage; // kept: with _prop
+    private static nint _prop; // a handle: the giant carrot pulled at here, _propDamage of it not sent yet. kept: not sent if it's gone
 
     private static void InitObjectives()
     {
@@ -40,22 +38,22 @@ internal static unsafe partial class Sync
         _stepIdOff = Il2Cpp.FieldOffset(step, "Id");
         _stepConditionOff = Il2Cpp.FieldOffset(step, "Condition");
         _stepTargetOff = Il2Cpp.FieldOffset(step, "TargetCount");
-        _countsOff = Il2Cpp.FieldOffset(progress, "Counts");
+        _countsOff = Il2Cpp.TableField<nint, int>(progress, "Counts");
         _gateIdsOff = Il2Cpp.FieldOffset(progress, "UnlockedGateIds");
         _currentStep = Il2Cpp.Method(_tutorialRunClass, "get_CurrentStep", 0);
-        _keyReport = Il2Cpp.Method(service, "ckp", 1);  // a key was taken from this pillar
-        _gateReport = Il2Cpp.Method(service, "ckq", 1); // this gate was opened
-        _report = Il2Cpp.Method(_tutorialRunClass, "cju", 4);
+        _keyReport = Il2Cpp.Method(service, "ReportKeyTaken", 1);  // a key was taken from this pillar
+        _gateReport = Il2Cpp.Method(service, "ReportGateOpened", 1); // this gate was opened
+        _report = Il2Cpp.Method(_tutorialRunClass, "Report", 4);
         _reportOrig = Hooks.Install(_report, (nint)(delegate* unmanaged<nint, int, int, nint, nint, nint, void>)&ReportHook, "TutorialRun report");
 
         _collectableClass = Il2Cpp.Class(asm, ns, "Collectable");
         _collectedOff = Il2Cpp.FieldOffset(_collectableClass, "<IsCollected>k__BackingField");
-        _collect = Il2Cpp.Method(_collectableClass, "bdz", 0);
+        _collect = Il2Cpp.Method(_collectableClass, "Collect", 0);
         _collectOrig = Hooks.Install(_collect, (nint)(delegate* unmanaged<nint, nint, void>)&CollectHook, "Collectable collected");
         _toolPickupClass = Il2Cpp.Class(asm, ns, "ToolPickup");
         _toolTakenOff = Il2Cpp.FieldOffset(_toolPickupClass, "_isCollected");
-        _toolHide = Il2Cpp.Method(_toolPickupClass, "cjd", 0);
-        _toolTake = Il2Cpp.Method(_toolPickupClass, "cjc", 0);
+        _toolHide = Il2Cpp.Method(_toolPickupClass, "Hide", 0);
+        _toolTake = Il2Cpp.Method(_toolPickupClass, "Collect", 0);
         _toolTakeOrig = Hooks.Install(_toolTake, (nint)(delegate* unmanaged<nint, nint, void>)&ToolTakeHook, "ToolPickup taken");
         _zoneClass = Il2Cpp.Class(asm, ns, "Zone");
         _zoneUnlock = Il2Cpp.Method(_zoneClass, "Unlock", 1);
@@ -67,10 +65,10 @@ internal static unsafe partial class Sync
         _propDelayOff = Il2Cpp.FieldOffset(_propClass, "_returnDelay");
         _propSaveClass = Il2Cpp.Class(asm, ns, "PullablePropSave");
         _propSaveHarvestedOff = Il2Cpp.FieldOffset(_propSaveClass, "Harvested");
-        _propRestore = Il2Cpp.Method(_propClass, "bhw", 1);
-        _propStay = Il2Cpp.Method(_propClass, "bho", 0);  // it stops sinking back
-        _propPlace = Il2Cpp.Method(_propClass, "bhj", 1); // as high as its health says; true: at once
-        _propPull = Il2Cpp.Method(_propClass, "bhh", 2);
+        _propRestore = Il2Cpp.Method(_propClass, "Restore", 1);
+        _propStay = Il2Cpp.Method(_propClass, "StayUp", 0);  // it stops sinking back
+        _propPlace = Il2Cpp.Method(_propClass, "PlaceByHealth", 1); // as high as its health says; true: at once
+        _propPull = Il2Cpp.Method(_propClass, "Pull", 2);
         _propPullOrig = Hooks.Install(_propPull, (nint)(delegate* unmanaged<nint, float, nint, nint, float>)&PropPullHook, "PullableProp pulled");
         InitLever();
     }
@@ -83,18 +81,12 @@ internal static unsafe partial class Sync
         return world == 0 ? 0 : *(nint*)(world + _worldTutorialOff);
     }
 
-    /// <summary>How far each step is, as the game keeps it: a Dictionary&lt;string, int&gt; whose entries are only ever added,
-    /// laid out as in DictEntries.</summary>
-    private static ReadOnlySpan<StepCount> StepCounts(nint run)
+    /// <summary>How far each step is, as the game keeps it: by its id, and entries are only ever added.</summary>
+    private static ReadOnlySpan<Il2Cpp.Entry<nint, int>> StepCounts(nint run)
     {
         var progress = *(nint*)(run + _runProgressOff);
-        var dict = progress == 0 ? 0 : *(nint*)(progress + _countsOff);
-        var entries = dict == 0 ? 0 : *(nint*)(dict + 0x18);
-        return entries == 0 ? default : new((void*)(entries + 0x20), *(int*)(dict + 0x20));
+        return progress == 0 ? default : Il2Cpp.Table<nint, int>(*(nint*)(progress + _countsOff));
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private readonly struct StepCount { private readonly int _hash, _next; private readonly nint _id; public readonly int Count; public string Id => Il2Cpp.ReadString(_id) ?? ""; }
 
     /// <summary>Adds what another player did, never past what the step asks for.</summary>
     private static void AddToSteps(nint run, List<(string Id, int Add)> added, string gate)
@@ -102,7 +94,7 @@ internal static unsafe partial class Sync
         nint progress = *(nint*)(run + _runProgressOff), config = *(nint*)(run + _runConfigOff);
         if (progress == 0 || config == 0) return;
         var counts = new Dictionary<string, int>();
-        foreach (var c in StepCounts(run)) counts[c.Id] = c.Count;
+        foreach (ref readonly var c in StepCounts(run)) counts[Il2Cpp.ReadString(c.Key) ?? ""] = c.Value;
         nint dict = *(nint*)(progress + _countsOff), gates = *(nint*)(progress + _gateIdsOff);
         foreach (var step in Il2Cpp.ArrayItems(*(nint*)(config + _configStepsOff)))
         {
@@ -125,7 +117,7 @@ internal static unsafe partial class Sync
         Span<int> before = stackalloc int[32];
         var steps = _net == null || condition == StoodUp ? default : StepCounts(self);
         int known = Math.Min(steps.Length, before.Length);
-        for (int i = 0; i < known; i++) before[i] = steps[i].Count;
+        for (int i = 0; i < known; i++) before[i] = steps[i].Value;
         ((delegate* unmanaged<nint, int, int, nint, nint, nint, void>)_reportOrig)(self, condition, amount, location, gate, method);
         if (_net == null || condition == StoodUp) return;
         try
@@ -134,10 +126,10 @@ internal static unsafe partial class Sync
             List<(string Id, int Add)>? added = null;
             steps = StepCounts(self);
             for (int i = 0; i < Math.Min(steps.Length, before.Length); i++)
-                if (steps[i].Count - (i < known ? before[i] : 0) is > 0 and var more) (added ??= []).Add((steps[i].Id, more));
+                if (steps[i].Value - (i < known ? before[i] : 0) is > 0 and var more) (added ??= []).Add((Il2Cpp.ReadString(steps[i].Key) ?? "", more));
             if (added == null) return;
             _applyingRemote = false;
-            SendWorld(EvObjective, w =>
+            SendWorld(Ev.Objective, w =>
             {
                 w.Write(condition == GateOpened ? Il2Cpp.ReadString(gate) ?? "" : "");
                 w.Write((byte)added.Count);
@@ -170,8 +162,8 @@ internal static unsafe partial class Sync
             }
     }
 
-    private static readonly List<nint> _objectiveObjects = new(); // handles
-    private static nint _objectiveObjectsFor;
+    private static readonly List<nint> _objectiveObjects = new(); // handles. kept: ObjectiveObjects looks whether they still live
+    private static nint _objectiveObjectsFor; // kept: as above
 
     /// <summary>The world's key pillars or gates. A world keeps those it has, so the scene is searched once for each objective
     /// and not every second.</summary>
@@ -209,7 +201,7 @@ internal static unsafe partial class Sync
     {
         bool before = *(byte*)(self + takenOff) != 0;
         ((delegate* unmanaged<nint, nint, void>)orig)(self, method);
-        try { if (!before && *(byte*)(self + takenOff) != 0) SendWorld(EvPickedUp, w => { w.Write(tool); w.Write(ObjectName(self)); }); }
+        try { if (!before && *(byte*)(self + takenOff) != 0) SendWorld(Ev.PickedUp, w => { w.Write(tool); w.Write(ObjectName(self)); }); }
         catch (Exception e) { Log.Error("pickup hook", e); }
     }
 
@@ -218,7 +210,7 @@ internal static unsafe partial class Sync
     {
         bool before = *(byte*)(self + _zoneUnlockedOff) != 0;
         ((delegate* unmanaged<nint, float, nint, void>)_zoneUnlockOrig)(self, delay, method);
-        try { if (!before && *(byte*)(self + _zoneUnlockedOff) != 0) SendWorld(EvZoneUnlocked, w => { w.Write(ObjectName(self)); w.Write(delay); }); }
+        try { if (!before && *(byte*)(self + _zoneUnlockedOff) != 0) SendWorld(Ev.ZoneUnlocked, w => { w.Write(ObjectName(self)); w.Write(delay); }); }
         catch (Exception e) { Log.Error("Zone hook", e); }
     }
 
@@ -245,9 +237,9 @@ internal static unsafe partial class Sync
     private static void SendPropDamage(bool harvested, float now)
     {
         var prop = _prop == 0 ? 0 : Il2Cpp.Target(_prop);
-        float damage = _propDamage;
+        float damage = harvested ? 0 : _propDamage; // when it's out that doesn't matter, and two who get it out at once say the same (Twice.cs)
         (_propDamage, _nextPropSend) = (0, now + 0.2f);
-        if (Unity.Alive(prop)) SendWorld(EvPropPulled, w => { w.Write(ObjectName(prop)); w.Write(damage); w.Write(harvested); });
+        if (Unity.Alive(prop)) SendWorld(Ev.PropPulled, w => { w.Write(ObjectName(prop)); w.Write(damage); w.Write(harvested); });
     }
 
     // ---------------------------------------------------------------- the others'
@@ -256,7 +248,7 @@ internal static unsafe partial class Sync
     {
         switch (kind)
         {
-            case EvObjective:
+            case Ev.Objective:
             {
                 var gate = r.ReadString();
                 var added = new List<(string, int)>();
@@ -265,21 +257,21 @@ internal static unsafe partial class Sync
                 if (service != 0 && *(nint*)(service + _tutorialRunOff) is not 0 and var run) AddToSteps(run, added, gate);
                 return true;
             }
-            case EvPickedUp:
+            case Ev.PickedUp:
             {
                 bool tool = r.ReadBoolean(); // the tool itself comes as ToolUnlocked
                 var it = FindNamed(tool ? _toolPickupClass : _collectableClass, r.ReadString(), tool ? "tool to pick up" : "collectable");
                 if (it != 0 && *(byte*)(it + (tool ? _toolTakenOff : _collectedOff)) == 0) Il2Cpp.Invoke(tool ? _toolHide : _collect, it);
                 return true;
             }
-            case EvZoneUnlocked:
+            case Ev.ZoneUnlocked:
             {
                 var zone = FindNamed(_zoneClass, r.ReadString(), "zone");
                 float delay = r.ReadSingle();
                 if (zone != 0 && *(byte*)(zone + _zoneUnlockedOff) == 0) Il2Cpp.Invoke(_zoneUnlock, zone, (nint)(&delay));
                 return true;
             }
-            case EvPropPulled:
+            case Ev.PropPulled:
             {
                 var prop = FindNamed(_propClass, r.ReadString(), "giant carrot");
                 float damage = r.ReadSingle();
@@ -306,6 +298,7 @@ internal static unsafe partial class Sync
 
     // ---------------------------------------------------------------- tests
 
+    // kept: a table
     private static readonly (string Kind, Func<nint> Klass)[] OnceKinds =
         [("collectable", () => _collectableClass), ("toolpickup", () => _toolPickupClass), ("zone", () => _zoneClass), ("prop", () => _propClass)];
 
@@ -320,7 +313,7 @@ internal static unsafe partial class Sync
                 var step = run == 0 ? 0 : Il2Cpp.Invoke(_currentStep, run);
                 w.WriteString("current", step == 0 ? "" : Il2Cpp.ReadString(*(nint*)(step + _stepIdOff)));
                 w.WriteStartObject("steps");
-                if (run != 0) foreach (var c in StepCounts(run)) w.WriteNumber(c.Id, c.Count);
+                if (run != 0) foreach (ref readonly var c in StepCounts(run)) w.WriteNumber(Il2Cpp.ReadString(c.Key) ?? "", c.Value);
                 w.WriteEndObject();
                 foreach (var (kind, klass) in OnceKinds)
                 {

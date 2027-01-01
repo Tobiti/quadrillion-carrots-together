@@ -13,7 +13,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe class Chat
 {
-    public const byte EvChat = 32;   // payload: [32][sender name][text]
     public const int MaxLength = 200;
     private const int MaxLines = 60;
 
@@ -38,7 +37,7 @@ internal static unsafe class Chat
         var ms = new MemoryStream(text.Length * 2 + 32);
         using (var w = new BinaryWriter(ms, Encoding.UTF8))
         {
-            w.Write(EvChat);
+            w.Write((byte)Ev.Chat);
             w.Write(text);
         }
         net.SendEvent(ms.ToArray());
@@ -174,7 +173,7 @@ internal static unsafe class Chat
     private static bool _broken;
     private static nint _hwnd, _origProc;
 
-    private static nint _keyboardCurrent, _mouseCurrent, _disableDevice, _enableDevice, _cursorLockState;
+    private static nint _keyboardCurrent, _mouseCurrent, _cursorLockState;
 
     /// <summary>Every frame, main thread: hooks the window once, keeps the game's input off while typing.</summary>
     public static void Tick(bool panelOpen)
@@ -182,7 +181,7 @@ internal static unsafe class Chat
         if (_broken)
         {
             // Broken while typing (in the window's messages): nobody else would give the game its keyboard and mouse back.
-            try { if (_devicesOff) SetGameInput(true); }
+            try { if (_devicesOff) SetGameInput(true); Controller.GameBack(); }
             catch (Exception e) { Log.Error("chat: game input", e); }
             return;
         }
@@ -196,6 +195,7 @@ internal static unsafe class Chat
             bool free = inWorld && net!.Connected && (CursorLocked() || Emotes.WheelOpen);
             _canOpen = free && Tweaks.ChatOn;
             Emotes.SetFree(free && !_open);
+            Emotes.PadTick(typing: _open);
             Emotes.PointTick(_hwnd, Mod.InGameplay && !panelOpen); // also when the session has just ended
             _walking = Mod.InGameplay && !panelOpen && !_open && CursorLocked();
             if (_canOpen && !_hinted) { _hinted = true; Notice(Tr("Press Enter to chat.")); }
@@ -210,7 +210,7 @@ internal static unsafe class Chat
         {
             _broken = true;
             Log.Error("chat input (typing disabled)", e);
-            try { _open = false; Emotes.SetFree(false); if (_devicesOff) SetGameInput(true); } catch { }
+            try { _open = false; Emotes.SetFree(false); Controller.GameBack(); if (_devicesOff) SetGameInput(true); } catch { }
         }
     }
 
@@ -246,21 +246,12 @@ internal static unsafe class Chat
             const string asm = "Unity.InputSystem", ns = "UnityEngine.InputSystem";
             _keyboardCurrent = Il2Cpp.Method(Il2Cpp.Class(asm, ns, "Keyboard"), "get_current", 0);
             _mouseCurrent = Il2Cpp.Method(Il2Cpp.Class(asm, ns, "Mouse"), "get_current", 0);
-            var input = Il2Cpp.Class(asm, ns, "InputSystem");
-            _disableDevice = Il2Cpp.Method(input, "DisableDevice", 2);
-            _enableDevice = Il2Cpp.Method(input, "EnableDevice", 1);
         }
         _devicesOff = !on;
         foreach (var current in new[] { _keyboardCurrent, _mouseCurrent })
         {
             var device = Il2Cpp.Invoke(current, 0);
-            if (device == 0) continue;
-            if (on) Il2Cpp.Invoke(_enableDevice, 0, device);
-            else
-            {
-                byte keepSending = 0;
-                Il2Cpp.Invoke(_disableDevice, 0, device, (nint)(&keepSending));
-            }
+            if (device != 0) Unity.SetInputDevice(device, on);
         }
         Log.Info(on ? "chat: game input back on" : "chat: game input off");
     }
@@ -416,6 +407,7 @@ internal static unsafe class Chat
         w.WriteBoolean("hooked", _hwnd != 0);
         w.WriteBoolean("broken", _broken);
         w.WriteBoolean("input_off", _devicesOff);
+        w.WriteBoolean("actions_off", Controller.GameIsOff);
         w.WriteBoolean("can_open", _canOpen);
         w.WriteString("draft", _draft);
         w.WriteString("input_text", Menu.ChatInputText); // what the typing line shows ("" once it's closed)

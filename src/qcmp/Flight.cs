@@ -10,13 +10,13 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvCarrotBlast = (Ev)60, EvExplosion = (Ev)73;
 
-    // Grenade explosions (launcher, cluster grenades, air strikes) play their flash and bang through
-    // WorldService.PlayExplosionVfx(position, normal, radius); the carrots they knock out already travel as a blast.
-    // Creatures that explode use the overload without a normal and run in every game, so they're left alone.
-    private static nint _explosionVfx, _explosionVfxOrig;
-    public static long ExplosionsSent, ExplosionsShown;
+    // Grenades (launcher, cluster grenades, air strikes) play their flash and bang through WorldService.PlayExplosionVfx(position,
+    // normal, radius, sound), exploding carrots through the one without a normal. They go off in one game, which tells the others; the
+    // carrots they knock out already travel as a blast. Two go off in every game by themselves and aren't told: the boss's carrots
+    // (WildEnds) and a falling raft, the only one without the effect's sound, as it has its own.
+    private static nint _explosionVfx, _explosionVfxOrig, _carrotVfxOrig;
+    public static long ExplosionsSent, ExplosionsShown, ExplosionsPlayed; // the last: all there were to see here
 
     private static nint _digUpOrig, _removeCarrotAtOrig, _removeCarrotAt, _harvestOrig;
     private static int _inRemoveAt;
@@ -26,8 +26,8 @@ internal static unsafe partial class Sync
 
     private static void InitFlight()
     {
-        _cmbInteractableOff = Il2Cpp.FieldOffset(_cmbClass, "_interactableCarrots");
-        _cmbPendingExplOff = Il2Cpp.FieldOffset(_cmbClass, "_pendingExplosionCarrots");
+        _cmbInteractableOff = Il2Cpp.ListField(_cmbClass, "_interactableCarrots");
+        _cmbPendingExplOff = Il2Cpp.ListField(_cmbClass, "_pendingExplosionCarrots", structs: true);
         _cmbNextPendingOff = Il2Cpp.FieldOffset(_cmbClass, "_nextPendingExplosionCarrot");
         (_pendingPidOff, _pendingSize) = Il2Cpp.StructField(Il2Cpp.Nested(_cmbClass, "PendingExplosionCarrot"), "PersistentId");
         _removeCarrotAt = Il2Cpp.Method(_cmbClass, "RemoveCarrotAt", 5);
@@ -54,6 +54,8 @@ internal static unsafe partial class Sync
         _explosionVfx = Il2Cpp.Method(_worldServiceClass, "PlayExplosionVfx", "UnityEngine.Vector3", "UnityEngine.Vector3", "System.Single", "System.Boolean");
         _explosionVfxOrig = Hooks.Install(_explosionVfx,
             (nint)(delegate* unmanaged<nint, Vec3*, Vec3*, float, byte, nint, void>)&ExplosionVfxHook, "WorldService.PlayExplosionVfx");
+        _carrotVfxOrig = Hooks.Install(Il2Cpp.Method(_worldServiceClass, "PlayExplosionVfx", "UnityEngine.Vector3", "System.Single"),
+            (nint)(delegate* unmanaged<nint, Vec3*, float, nint, void>)&CarrotVfxHook, "WorldService.PlayExplosionVfx of an exploding carrot");
     }
 
     [UnmanagedCallersOnly]
@@ -77,13 +79,13 @@ internal static unsafe partial class Sync
     // dig (no hookable call: TryPickupExplosionCarrot is inlined); the rest fly, land and lie. Our replay elsewhere
     // has no pickup tool, so there all of them land. Each carrot of the blast is followed (CarrotCheck.cs): one that
     // is gone here instead of flying or lying was picked up, and is taken on the other side too.
-    private static bool _blasting;
-    private static readonly List<(string name, int pid, int field)> _blastDug = new();
+    private static bool _blasting; // kept: true within one call
+    private static readonly List<(string name, int pid, int field)> _blastDug = new(); // kept: filled and emptied by one blast
     public static long BlastPickupsSent;
 
     /// <summary>Within a blast that is another player's, or the boss's, and that every game plays for itself. It can dig up a few
     /// carrots more in one game than in the others: it is somewhere else by a hand's breadth, or they had taken more damage there.</summary>
-    private static bool _replaying;
+    private static bool _replaying; // kept: true within one call
     /// <summary>What such blasts dug up here, until someone else tells of it. If nobody does, the others still have it in the
     /// ground: then this game tells them.</summary>
     private static readonly Dictionary<(string name, int pid), (int field, float until)> DugInReplay = new();
@@ -125,7 +127,7 @@ internal static unsafe partial class Sync
 
     private static nint _robotCollectOrig, _vacuumOrig;
     public static long RobotCollects;
-    private static bool _robotTook; // since the last look
+    private static bool _robotTook; // since the last look. kept: says nothing without InTheAir
     /// <summary>Per manager: the carrots in the air a frame ago.</summary>
     private static readonly Dictionary<nint, List<(int pid, int field)>> InTheAir = new();
 
@@ -184,12 +186,26 @@ internal static unsafe partial class Sync
     [UnmanagedCallersOnly]
     private static void ExplosionVfxHook(nint self, Vec3* pos, Vec3* normal, float radius, byte sound, nint method)
     {
+        Vec3 p = *pos, n = *normal;
         ((delegate* unmanaged<nint, Vec3*, Vec3*, float, byte, nint, void>)_explosionVfxOrig)(self, pos, normal, radius, sound, method);
+        TellExplosion(p, n, radius, sound);
+    }
+
+    [UnmanagedCallersOnly]
+    private static void CarrotVfxHook(nint self, Vec3* pos, float radius, nint method)
+    {
+        Vec3 p = *pos;
+        ((delegate* unmanaged<nint, Vec3*, float, nint, void>)_carrotVfxOrig)(self, pos, radius, method);
+        TellExplosion(p, new Vec3(0, 1, 0), radius, 1); // the game plays it straight up and with the sound
+    }
+
+    private static void TellExplosion(Vec3 p, Vec3 n, float radius, byte sound)
+    {
         try
         {
-            if (_net == null || _applyingRemote || _loadingDepth > 0) return;
-            Vec3 p = *pos, n = *normal;
-            Send(EvExplosion, w => { w.Write(p.X); w.Write(p.Y); w.Write(p.Z); w.Write(n.X); w.Write(n.Y); w.Write(n.Z); w.Write(radius); w.Write(sound); });
+            ExplosionsPlayed++;
+            if (sound == 0 || _net == null || _applyingRemote || _loadingDepth > 0) return; // without a sound: a raft, which falls in every game
+            Send(Ev.Explosion, w => { w.WriteVec(p); w.WriteVec(n); w.Write(radius); w.Write(sound); });
             ExplosionsSent++;
         }
         catch (Exception e) { Log.Error("PlayExplosionVfx hook", e); }
@@ -205,9 +221,9 @@ internal static unsafe partial class Sync
             {
                 var name = ManagerName(self);
                 var p = *pos;
-                Send(EvCarrotBlast, w =>
+                Send(Ev.CarrotBlast, w =>
                 {
-                    w.Write(name); w.Write(p.X); w.Write(p.Y); w.Write(p.Z);
+                    w.Write(name); w.WriteVec(p);
                     w.Write(radius); w.Write(impulse); w.Write(up); w.Write(torque); w.Write(damage);
                 });
             }
@@ -241,7 +257,7 @@ internal static unsafe partial class Sync
         {
             pid = ChunkPid(chunk, index);
             lying = pid >= 0 && IsCollected(self, pid);
-            if (lying) field = ((int*)NativeIntList(chunk, _chunkFieldIdOff).ptr)[index];
+            if (lying) field = FieldAt(chunk, index);
             if (!lying && pid >= 0 && !_pulling && _net != null && !_applyingRemote && _loadingDepth == 0)
             {
                 pull = true;
@@ -271,8 +287,8 @@ internal static unsafe partial class Sync
 
     private static int ChunkPid(nint chunk, int index)
     {
-        var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-        return index >= 0 && index < len ? ((int*)ptr)[index] : -1;
+        var ids = ChunkIds(chunk);
+        return index >= 0 && index < ids.Length ? ids[index] : -1;
     }
 
     /// <summary>A new world: pickups still waiting, blasts being watched and what was in the air belong to the old one
@@ -287,6 +303,10 @@ internal static unsafe partial class Sync
         Fallen.Clear();
         ForgetLoot();
     }
+
+    /// <summary>Nobody else is there any more who could sell those. This player may host the world next, in which they still fly or
+    /// lie, without loading it again.</summary>
+    private static void ForgetFlungElsewhere() => FlungElsewhere.Clear();
 
     /// <summary>Takes a lying carrot away for good. The game also keeps every lying carrot it has ever saved in a
     /// list for the next save, and SaveDugUpCarrot on a carrot already dug up takes it off that list. Without that,
@@ -311,10 +331,10 @@ internal static unsafe partial class Sync
     {
         switch (kind)
         {
-            case EvCarrotBlast:
+            case Ev.CarrotBlast:
             {
                 var name = r.ReadString();
-                var pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                var pos = r.ReadVec();
                 float radius = r.ReadSingle(), impulse = r.ReadSingle(), up = r.ReadSingle(), torque = r.ReadSingle(), damage = r.ReadSingle();
                 var m = ManagerByName(name);
                 if (m == 0) { Log.Warn($"blast: no manager '{name}'"); return true; }
@@ -323,10 +343,10 @@ internal static unsafe partial class Sync
                 BlastsReplayed++;
                 return true;
             }
-            case EvExplosion:
+            case Ev.Explosion:
             {
-                var p = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
-                var n = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                var p = r.ReadVec();
+                var n = r.ReadVec();
                 float radius = r.ReadSingle();
                 byte sound = r.ReadByte();
                 var world = Il2Cpp.Invoke(_gameGetWorld, 0);
@@ -335,7 +355,7 @@ internal static unsafe partial class Sync
                 ExplosionsShown++;
                 return true;
             }
-            case EvCarrotMoved:
+            case Ev.CarrotMoved:
             {
                 var name = r.ReadString();
                 int pid = r.ReadInt32();
@@ -369,15 +389,15 @@ internal static unsafe partial class Sync
         foreach (var chunk in LooseChunks(manager, everywhere))
         {
             if (wanted.Count == 0) break;
-            var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-            if (!AnyBetween(ptr, len, lo, hi)) continue;
-            for (int i = 0; i < len;)
+            var ids = ChunkIds(chunk);
+            if (!AnyBetween(ids, lo, hi)) continue;
+            for (int i = 0; i < ids.Length;)
             {
-                int pid = ((int*)ptr)[i];
+                int pid = ids[i];
                 if (!wanted.Remove(pid) || pid >= 0 && !IsCollected(manager, pid)) { i++; continue; } // still planted here: not a lying one
                 TakeLying(manager, chunk, i, pid);
                 taken.Add(pid);
-                (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff); // another carrot may sit at this index now
+                ids = ChunkIds(chunk); // another carrot may sit at this index now
             }
         }
         return taken;
@@ -395,10 +415,8 @@ internal static unsafe partial class Sync
             var center = *(Vec3*)(chunk + _chunkBoundsOff);
             var ext = *(Vec3*)(chunk + _chunkBoundsOff + 12);
             if (MathF.Abs(center.X - pos.X) > radius + ext.X || MathF.Abs(center.Z - pos.Z) > radius + ext.Z) continue;
-            var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-            for (int i = 0; i < len; i++)
+            foreach (int id in ChunkIds(chunk))
             {
-                int id = ((int*)ptr)[i];
                 if (!IsCollected(manager, id)) continue;
                 count++;
                 hash += (long)id * 2654435761L % 1000000007L;

@@ -16,7 +16,7 @@ internal static unsafe partial class Sync
     {
         public required byte[] Event;
         public required long At;
-        public Ev Kind => (Ev)Event[0];
+        public Twice Kind => Messages.Of((Ev)Event[0]).Twice;
         public int Keys, Mandragoras, Ultimate; // got (paid: less than zero)
         public float? Coins;                    // known once the frame is over
         public bool Lost;
@@ -37,15 +37,15 @@ internal static unsafe partial class Sync
             if (coins < 0) _frameCoinsPaid += coins; else _frameCoinsGot += coins;
             return;
         }
+        if (kind == Ev.PropPulled && payload[^1] == 0) return; // the giant carrot isn't out yet: no coins
         var d = new Deed { Event = payload, At = NowMs };
-        switch (kind)
+        switch (d.Kind)
         {
-            case Ev.GateUnlocked: d.Keys = -1; break;
-            case Ev.FieldKeyClaimed: d.Keys = 1; break;
-            // Each mandragora given gives an ultimate point.
-            case Ev.TeleportStoneActivated or Ev.ChainStoneActivated or Ev.RabbitHoleFed: d.Mandragoras = -1; d.Ultimate = 1; break;
-            case Ev.UpgradeUnlocked: d.Ultimate = -_ultimatePaid; break;
-            case Ev.ChestOpened or Ev.CoinPileTaken or Ev.ToolUnlocked or Ev.SellPointUnlocked or EvRobotPurchased: break;
+            case Twice.PaysKey: d.Keys = -1; break;
+            case Twice.GetsKey: d.Keys = 1; break;
+            case Twice.PaysMandragora: d.Mandragoras = -1; d.Ultimate = 1; break;
+            case Twice.PaysUltimate: d.Ultimate = -_ultimatePaid; break;
+            case Twice.PaysCoins or Twice.GetsCoins: break; // known once the frame is over
             default: return;
         }
         Deeds.Add(d);
@@ -54,8 +54,7 @@ internal static unsafe partial class Sync
     /// <summary>An event of another player, before it is applied: did this player do the same?</summary>
     private static void CheckTwice(byte origin, byte[] payload)
     {
-        if (Deeds.Count == 0 || _net == null || origin >= _net.MyId
-            || (Ev)payload[0] is Ev.CarrotDug or Ev.CoinsDelta or Ev.FieldCollect or EvCarrotMoved or EvCarrotTaken) return; // most of what comes in, and never a deed
+        if (Deeds.Count == 0 || _net == null || origin >= _net.MyId || Messages.Of((Ev)payload[0]).Twice is Twice.No or Twice.Own) return;
         foreach (var d in Deeds)
             if (!d.Lost && d.Event.AsSpan().SequenceEqual(payload)) { d.Lost = true; return; }
     }
@@ -66,8 +65,7 @@ internal static unsafe partial class Sync
         if (_net is not { IsHost: false }) return;
         // The game takes or gives the coins in the same frame, some before and some after what they are for.
         foreach (var d in Deeds)
-            d.Coins ??= d.Kind is Ev.ChestOpened or Ev.CoinPileTaken ? _frameCoinsGot
-                : d.Kind is Ev.ToolUnlocked or Ev.UpgradeUnlocked or Ev.SellPointUnlocked or EvRobotPurchased ? _frameCoinsPaid : 0;
+            d.Coins ??= d.Kind is Twice.GetsCoins ? _frameCoinsGot : d.Kind is Twice.PaysCoins or Twice.PaysUltimate ? _frameCoinsPaid : 0;
         if (Deeds.Count > 0)
         {
             var inv = Inventory();
@@ -87,7 +85,7 @@ internal static unsafe partial class Sync
         float back = -(d.Coins ?? 0);
         if (back != 0) CorrectWallet(inv, back);
         PaymentsReturned++;
-        Log.Info($"{d.Kind}: another player was first; taken back: coins {back:+0.##;-0.##;0}, keys {-d.Keys:+0;-0;0}, "
+        Log.Info($"{(Ev)d.Event[0]}: another player was first; taken back: coins {back:+0.##;-0.##;0}, keys {-d.Keys:+0;-0;0}, "
             + $"mandragoras {-d.Mandragoras:+0;-0;0}, ultimate points {-d.Ultimate:+0;-0;0}");
     }
 

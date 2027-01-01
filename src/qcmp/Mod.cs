@@ -30,11 +30,11 @@ public static unsafe class Mod
         .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Mod).Assembly)?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
     /// <summary>Where this mod is on GitHub: OWNER/NAME, from the REPOSITORY file.</summary>
-    private static readonly string Repository = ReadRepository();
-    private static string ReadRepository()
+    private static readonly string Repository = Resource("REPOSITORY").Trim();
+    private static string Resource(string name)
     {
-        using var r = new StreamReader(typeof(Mod).Assembly.GetManifestResourceStream("REPOSITORY")!);
-        return r.ReadToEnd().Trim();
+        using var r = new StreamReader(typeof(Mod).Assembly.GetManifestResourceStream(name)!);
+        return r.ReadToEnd();
     }
     /// <summary>Where players get it. The original's setup brings the original's version, and the two don't play together.</summary>
     public static string Home => "github.com/" + Repository;
@@ -44,6 +44,10 @@ public static unsafe class Mod
 
     public static bool AutoJoin { get => _cfg.AutoJoin; set => _cfg.AutoJoin = value; }
     public static string PlayerName => _cfg.Name;
+    /// <summary>A copy of the game that only runs for a test.</summary>
+    public static bool ForTests => _cfg.SaveDirSet;
+    /// <summary>The QCMP folder in the game's.</summary>
+    public static string Folder => _modDir;
     /// <summary>Where this player's own multiplayer files live (player id, inventory copies): the configured save
     /// folder (tests give each copy its own), else the QCMP folder. Never the game's own save folder.</summary>
     public static string PlayerDataDir => _cfg.SaveDir.Length > 0 ? _cfg.SaveDir : _modDir;
@@ -60,6 +64,8 @@ public static unsafe class Mod
             _modDir = modDir;
             _cfg = Config.Load(modDir);
             Log.Init(modDir, _cfg.Tag);
+            if (UpdateSettings(Path.Combine(modDir, "qcmp.ini"))) _cfg = Config.Load(modDir);
+            foreach (var own in new[] { _cfg.Name, _cfg.HostAddress, _cfg.SaveDir }) Log.Private(own);
             Log.Info($"QCMP {Version} starting (protocol {Net.ProtocolVersion}), {_cfg}");
             if (_cfg.Warning.Length > 0) Log.Warn(_cfg.Warning);
             Net.TimeoutMs = _cfg.TimeoutSec * 1000;
@@ -83,6 +89,12 @@ public static unsafe class Mod
         }
     }
 
+    private static bool UpdateSettings(string ini)
+    {
+        try { return OldFiles.Settings(ini, Resource("qcmp.ini")); }
+        catch (Exception e) { Log.Error("the settings stay as they are", e); return false; }
+    }
+
     /// <summary>The game runs without us: nothing sends its saves elsewhere, so it must be able to write them where it always does.
     /// Not with save_dir set: that is there to keep a copy of the game away from the player's own. False if they may still be guarded.</summary>
     private static bool NormalSaves()
@@ -103,7 +115,7 @@ public static unsafe class Mod
     }
 
     /// <summary>A message in the language of Windows: the game's isn't known yet.</summary>
-    private static void Tell(Func<string> text)
+    private static void Tell(Func<string> text, Action? ifYes = null)
     {
         // In the tests nobody clicks it away (the variable: also when it was the settings that couldn't be read), and with
         // role = off nobody waits for Multiplayer.
@@ -111,9 +123,19 @@ public static unsafe class Mod
         try
         {
             Lang.UseWindows();
-            Notice.Show(text());
+            Notice.Show(text(), ifYes);
         }
         catch (Exception e) { Log.Error("notice", e); }
+    }
+
+    /// <summary>The Multiplayer screen with its "Update now" isn't there in a build that the mod isn't for. But the setup is that installed the mod.</summary>
+    private static void TellUpdated()
+    {
+        var setup = Path.Combine(_modDir, Releases.SetupName);
+        bool there = File.Exists(setup); // not if the mod was unpacked by hand
+        Tell(() => Tr("Quadrillion Carrots was updated, and this version of the multiplayer mod is for another version of the game.\n\nThe game runs without the mod until you install a newer version of it.")
+                + "\n\n" + (there ? Tr("Look for a newer version now?") : Trf($"You get it with the newest QCMP-Setup.exe from {Home}.")),
+            there ? () => Updates.StartWithWindows(setup) : null);
     }
 
     /// <summary>The start failed. Half a mod is worse than none: without the hooks of the saves, a client would take its own
@@ -150,7 +172,7 @@ public static unsafe class Mod
                 // The scrambled names may stand for anything else now, also in what writes the saves: touch nothing.
                 Log.Error($"this is another build of the game ({build:x8}) than the one this version of the mod is for ({made:x8}): the mod stays off");
                 NormalSaves();
-                Tell(() => Tr("Quadrillion Carrots was updated, and this version of the multiplayer mod is for another version of the game.\n\nThe game runs without the mod until you install a newer version of it."));
+                TellUpdated();
                 return;
             }
             if (Il2Cpp.IsInitialized) Log.Warn("il2cpp already initialized when we got here (late attach)");
@@ -185,7 +207,7 @@ public static unsafe class Mod
             Il2Cpp.LoadImages();
             Log.Info($"{Il2Cpp.ImageNames.Count()} assemblies loaded");
 
-            Compat.Run();
+            Il2Cpp.CheckLayout();
             Unity.Init();
 
             var player = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "PlayerCharacter");
@@ -221,6 +243,7 @@ public static unsafe class Mod
                 Tweaks.Init(_cfg, Path.Combine(_modDir, "qcmp.ini"));
                 Wardrobe.Init(_cfg);
                 Emotes.OpenKey = _cfg.EmoteKey;
+                Emotes.OpenButton = _cfg.EmoteButton;
                 Session.Init(_cfg, _modDir);
                 try
                 {
@@ -230,6 +253,7 @@ public static unsafe class Mod
                 }
                 catch (Exception e) { Log.Error("Application.Quit hook", e); }
                 if (Session.SaveRedirect.Length > 0) Log.Info($"saves redirected: {_persistentPath} -> {Session.SaveRedirect}");
+                Updates.Init(Repository, Version, Path.GetDirectoryName(_modDir)!);
                 try { Menu.Init(); }
                 catch (Exception e) when (!Session.SteamMode) { Log.Error("multiplayer panel unavailable", e); } // with Steam there is no playing together without it
                 try { OwnBody.Init(); }
@@ -338,6 +362,7 @@ public static unsafe class Mod
         }
 
         Mods.Locked = _scene != "Menu" || Session.Net is { } n && (n.IsHost ? n.Peers.Count > 0 : n.Connected);
+        Pad.Tick();
         _control?.Pump();
         long start = System.Diagnostics.Stopwatch.GetTimestamp(), t = start;
         Mods.Tick();
@@ -355,6 +380,7 @@ public static unsafe class Mod
         if (_net != null)
         {
             using var sends = _net.Frame();
+            Sync.InventoryTick(InGameplay);
             _net.Pump();
             t = Cost.Lap(Cost.Part.Net, t);
             var player = LivePlayer();
@@ -536,6 +562,24 @@ public static unsafe class Mod
 
     // ---------------- control commands (main thread) ----------------
 
+    internal static void WritePlayer(Utf8JsonWriter w)
+    {
+        var p = LivePlayer();
+        if (p == 0) { w.WriteNull("player"); return; }
+        w.WriteStartObject("player");
+        w.WriteVec("pos", PlayerPosition(p));
+        w.WriteNumber("yaw", *(float*)(p + _yawOffset));
+        w.WriteNumber("pitch", *(float*)(p + _pitchOffset));
+        w.WriteBoolean("sitting", Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_playerIsSitting, p)) != 0);
+        var going = Il2Cpp.UnboxValue<Vec3>(Il2Cpp.Invoke(Il2Cpp.Method(Il2Cpp.ObjectClass(p), "GetVelocity", 0), p));
+        w.WriteNumber("speed", MathF.Sqrt(going.X * going.X + going.Z * going.Z));
+        w.WriteNumber("max_speed", Il2Cpp.UnboxValue<float>(Il2Cpp.Invoke(Il2Cpp.Method(Il2Cpp.ObjectClass(p), "GetMaxSpeed", 0), p)));
+        var (flags, tool) = LocalFlags(p);
+        w.WriteNumber("flags", flags);
+        w.WriteNumber("tool", tool);
+        w.WriteEndObject();
+    }
+
     private static bool HandleCommand(JsonElement req, Utf8JsonWriter w)
     {
         var cmd = req.GetProperty("cmd").GetString();
@@ -547,23 +591,7 @@ public static unsafe class Mod
                 w.WriteNumber("frame", Unity.FrameCount);
                 w.WriteNumber("time", Unity.RealTime);
                 w.WriteString("scene", _scene);
-                var p = LivePlayer();
-                if (p != 0)
-                {
-                    w.WriteStartObject("player");
-                    w.WriteVec("pos", PlayerPosition(p));
-                    w.WriteNumber("yaw", *(float*)(p + _yawOffset));
-                    w.WriteNumber("pitch", *(float*)(p + _pitchOffset));
-                    w.WriteBoolean("sitting", Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_playerIsSitting, p)) != 0);
-                    var going = Il2Cpp.UnboxValue<Vec3>(Il2Cpp.Invoke(Il2Cpp.Method(Il2Cpp.ObjectClass(p), "GetVelocity", 0), p));
-                    w.WriteNumber("speed", MathF.Sqrt(going.X * going.X + going.Z * going.Z));
-                    w.WriteNumber("max_speed", Il2Cpp.UnboxValue<float>(Il2Cpp.Invoke(Il2Cpp.Method(Il2Cpp.ObjectClass(p), "GetMaxSpeed", 0), p)));
-                    var (lf, lt) = LocalFlags(p);
-                    w.WriteNumber("flags", lf);
-                    w.WriteNumber("tool", lt);
-                    w.WriteEndObject();
-                }
-                else w.WriteNull("player");
+                WritePlayer(w);
                 if (_net != null)
                 {
                     w.WriteStartObject("net");
@@ -578,6 +606,7 @@ public static unsafe class Mod
                     w.WriteBoolean("lost", _net.Lost);
                     w.WriteBoolean("host_left", _net.HostLeft);
                     w.WriteNumber("reconnects", _net.Reconnects);
+                    w.WriteNumber("long_breaks", _net.Breaks.Count);
                     w.WriteNumber("session", _net.IsHost ? _net.SessionId : _net.HostSession);
                     w.WriteString("host_version", _net.IsHost ? Version : _net.HostVersion);
                     w.WriteString("rejected_by", _net.RejectedBy);
@@ -619,6 +648,15 @@ public static unsafe class Mod
                 if (_cfg.Role != "off") { Session.WriteState(w); Chat.WriteState(w); }
                 return true;
             }
+            case "heard": // which kinds of events and streams came from others since the game started, and how many
+                foreach (var (what, kinds) in new[] { ("events", Net.EventsHeard), ("streams", Net.StreamsHeard) })
+                {
+                    w.WriteStartObject(what);
+                    for (int kind = 0; kind < kinds.Length; kind++)
+                        if (kinds[kind] > 0) w.WriteNumber(kind.ToString(), kinds[kind]);
+                    w.WriteEndObject();
+                }
+                return true;
             case "teleport":
             {
                 var p = LivePlayer();
@@ -666,6 +704,8 @@ public static unsafe class Mod
                 }
                 return true;
             }
+            case "pad":
+                return Pad.HandleCommand(req, w);
             case "mp_press":
             {
                 // {"cmd":"mp_press","label":"Host a game"}: press a Multiplayer panel button.
@@ -673,6 +713,14 @@ public static unsafe class Mod
                 if (!ok) w.WriteString("error", "no such button");
                 Session.WriteState(w);
                 return ok;
+            }
+            case "update_test":
+            {
+                // {"cmd":"update_test","url":"http://127.0.0.1:1234/latest","folder":"..."}: "Update now" asks a server on this PC. Instead of
+                // starting the setup, only its answer: the note is gone, and the game closes.
+                var folder = req.GetProperty("folder").GetString()!;
+                Updates.Test(req.GetProperty("url").GetString()!, folder, _ => File.Delete(Path.Combine(folder, Releases.HandoverNote)));
+                return true;
             }
             case "mp_button":
             {

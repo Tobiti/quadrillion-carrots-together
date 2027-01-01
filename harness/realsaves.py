@@ -4,6 +4,7 @@ Before a test game starts: copy the real save folders to runs/real-save-backups/
 a second. On any change: stop every test game at once, put the copy back and end the run.
 (On 2026-12-15 a game update made the mod's save redirect miss, and a test wrote over a real save.)
 """
+import atexit
 import hashlib
 import os
 import shutil
@@ -11,6 +12,8 @@ import sys
 import threading
 import time
 from pathlib import Path
+
+import groups
 
 BASE = Path(os.environ["USERPROFILE"]) / "AppData" / "LocalLow" / "OWN IT SOLUTIONS"
 FOLDERS = ["Quadrillion Carrots/Game", "Quadrillion Carrots/Platform", "Quadrillion Carrots.recovery"]
@@ -35,23 +38,36 @@ def digest(base: Path = BASE) -> dict[str, str]:
     return {k: hashlib.sha256(p.read_bytes()).hexdigest() for k, p in files(base).items()}
 
 
+CHANGED = "CHANGED"  # a file with this name in the copy: it was needed, no more test games
+
+
+def make_copy(backups: Path, base: Path = BASE) -> Path:
+    copy = backups / time.strftime("%Y%m%d-%H%M%S")
+    n = 1
+    while copy.exists():
+        n += 1
+        copy = copy.with_name(f"{time.strftime('%Y%m%d-%H%M%S')}-{n}")
+    hashes = digest(base)
+    for k, p in files(base).items():
+        (copy / k).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(p, copy / k)
+    copy.mkdir(parents=True, exist_ok=True)
+    if digest(copy) != hashes:
+        raise RuntimeError("couldn't make an exact copy of the real saves: no test game started")
+    return copy
+
+
 class Watch:
-    def __init__(self, backups: Path, on_change, base: Path = BASE):
-        self.base, self.on_change = base, on_change
-        self.copy = backups / time.strftime("%Y%m%d-%H%M%S")
-        n = 1
-        while self.copy.exists():
-            n += 1
-            self.copy = self.copy.with_name(f"{time.strftime('%Y%m%d-%H%M%S')}-{n}")
-        self.hashes = digest(base)
-        self.stamp = stamp(base)
-        for k, p in files(base).items():
-            (self.copy / k).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(p, self.copy / k)
-        self.copy.mkdir(parents=True, exist_ok=True)
-        if digest(self.copy) != self.hashes:
-            raise RuntimeError("couldn't make an exact copy of the real saves: no test game started")
+    def __init__(self, copy: Path, on_change, base: Path = BASE):
+        self.copy, self.base, self.on_change = copy, base, on_change
         self.stopped = threading.Event()
+        self._looking = threading.Lock()
+        self.hashes = digest(copy)
+        self.stamp = stamp(base)
+        if digest(base) != self.hashes:
+            self.stopped.set()
+            on_change(self, ["since the copy was made"])
+            return
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self) -> None:
@@ -60,11 +76,14 @@ class Watch:
                 return
 
     def check(self) -> bool:
-        now = stamp(self.base)
-        if now == self.stamp:
-            return True
-        changed = sorted(k for k in now.keys() | self.stamp.keys() if now.get(k) != self.stamp.get(k))
-        self.stopped.set()
+        with self._looking:  # two threads ask, and only one of them puts the saves back
+            if self.stopped.is_set():
+                return False
+            now = stamp(self.base)
+            if now == self.stamp:
+                return True
+            changed = sorted(k for k in now.keys() | self.stamp.keys() if now.get(k) != self.stamp.get(k))
+            self.stopped.set()
         self.on_change(self, changed)
         return False
 
@@ -84,20 +103,26 @@ _watch: Watch | None = None
 
 
 def protect(backups: Path, stop_games) -> Watch:
-    """Call before starting any test game. The first call in a process makes the copy and starts watching."""
+    """Call before starting any test game. The first call in a process makes the copy and starts watching. Of two groups each
+    watches, with the same copy (QC_SAVES_COPY), and whoever sees a change stops the games of both."""
     global _watch
     if _watch is None:
         def changed(w: Watch, what: list[str]) -> None:
             print(f"RESULT FAIL: THE REAL SAVE FOLDER CHANGED ({', '.join(what)}): stopping", flush=True)
             try:
-                stop_games()
-                time.sleep(2)
-                w.restore()
+                with groups.SAVES:  # the other group sees it too
+                    (w.copy / CHANGED).touch()
+                    stop_games()
+                    time.sleep(2)
+                    w.restore()
                 print(f"the real saves are back as they were (copy: {w.copy})", flush=True)
             except Exception as e:  # noqa: BLE001
                 print(f"RESTORE FAILED: {e} (copy: {w.copy})", flush=True)
             os._exit(3)
-        _watch = Watch(backups, changed)
-    if _watch.stopped.is_set() or not _watch.check():
+        _watch = Watch(Path(os.environ.get("QC_SAVES_COPY") or make_copy(backups)), changed)
+        # A last look, for what changed since the thread's. And the tests fail at once without their games, so this process could end
+        # while that thread still puts the saves back: it ends the process, when it's done.
+        atexit.register(lambda: _watch.check() or time.sleep(60))
+    if (_watch.copy / CHANGED).exists() or not _watch.check():
         sys.exit("the real save folder changed: no more test games")
     return _watch

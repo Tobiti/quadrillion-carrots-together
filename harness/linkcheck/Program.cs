@@ -107,6 +107,51 @@ foreach (var (every, ms, loss, most) in new[] { (100, 60, 0.05, 400), (10, 20, 0
     s.Run(7000);
     Check(one.Connected && one.Refused == Net.Refusal.None, "and comes back when the host lets them");
 
+    // How often a connection was away for more than 15 s. cut: nothing gets through to or from game 1.
+    bool cut = false;
+    int sender = 0;
+    s = new Session(2) { Seen = (from, _, _) => sender = from, Lose = (to, _) => cut && (to == 1 || sender == 1) };
+    var (h, c) = (s.Games[0], s.Games[1]);
+    void Away(int ms) { cut = true; s.Run(ms); cut = false; s.Run(3000); }
+    string Breaks() => $"{h.Breaks.Count} {c.Breaks.Count} {s.Games[2].Breaks.Count}";
+    string Last() { lock (Log.Infos) return Log.Infos[^1]; }
+    s.Run(2000);
+    Away(10_000);
+    Check(c.Connected && c.Reconnects == 0 && Breaks() == "0 0 0", "10 s without a connection: no long break");
+    lock (Log.Infos) Log.Infos.Clear();
+    Away(20_000);
+    Check(c.Connected && c.Reconnects == 1 && Breaks() == "1 1 0", "20 s: one for the host and one for that player, not for the other: " + Breaks());
+    lock (Log.Infos) Check(Log.Infos.Any(t => t.StartsWith("net: the connection to player 1 (name1) was away for 20 s")) && Log.Infos.Any(t => t.StartsWith("net: the connection to the host was away for 2")), "the log says for how long");
+    Net.TimeoutMs = 60_000;
+    Away(40_000);
+    Net.TimeoutMs = 15_000;
+    Check(c.Connected && c.Reconnects == 1 && Breaks() == "2 2 0", "40 s with a timeout of 60 s: nobody had to connect again, and it counts all the same: " + Breaks());
+    c.Dispose();
+    Check(Last().EndsWith("in this session: 2, the longest for 40 s"), "at the end: " + Last());
+    s.Run(30_000);
+    s.Games[1] = c = s.Start(1);
+    s.Run(2000);
+    Check(c.Connected && Breaks() == "2 0 0", "who said goodbye and comes back later wasn't away: " + Breaks());
+    s.Games[0] = h = s.Start(0);
+    cut = true;
+    s.Run(20_000);
+    cut = false;
+    s.Run(3000);
+    Check(c.Connected && Breaks() == "0 0 0", "a host that started again is no break in the connection: " + Breaks());
+    cut = true;
+    s.Run(20_000);
+    h.Dispose();
+    Check(Last().EndsWith("in this session: 0; 1 never came back"), "a player who never came back: " + Last());
+    c.Dispose();
+    Check(Last().EndsWith("in this session: 0; 1 never came back"), "the same of the host: " + Last());
+
+    // The log says each name in a line of its own, or LogPack couldn't take it out (emotecheck has the checks of that).
+    var said = new List<string>();
+    lock (Log.Infos) said.AddRange(Log.Infos);
+    var pack = new LogPack(said, [], "");
+    var clean = said.Select(pack.Line).OfType<string>().ToList();
+    Check(said.Any(l => l.Contains("(name1")) && clean.Count > 10 && !clean.Any(l => l.Contains("name1") || l.Contains("name2")), $"no name is left in {clean.Count} lines of these logs for others");
+
     for (int i = 0; i < 20; i++) { using var udp = new UdpTransport(0); Thread.Sleep(5); }
     Thread.Sleep(100);
     lock (Log.Errors) Check(Log.Errors.Count == 0, "closing a connection is no error" + string.Concat(Log.Errors.Distinct().Select(e => ": " + e)));
@@ -115,6 +160,7 @@ foreach (var (every, ms, loss, most) in new[] { (100, 60, 0.05, 400), (10, 20, 0
 VersionChecks.Run(Check);
 BundleChecks.Run(Check);
 PoseChecks.Run(Check);
+CarrotChecks.Run(Check);
 
 // UDP over this PC's own network, where a thread of its own does the sending.
 {

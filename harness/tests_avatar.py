@@ -7,6 +7,7 @@ import time
 
 import qc
 import winshot
+from pad import CROUCHED, Pad
 from tests import HOST_CTRL, _check, _log, _new_game, _stand_up, _peer, start_pair
 from tests_safety import _mod_log
 
@@ -33,13 +34,13 @@ def test_probe(keep: bool = False) -> bool:
 def test_avatar(keep: bool = False) -> bool:
     """The other player's figure follows their movement, crouch, jump, tool choice and tool use.
 
-    The host is driven (teleport steps, real keys and mouse) while the client, standing 4 m in front of it,
+    The host is driven (teleport steps, a controller) while the client, standing 4 m in front of it,
     reports the pose its avatar of the host shows. Screenshots of each pose go to runs/client/avatar_*.png."""
     import math
     import threading
     ok = True
     hp, cp, h, c = start_pair()
-    hwnd_h, hwnd_c = winshot.main_window(hp.pid), winshot.main_window(cp.pid)
+    hwnd_c, pad = winshot.main_window(cp.pid), Pad(h)
 
     def host_peer():
         return _peer(c.call("state"), 0) or {}
@@ -68,6 +69,13 @@ def test_avatar(keep: bool = False) -> bool:
         t.join()
         return r
 
+    def held(check, ms: int, *buttons, rt: float = 0) -> bool:
+        """What the client sees while the host holds that on its controller."""
+        pad.hold(ms, buttons, rt=rt)
+        r = check()
+        pad.let_go()
+        return r
+
     try:
         c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
         base = h.call("state")["player"]["pos"]
@@ -92,18 +100,19 @@ def test_avatar(keep: bool = False) -> bool:
         h.call("teleport", pos=base)
         time.sleep(1.0)
 
-        # Crouch (Ctrl) and jump (Space) with real keys on the host window.
-        ok &= during(lambda: winshot.key(hwnd_h, 0xA2, hold=2.5), lambda: expect("crouch", "crouching", 1.8))
+        ok &= held(lambda: expect("crouch", "crouching", 2.4), 2500, "b")
         shot("crouch")
+        if h.call("state")["player"]["flags"] & CROUCHED:
+            pad.press("b")  # a switch, not only while it is held
         time.sleep(1.0)
-        ok &= during(lambda: winshot.key(hwnd_h, 0x20, hold=0.2), lambda: expect("air", "jumping", 1.5))
+        ok &= held(lambda: expect("air", "jumping", 2), 200, "a")
         time.sleep(1.5)
 
         # Pulling with bare hands: only counts while aiming at a carrot, so face the carrot ring at the yard's edge.
         h.call("teleport", pos=[base[0] + math.sin(math.radians(93)) * 4, base[1] + 0.3, base[2] + math.cos(math.radians(93)) * 4])
         h.call("look", yaw=93.0, pitch=45.0)
         time.sleep(1.0)
-        ok &= during(lambda: winshot.hold_mouse(hwnd_h, 2.5), lambda: expect("use", "pulling with bare hands", 1.8))
+        ok &= held(lambda: expect("use", "pulling with bare hands", 2.4), 2500, rt=1)
         shot("pull")
         h.call("teleport", pos=base)
         h.call("look", yaw=0.0, pitch=0.0)
@@ -121,7 +130,7 @@ def test_avatar(keep: bool = False) -> bool:
                 ok = False
             time.sleep(1.0)
             shot(f"tool{tool}")
-            ok &= during(lambda: winshot.hold_mouse(hwnd_h, 2.0), lambda: expect("use", f"using tool {tool}", 1.4))
+            ok &= held(lambda: expect("use", f"using tool {tool}", 2), 2000, rt=1)
             shot(f"tool{tool}_use")
             time.sleep(1.0)
 
@@ -136,7 +145,6 @@ def test_avatar(keep: bool = False) -> bool:
         ok &= during(walk, lambda: expect("walk", "walking after that", 1.0))
         ok &= _check(errors() == before, f"and nothing went wrong: {errors()[len(before):][:3]}")
         shot("after_gc")
-        winshot.focus(hwnd_c)
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e}")
         ok = False

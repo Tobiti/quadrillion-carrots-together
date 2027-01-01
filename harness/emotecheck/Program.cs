@@ -1,5 +1,5 @@
 // Emotes, interactions and giving carrots (EmoteNode.cs) between a host and three clients, and the files that inventories are
-// in (FileChecks.cs). No game needed:
+// in (FileChecks.cs), and the copies of the world (CopyChecks.cs). No game needed:
 //   dotnet run -c Release --project harness/emotecheck
 // The network here does what the real one can do: any delay, everything on its way lost with a connection, a connection
 // replaced without the host noticing. Players crash back to their last saved inventory, lose that file, fill up.
@@ -18,7 +18,7 @@ byte[] Msg(int kind, params object[] parts)
 {
     var ms = new MemoryStream();
     var w = new BinaryWriter(ms);
-    w.Write(EmoteNode.Event);
+    w.Write((byte)Ev.Emotes);
     w.Write((byte)kind);
     foreach (var p in parts)
         if (p is int b) w.Write((byte)b); else if (p is ulong u) w.Write(u); else if (p is string s) w.Write(s); else if (p is ushort f) w.Write(f);
@@ -101,7 +101,7 @@ byte[] Msg(int kind, params object[] parts)
     {
         var m = new byte[rnd.Next(40)];
         rnd.NextBytes(m);
-        if (m.Length > 1) { m[0] = EmoteNode.Event; m[1] = (byte)rnd.Next(1, 7); }
+        if (m.Length > 1) { m[0] = (byte)Ev.Emotes; m[1] = (byte)rnd.Next(1, 7); }
         h.Node.Receive((byte)rnd.Next(1, 4), m);
         if (i % 50 == 0) { s.Now += 500; s.Settle(); }
     }
@@ -290,7 +290,10 @@ Check(off == 0 && gifts > games && breaks > games, $"{games} random games, {gift
 Check(miscounted == 0 && underway > 1000, $"{known} times the host knew every inventory, {underway} times with carrots in none of them: it counted them right");
 // ---------------------------------------------------------------- files of older versions
 
+PadChecks.Run(Check);
 FileChecks.Run(Check);
+CopyChecks.Run(Check);
+LogChecks.Run(Check);
 
 Console.WriteLine(bad == 0 ? "all good" : $"{bad} FAILED");
 return bad;
@@ -492,7 +495,7 @@ sealed class Sim
         if (!Wire(from, to).TryDequeue(out var m)) return false;
         Arrive(from, to, m);
         // Not the client's hello (6) and reports: the reliable channel delivers once, and these describe a moment.
-        if (Repeats && m[0] == EmoteNode.Event && m[1] is 3 or 4 or 5 or 22 or 23) _old.Add((from, to, m));
+        if (Repeats && m[0] == (byte)Ev.Emotes && m[1] is 3 or 4 or 5 or 22 or 23) _old.Add((from, to, m));
         // One frame delivers all that has arrived; the reports come right before what they belong to. Rarely the datagram
         // with the rest comes later, or not at all.
         if (m[0] == Report && HostsCopy && !Sales && _rnd.Next(8) == 0) return true;
@@ -591,6 +594,7 @@ namespace Qcmp
 {
     internal static class Log
     {
+        public const string PrivateLine = "private: ";
         public static int Errors;
         public static void Info(string _) { }
         public static void Warn(string _) { }

@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.0.2.4 (2027-01-01)
+
+**Everyone needs this version.** It doesn't play together with older ones.
+
+- The emote wheel works with a controller: up on the D-pad opens it, a stick points, A chooses, B closes, LB and RB turn the
+  pages. The same button agrees to a high five or a hug. `emote_button` in qcmp.ini sets another one.
+- When carrots differ between two players' worlds, that is usually put right after 2 to 3 seconds instead of
+  10 to 20. With a slow line, or where many dig at the same place, it can take up to 10.
+- Fixed: a box of carrots that two players grabbed and sold at the same moment was paid twice.
+- Fixed: a carrot, key or mandragora picked up just before the connection broke could be lost. It is in your bag when you come
+  back, also if the host saved or pulled the lever for lost carrots at that moment.
+- Fixed: coins that were paid twice stayed when the host pulled the lever for lost carrots right after that.
+- Fixed: the coins of the giant carrot were paid twice when two players pulled it out at the same moment.
+- Fixed: whoever joined saw and heard every grenade at once that had gone off while their game was loading.
+- Fixed: an exploding carrot of a field that one player set off just vanished for the others. Now they see and hear it go off.
+- Fixed: the flash of a falling raft was drawn once per player, one on top of the other.
+- Fixed: if you went on alone in a friend's world and then hosted it, carrots of the others that flew or rolled into a sell point
+  weren't sold.
+- New: **Update now**, the last line of the Multiplayer screen. It downloads the newest version; then the game closes, the
+  update is installed, and the game starts again. Your world is saved first, and a host with friends in the game is asked before.
+  The mod asks GitHub once per start whether there is a newer version, when you open that screen. Turn it off with
+  `update_check = 0` in qcmp.ini, or under Options.
+- Settings that are new in a version are added to the end of your `qcmp.ini`, with what they do. Before, only a new file had them.
+- While you type in the chat, an address or a password, a controller no longer moves your player or the menu. B closes the line.
+- If the mod can't compare your carrots with the other players' any more, the chat now says so, and what to do.
+- After an update of the game that the mod doesn't know, its message asks whether to look for a newer version. Yes opens the setup,
+  which also says so if there is none for your version of the game yet.
+- New: **Pack the logs for sending**, under Options. It puts the logs in a zip on your desktop, for whoever looks into a problem:
+  without names, IP addresses, Steam numbers, your Windows user name and the chat.
+- The log says how often a connection was away for more than 15 seconds, and for how long.
+- The setup only downloads from GitHub's own servers, and only files of this project's releases.
+- New: when you host, the mod first copies your world, as it was last saved, to `QCMP\world-copies`: the last ten stay, and the
+  first of each day for a week. The README says how to put one back.
+- For mod makers: `find_method` gives a chest's, gate's or robot's own `GetName`, and the player's own `GetRotation` and
+  `SetRotation`. It gave those that Unity or the movement code have under the same name.
+
 ## 1.0.2.3 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones or with the original mod. Whoever has another one is

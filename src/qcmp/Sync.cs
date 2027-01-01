@@ -11,16 +11,8 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    // Event ids 60-79 belong to Flight.cs, Boxes.cs and Robots.cs (things that move on their own), 34 and 50-59 to
-    // Expansion.cs and Boss.cs, 26-29 to Objectives.cs.
-    private enum Ev : byte { CoinsDelta = 1, FieldCollect = 2, CarrotDug = 4, // each needs a rule in Guard.cs
-        WorldRequest = 10, WorldSnapshot = 11, WorldChunk = 12, WorldDone = 13,
-        GateUnlocked = 20, ChestOpened = 21, FieldKeyClaimed = 22, LooseKeyTaken = 23, ToolUnlocked = 24, UpgradeUnlocked = 25,
-        DoorState = 40, HingeDoorState = 41, CoinPileTaken = 42, SellPointUnlocked = 43, TeleportStoneActivated = 44,
-        ChainStoneActivated = 45, RabbitHoleFed = 46, GreatGateOpened = 47, SafeOpened = 48 }
-
-    private static Net? _net;
-    private static bool _applyingRemote;
+    private static Net? _net; // kept: Attach and Detach
+    private static bool _applyingRemote; // kept: true within one call
 
     private static nint _inventoryClass, _fieldClass;
     private static int _invCoinsOff, _invCarrotsOff, _invKeysOff, _fieldIdOff, _fieldTargetOff;
@@ -100,14 +92,7 @@ internal static unsafe partial class Sync
     private static void RegenerateWorldHook(nint managers, nint fields, nint save, nint method)
     {
         _loadingDepth++;
-        _fieldWatch.Clear();
-        ForgetLooseCarrots(); // carrot ids repeat from world to world: nothing pending may carry over
-        ForgetManagers();
-        ForgetPropellers();
-        ForgetLifts();
-        ForgetBoss();
-        ForgetDeeds();
-        BeaconUnheard.Clear();
+        Forget(When.WorldLoads);
         try { HostWorldChanged(); } catch (Exception e) { Log.Error("RegenerateWorld hook", e); }
         OnWorldLoading(save);
         try { LeaveOutLoot(save); } catch (Exception e) { Log.Error("loot of the host's world", e); }
@@ -118,10 +103,9 @@ internal static unsafe partial class Sync
     public static void Attach(Net net)
     {
         _net = net;
-        _fieldWatch.Clear(); // nobody looked since the last session
-        ForgetLootSession();
+        Forget(When.SessionStarts);
         net.OnEvent = OnEvent;
-        net.ShouldRelay = p => !NotRelayed(p) && p[0] is not (Tweaks.EvTweaks or EmoteNode.Event or Mods.Event); // these only ever come from the host itself
+        net.ShouldRelay = p => Messages.Event(p[0]) is { Way: Way.Everyone };
         net.OnStream = OnStream;
         net.OnReconnected = OnHostReconnected;
         Emotes.Start(net);
@@ -143,6 +127,7 @@ internal static unsafe partial class Sync
         EventsSent++;
         if (kind == Ev.CoinsDelta && BitConverter.ToSingle(payload, 1) is < 0 and var paid) CoinsPaid -= paid;
         NoteDeed(kind, payload);
+        if (ChangesInventory(kind)) _nextInvCheckMs = 0;
     }
 
     [UnmanagedCallersOnly]
@@ -206,12 +191,14 @@ internal static unsafe partial class Sync
 
     private static void OnEvent(byte origin, byte[] payload)
     {
-        using (var jr = new BinaryReader(new MemoryStream(payload)))
+        var m = Messages.Of((Ev)payload[0]);
+        if (m.Way == Way.ToHost && _net is not { IsHost: true }) return; // who may say it, Guard has checked
+        if (m.Joining != Joining.Now)
         {
-            var kind = (Ev)jr.ReadByte();
-            if (JoinFilter(origin, kind, jr, payload) || OnCarrotCheck(origin, kind, jr)) return;
+            if (HeldBack(m, origin, payload)) return;
+            if (m.By != By.CarrotCheck) _messageNo++; // what the carrot check saw is old now
+            CheckTwice(origin, payload);
         }
-        CheckTwice(origin, payload);
         ApplyEvent(origin, payload);
     }
 
@@ -219,6 +206,18 @@ internal static unsafe partial class Sync
     {
         using var r = new BinaryReader(new MemoryStream(payload));
         var kind = (Ev)r.ReadByte();
+        var by = Messages.Of(kind).By;
+        switch (by)
+        {
+            // The mod's own. Only what comes below is done to the world for another player, and not told to the others again.
+            case By.Join: ApplyJoinEvent(origin, kind, r, payload); return;
+            case By.Players: ApplyInventoryEvent(origin, kind, r); return;
+            case By.Chat: Chat.Receive(origin, r); return;
+            case By.Tweaks: Tweaks.Receive(origin, r); return;
+            case By.EmoteNode: Emotes.Node.Receive(origin, payload); return;
+            case By.ModsTalk: Mods.Receive(origin, payload); return;
+            case By.CarrotCheck: ApplyCarrotCheck(origin, kind, r); return;
+        }
         _applyingRemote = true;
         try
         {
@@ -251,13 +250,33 @@ internal static unsafe partial class Sync
                     break;
                 }
                 default:
-                    if (!ApplyWorldEvent(kind, r) && !ApplyCreatureEvent(origin, kind, r) && !ApplyBossEvent(origin, kind, r) && !ApplyMoverEvent(origin, kind, r)) { Log.Warn($"unknown event {kind} from {origin}"); return; }
+                    if (!ApplyToWorld(by, origin, kind, r)) { Log.Warn($"unknown event {kind} from {origin}"); return; }
                     break;
             }
             EventsApplied++;
+            if (by is By.World or By.Interactables) WorldEventsApplied++;
         }
         finally { _applyingRemote = false; }
     }
+
+    private static bool ApplyToWorld(By by, byte origin, Ev kind, BinaryReader r) => by switch
+    {
+        By.World => ApplyWorldEvent(kind, r),
+        By.Interactables => ApplyInteractableEvent(kind, r),
+        By.Creatures => ApplyCreatureEvent(origin, kind, r),
+        By.Boss => ApplyBossEvent(origin, kind, r),
+        By.Taken => ApplyTakenEvent(origin, kind, r),
+        By.Flight => ApplyFlightEvent(kind, r),
+        By.Loot => ApplyLootEvent(origin, kind, r),
+        By.Boxes => ApplyBoxEvent(origin, kind, r),
+        By.Robots => ApplyRobotEvent(kind, r),
+        By.Elevators => ApplyElevatorEvent(kind, r),
+        By.Propellers => ApplyPropellerEvent(kind, r),
+        By.Beacons => ApplyBeaconEvent(origin, kind, r),
+        By.Expansion => ApplyExpansionEvent(kind, r),
+        By.Objectives => ApplyObjectiveEvent(kind, r),
+        _ => false,
+    };
 
     // ---------------------------------------------------------------- lookups
 
@@ -273,7 +292,7 @@ internal static unsafe partial class Sync
         return Unity.Alive(inv) ? inv : Unity.FindAny(_inventoryClass);
     }
 
-    private static readonly Dictionary<int, nint> FieldHandles = new();
+    private static readonly Dictionary<int, nint> FieldHandles = new(); // kept: FindField looks whether they still live
 
     private static nint FindField(int id)
     {
@@ -288,16 +307,7 @@ internal static unsafe partial class Sync
         return FieldHandles.TryGetValue(id, out h) ? Il2Cpp.Target(h) : 0;
     }
 
-    private static List<nint> AllFields()
-    {
-        int includeInactive = 1;
-        var arr = Il2Cpp.Invoke(_findObjectsByType, 0, Il2Cpp.TypeObject(_fieldClass), (nint)(&includeInactive));
-        var list = new List<nint>();
-        if (arr == 0) return list;
-        long n = *(long*)(arr + 0x18);           // Il2CppArray: klass, monitor, bounds, max_length
-        for (long i = 0; i < n; i++) list.Add(*(nint*)(arr + 0x20 + i * 8));
-        return list;
-    }
+    private static List<nint> AllFields() => FindAll(_fieldClass);
 
     // ---------------------------------------------------------------- control-port reporting / test hooks
 
@@ -389,21 +399,21 @@ internal static unsafe partial class Sync
                 w.WriteNumber("price_depth", _priceDepth); // 0 again when the hook got to its end
                 return true;
             }
-            case "carrot_bits": // every block of ids with something dug up in it: [dug up, in a chunk, busy], for each manager
+            case "carrot_bits": // every block of ids with something dug up in it: [dug up, lying, busy], for each manager
                 foreach (var (m, name) in ManagerEntries())
-                    if (ViewOf(m, name) is { } view)
+                {
+                    var view = new CarrotView();
+                    if (!Fill(view, m, name, CheckOf(name), all: true)) continue;
+                    w.WriteStartObject(name);
+                    for (int key = 0; key < view.End; key++)
                     {
-                        w.WriteStartObject(name);
-
-                        foreach (var (key, b) in view.Blocks)
-                        {
-                            if (CarrotView.Hash(b) == 0) continue;
-                            w.WriteStartArray(key.ToString());
-                            foreach (var words in new[] { b.Dug, b.InChunk, b.Busy }) w.WriteStringValue(Convert.ToHexString(System.Runtime.InteropServices.MemoryMarshal.AsBytes<ulong>(words)));
-                            w.WriteEndArray();
-                        }
-                        w.WriteEndObject();
+                        if (view[key] is not { } b || CarrotView.Hash(b) == 0) continue;
+                        w.WriteStartArray(key.ToString());
+                        foreach (var words in new[] { b.Dug, b.Lying, b.Busy }) w.WriteStringValue(Convert.ToHexString(System.Runtime.InteropServices.MemoryMarshal.AsBytes<ulong>(words)));
+                        w.WriteEndArray();
                     }
+                    w.WriteEndObject();
+                }
                 return true;
             case "carrots":
                 if (req.TryGetProperty("near", out var near))
@@ -436,6 +446,8 @@ internal static unsafe partial class Sync
                         case "sim_queue_kb": UdpTransport.SimQueueKb = prop.Value.GetInt32(); break;
                         case "bundles": Net.Bundles = prop.Value.GetBoolean(); break;
                         case "join_pad_kb": JoinPadKb = prop.Value.GetInt32(); break;
+                        case "hold_reports": HoldReports = prop.Value.GetBoolean(); break;
+                        case "carrots_unreadable": UnreadableForTest = prop.Value.GetBoolean(); break;
                         case "save_slow_ms": Saves.SlowMs = prop.Value.GetInt32(); break;
                     }
                 w.WriteBoolean("auto_join", Mod.AutoJoin);
@@ -522,9 +534,9 @@ internal static unsafe partial class Sync
                 {
                     var (bestM, bestC, bestI) = NearestPlanted(at, reach);
                     if (bestI < 0) break;
-                    if (req.TryGetProperty("look", out var look) && look.GetBoolean()) { ids.Add((ManagerName(bestM), ChunkPid(bestC, bestI))); break; }
-                    if (first == null) { var q = (float*)*(nint*)*(nint*)(bestC + _chunkQueryPosOff); first = new Vec3(q[bestI * 3], q[bestI * 3 + 1], q[bestI * 3 + 2]); }
+                    first ??= Il2Cpp.NativeList<Vec3>(bestC, _chunkQueryPosOff)[bestI];
                     ids.Add((ManagerName(bestM), ChunkPid(bestC, bestI)));
+                    if (req.TryGetProperty("look", out var look) && look.GetBoolean()) break;
                     byte force = 1;
                     int before = LocalCarrotCount();
                     Il2Cpp.Invoke(_removeCarrotAt, bestM, bestC, (nint)(&bestI), (nint)(&force), tools[ti], 0);
@@ -552,8 +564,8 @@ internal static unsafe partial class Sync
                 {
                     var (m, chunk, index) = NearestPlanted(at, 8f);
                     if (index < 0) break;
-                    int pid = ((int*)NativeIntList(chunk, _chunkPersistentIdOff).ptr)[index];
-                    if (dug) { _applyingRemote = true; try { ApplyCarrotDug(ManagerName(m), pid, -1); } finally { _applyingRemote = false; } }
+                    int pid = ChunkIds(chunk)[index];
+                    if (dug) DigHereOnly(ManagerName(m), pid);
                     else RemoveFromChunk(chunk, index);
                     w.WriteNumberValue(pid);
                 }

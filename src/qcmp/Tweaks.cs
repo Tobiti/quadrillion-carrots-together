@@ -10,9 +10,6 @@ namespace Qcmp;
 /// </summary>
 internal static class Tweaks
 {
-    /// <summary>Client to host: empty, "send me your values". Host to clients: one float per gameplay option.</summary>
-    public const byte EvTweaks = 90;
-
     private static float[] _own = Option.Defaults();
     private static float[]? _host;                      // client: what the host sent
     private static float[] _active = Vanilla();
@@ -35,6 +32,7 @@ internal static class Tweaks
     public static int BossPlayers => (int)_own[Option.BossPlayers];
     public static bool NameTags => _own[Option.NameTags] != 0;
     public static bool OwnBody => _own[Option.OwnBody] != 0;
+    public static bool UpdateCheck => _own[Option.UpdateCheck] != 0;
     public static bool ChatOn => _own[Option.Chat] != 0;
     public static bool EmotesOn => _own[Option.Emotes] != 0;
 
@@ -67,12 +65,13 @@ internal static class Tweaks
         if (robots) Sync.ReapplyRobotSpeed();
     }
 
+    /// <summary>Host to clients: one float per gameplay option. Empty, from a client: "send me your values".</summary>
     private static byte[] Packet()
     {
         var ms = new MemoryStream();
         using (var w = new BinaryWriter(ms))
         {
-            w.Write(EvTweaks);
+            w.Write((byte)Ev.Tweaks);
             for (int i = Option.FirstGameplay; i <= Option.LastGameplay; i++) w.Write(_active[i]);
         }
         return ms.ToArray();
@@ -84,7 +83,7 @@ internal static class Tweaks
     {
         if (Session.Net is not { IsHost: false, Connected: true } net || _asked == (net, net.Reconnects)) return;
         _asked = (net, net.Reconnects);
-        net.SendEvent([EvTweaks]);
+        net.SendEvent([(byte)Ev.Tweaks]);
     }
 
     public static void Receive(byte origin, BinaryReader r)
@@ -182,7 +181,7 @@ internal static unsafe partial class Sync
 {
     private static nint _robotPriceOrig, _sellPointPriceOrig, _toolDamageOrig,
         _mandraDamage1Next, _mandraDamageNext, _maxSpeedOrig, _setTravelSpeed, _setTravelSpeedOrig, _upgradeGetCurrency;
-    private static List<(nint klass, nint method)>? _gameMethods;
+    private static List<(nint klass, nint method)>? _gameMethods; // kept: only used at the start
 
     private static void InitTweaks()
     {
@@ -271,7 +270,7 @@ internal static unsafe partial class Sync
 
     // What an upgrade costs is abstract in Upgrade: the code is in the classes derived from it, and several of them can
     // share one. So every piece of code is hooked once, and the upgrade's class says which original to go on to.
-    private static readonly Dictionary<nint, nint> NextCostOrig = new(), UnlockedCostOrig = new();
+    private static readonly Dictionary<nint, nint> NextCostOrig = new(), UnlockedCostOrig = new(); // kept: a table of the game's code
 
     /// <summary>Fills byClass with the code each kind of upgrade runs for this method, and returns the distinct ones.</summary>
     private static List<nint> UpgradeCode(string name, Dictionary<nint, nint> byClass)
@@ -369,7 +368,7 @@ internal static unsafe partial class Sync
     }
 
     // For the tests: what the game last said, before the multiplier.
-    public static float RobotPriceRaw, SellPointPriceRaw, ToolDamageRaw;
+    public static float RobotPriceRaw, SellPointPriceRaw, ToolDamageRaw; // kept: as above
     public static int ToolDamageCalls;
 
     private static int _priceDepth; // a price worked out from other prices is only scaled as a whole
@@ -465,7 +464,7 @@ internal static unsafe partial class Sync
         ((delegate* unmanaged<nint, nint, float>)_maxSpeedOrig)(self, method) * Tweaks.Active(Option.PlayerSpeed);
 
     /// <summary>The speed the game last gave each robot (object → gchandle, speed), to apply a changed multiplier at once.</summary>
-    private static readonly Dictionary<nint, (nint handle, float speed)> RobotTravel = new();
+    private static readonly Dictionary<nint, (nint handle, float speed)> RobotTravel = new(); // kept: ForgetDeadRobots
 
     [UnmanagedCallersOnly]
     private static void SetTravelSpeedHook(nint self, float speed, nint method)

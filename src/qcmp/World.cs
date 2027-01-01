@@ -74,7 +74,7 @@ internal static unsafe partial class Sync
             (nint)(delegate* unmanaged<nint, nint, void>)&UpgradeUnlockHook, "Upgrade.Unlock");
     }
 
-    private static bool Flag(nint method, nint obj) => Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(method, obj)) != 0;
+    private static bool Flag(nint method, nint obj) => Il2Cpp.Flag(method, obj);
 
     private static int UpgradeLevel(nint u) => Il2Cpp.UnboxValue<int>(Il2Cpp.Invoke(Il2Cpp.Virtual(u, _upgradeLevel), u));
 
@@ -145,7 +145,7 @@ internal static unsafe partial class Sync
         try
         {
             if (!before && *(byte*)(self + _keyCollectedOff) != 0)
-                SendWorld(Ev.LooseKeyTaken, w => { w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z); });
+                SendWorld(Ev.LooseKeyTaken, w => w.WriteVec(pos));
         }
         catch (Exception e) { Log.Error("Key hook", e); }
     }
@@ -239,7 +239,7 @@ internal static unsafe partial class Sync
             }
             case Ev.LooseKeyTaken:
             {
-                var pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                var pos = r.ReadVec();
                 nint best = 0; float bestD = 3f;
                 foreach (var k in FindAll(_keyClass))
                 {
@@ -277,11 +277,8 @@ internal static unsafe partial class Sync
                     Il2Cpp.Invoke(_upgradeUnlock, up);
                 break;
             }
-            default:
-                if (!ApplyInteractableEvent(kind, r)) return false;
-                break;
+            default: return false;
         }
-        WorldEventsApplied++;
         return true;
     }
 

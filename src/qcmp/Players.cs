@@ -20,11 +20,11 @@ namespace Qcmp;
 ///     then is there again, and what they picked up since then they keep (it's in the world again, too).
 ///   - A sale takes the carrots out of the bag half a second before it pays. Until then they are reported as still in it,
 ///     or they would be gone without coins if the connection broke in between.
+///   - Whatever else changes the inventory is reported in the packet that tells what it was for (InventoryTick). Only carrots
+///     aren't, while harvesting there would be too many reports: the host makes up for those (Unreported in Taken.cs).
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const byte EvInvReport = 30, EvInvAssign = 31; // keep clear of the Ev values other features use
-
     private sealed class PlayerInv
     {
         public long Rev;
@@ -51,7 +51,7 @@ internal static unsafe partial class Sync
             for (int f = 0; f < fields.Length; f++) fields[f] = of(ByField.ElementAtOrDefault(f), o.ByField.ElementAtOrDefault(f));
             return new PlayerInv
             {
-                Rev = Math.Max(Rev, o.Rev), Name = Name, ByField = fields, Gifts = Gifts,
+                Rev = Math.Max(Rev, o.Rev), Name = Name, ByField = fields, Gifts = Gifts, InWorld = InWorld,
                 Carrots = fields.Sum() + of(Carrots - ByField.Sum(), o.Carrots - o.ByField.Sum()), // and those of no field
                 Mandragoras = of(Mandragoras, o.Mandragoras), Ultimate = of(Ultimate, o.Ultimate), Keys = of(Keys, o.Keys),
             };
@@ -63,6 +63,15 @@ internal static unsafe partial class Sync
             if (field < 0 ? Carrots <= ByField.Sum() : ByField.ElementAtOrDefault(field) <= 0) return false;
             if (field >= 0) ByField[field]--;
             Carrots--;
+            return true;
+        }
+
+        /// <summary>Puts one carrot of this field in (-1: of none). False if there is no such field.</summary>
+        public bool PutIn(int field)
+        {
+            if (field >= ByField.Length) return false;
+            if (field >= 0) ByField[field]++;
+            Carrots++;
             return true;
         }
 
@@ -125,22 +134,25 @@ internal static unsafe partial class Sync
     private static int _isCarrotsOff, _isByFieldOff, _isMandragorasOff, _isUltimateOff, _isKeysOff, _isMoneyOff, _runIdOff, _statisticsOff, _playSecondsOff;
 
     // host
-    private static string _runId = "";
+    private static string _runId = "";                                           // kept: every world that is loaded or saved says it
     private static readonly Dictionary<string, PlayerInv> _players = new();      // player id -> inventory
     private static string _playersRunId = "";                                    // the run _players and the gifts belong to; "" until they are read
     private static readonly List<Saved> _saves = [];                             // what went with the last world saves, newest first
     private static double _loadedAt = -1;                                        // Saved.At of the save this world was loaded from
+    private static byte[]? _playersFile;                                         // what PlayersPath has in it, null if there is none
 
     public static long InvReportsStored;
 
     // client
-    private static string? _playerId;
-    private static string _assignedRunId = "";
-    private static PlayerInv? _assignedInv;   // the host's stored copy (null: none)
+    private static string? _playerId; // kept: it's this player's for good
+    private static string _assignedRunId = ""; // kept: says nothing without _assigned
+    private static PlayerInv? _assignedInv;   // the host's stored copy (null: none). kept: says nothing without _assigned
     private static bool _assigned, _invApplied;
-    private static PlayerInv? _lastSent;
-    private static long _invRev, _nextInvCheckMs;
-    public static string InvSource = "none";  // where the client's inventory came from: local | host | both | fresh
+    private static PlayerInv? _lastSent; // kept: with every inventory that is applied it is none again
+    private static long _invRev, _nextInvCheckMs; // kept: the first is set with every inventory that is applied
+    public static string InvSource = "none";  // where the client's inventory came from: local | host | both | fresh. kept: for the tests
+    /// <summary>Tests only (control "tune": hold_reports): as if the connection broke just before each report.</summary>
+    public static bool HoldReports; // kept: a setting of the tests
 
     private static void InitPlayers()
     {
@@ -154,24 +166,16 @@ internal static unsafe partial class Sync
         _isUltimateOff = Il2Cpp.FieldOffset(isave, "UltimatePoints");
         _isKeysOff = Il2Cpp.FieldOffset(isave, "Keys");
         _isMoneyOff = Il2Cpp.FieldOffset(isave, "Money");
-        _wsSalesOff = Il2Cpp.FieldOffset(_worldServiceClass, "_pendingSales");
-        _wsFieldsOff = Il2Cpp.FieldOffset(_worldServiceClass, "<Fields>k__BackingField");
+        _wsSalesOff = Il2Cpp.TableField<nint, nint>(_worldServiceClass, "_pendingSales");
+        _wsFieldsOff = Il2Cpp.ListField(_worldServiceClass, "<Fields>k__BackingField");
         var sale = Il2Cpp.Class(asm, ns, "PendingSaleSave");
         _saleAmountOff = Il2Cpp.FieldOffset(sale, "Amount");
-        _saleFieldsOff = Il2Cpp.FieldOffset(sale, "Fields");
+        _saleFieldsOff = Il2Cpp.TableField<nint, int>(sale, "Fields");
         _worldSaveClass = Il2Cpp.Class(asm, ns, "WorldSave");
         _runIdOff = Il2Cpp.FieldOffset(_worldSaveClass, "RunId");
         _statisticsOff = Il2Cpp.FieldOffset(_worldSaveClass, "Statistics");
         _playSecondsOff = Il2Cpp.FieldOffset(Il2Cpp.Class(asm, ns, "StatisticsSave"), "TotalPlaySeconds");
     }
-
-    private static bool NotRelayed(byte[] payload) => payload.Length > 0 && (payload[0] == EvInvReport || payload[0] == (byte)Ev.WorldRequest || payload[0] == (byte)EvElevatorCall
-        || payload[0] == (byte)EvPropTakeAsk || payload[0] == (byte)EvPropInstallAsk
-        // Only the host sends these, so one from a client is never passed on to the others.
-        || payload[0] == EvInvAssign || payload[0] is (byte)Ev.WorldSnapshot or (byte)Ev.WorldChunk or (byte)Ev.WorldDone or (byte)EvWorldPad
-        || payload[0] == (byte)EvCarrotAsk || payload[0] == (byte)EvCarrotWant || payload[0] == (byte)EvBossHit
-        // The host decides about these and tells the others itself.
-        || payload[0] is (byte)EvLootShare or (byte)EvLootAsk or (byte)EvLootTaken or (byte)EvLootMoved);
 
     // ---------------------------------------------------------------- game inventory <-> PlayerInv
 
@@ -192,19 +196,22 @@ internal static unsafe partial class Sync
 
     private static int _wsSalesOff, _wsFieldsOff, _saleAmountOff, _saleFieldsOff;
 
+    /// <summary>The fields in the order of ByField.</summary>
+    private static List<nint> WorldFields(nint world) => Il2Cpp.ListItems(*(nint*)(world + _wsFieldsOff));
+
     /// <summary>Client: the inventory for the host's copy, with the carrots that are being sold but not paid yet.</summary>
     private static PlayerInv? CaptureWithSales()
     {
         var p = CaptureInv();
         var world = Il2Cpp.Invoke(_gameGetWorld, 0);
         if (p == null || world == 0 || DictEntries(*(nint*)(world + _wsSalesOff)) is not { Count: > 0 } sales) return p;
-        var fields = Il2Cpp.ListItems(*(nint*)(world + _wsFieldsOff)).Select(SaveId).ToList(); // in the order of ByField
+        var fields = WorldFields(world).Select(SaveId).ToList();
         var selling = new PlayerInv { ByField = new int[fields.Count] };
         foreach (var (_, sale) in sales)
         {
             selling.Carrots += *(int*)(sale + _saleAmountOff);
-            foreach (var (id, n) in DictEntries(*(nint*)(sale + _saleFieldsOff))) // string -> int: the lower half of n
-                if (fields.IndexOf(Il2Cpp.ReadString(id) ?? "") is >= 0 and var f) selling.ByField[f] += (int)n;
+            foreach (ref readonly var e in Il2Cpp.Table<nint, int>(*(nint*)(sale + _saleFieldsOff)))
+                if (e.Used && fields.IndexOf(Il2Cpp.ReadString(e.Key) ?? "") is >= 0 and var f) selling.ByField[f] += e.Value;
         }
         return p.WithAllOf(selling);
     }
@@ -239,18 +246,34 @@ internal static unsafe partial class Sync
         return stats == 0 ? -1 : *(double*)(stats + _playSecondsOff);
     }
 
-    /// <summary>A world is being loaded. What the others had in the last one doesn't go with it, also when it's the
-    /// same run: they may have played on after it was saved.</summary>
-    private static void OnWorldLoading(nint worldSave)
+    /// <summary>What the others had in the last world doesn't go with the next one, also when it's the same run: they may have
+    /// played on after it was saved. Not when the session ends: a host who plays on saves it with the world.</summary>
+    private static void ForgetPlayers()
     {
         _playersRunId = "";
         _players.Clear();
         _saves.Clear();
+        _playersFile = null;
+        _loadedAt = -1;
+        WorldCopies.Newest = null;
+    }
+
+    private static void ForgetAssigned() => _assigned = _invApplied = false;
+
+    /// <summary>A world is being loaded.</summary>
+    private static void OnWorldLoading(nint worldSave)
+    {
+        Forget(When.InventoriesLoad);
         _loadedAt = PlaySeconds(worldSave);
+        WorldCopies.Want();
         if (worldSave == 0) return; // a new world: which one is known once it is saved
         _runId = RunIdOf(worldSave);
         if (_net is not { IsHost: false }) LoadPlayers();
+        NoteNewest(_loadedAt);
     }
+
+    /// <summary>For the copy of the world, which is made on another thread.</summary>
+    private static void NoteNewest(double at) => WorldCopies.Newest = new(Guid.Parse(_runId), at, _playersFile);
 
     private static string RunIdOf(nint worldSave) => new Guid(new ReadOnlySpan<byte>((void*)(worldSave + _runIdOff), 16)).ToString("N");
 
@@ -272,11 +295,12 @@ internal static unsafe partial class Sync
         });
         if (_saves.Count > KeptSaves) _saves.RemoveAt(KeptSaves);
         SavePlayers();
+        NoteNewest(_saves[0].At);
     }
 
     // ---------------------------------------------------------------- host
 
-    private static string PlayersPath => Path.Combine(Path.GetDirectoryName(Mod.WorldSavePath)!, $"qcmp-players-{_runId}.json");
+    private static string PlayersPath => Path.Combine(Path.GetDirectoryName(Mod.WorldSavePath)!, WorldCopies.PlayersFile(_runId));
 
     /// <summary>The sidecar is written when the world is captured, the world itself a little later: if the game goes down in
     /// between, or that write fails, it's the save before that is loaded again.</summary>
@@ -329,13 +353,15 @@ internal static unsafe partial class Sync
         _playersRunId = _runId;
         _players.Clear();
         _saves.Clear();
+        _playersFile = null;
         Emotes.Node.Gifts = [];
         Emotes.Node.Deals = [];
         try
         {
             if (File.Exists(PlayersPath))
             {
-                using var doc = JsonDocument.Parse(OldFiles.Players(PlayersPath, _loadedAt));
+                _playersFile = OldFiles.Players(PlayersPath, _loadedAt);
+                using var doc = JsonDocument.Parse(_playersFile);
                 var all = doc.RootElement.GetProperty("saves").EnumerateArray().Select(Saved.FromJson).ToList();
                 var fits = all.Find(s => s.At == _loadedAt);
                 var use = fits ?? all[0]; // a backup was put back, or the world went on without the mod: the last that is known
@@ -372,8 +398,9 @@ internal static unsafe partial class Sync
                 w.WriteEndArray();
                 w.WriteEndObject();
             }
+            _playersFile = ms.ToArray();
             var tmp = PlayersPath + ".tmp";
-            File.WriteAllBytes(tmp, ms.ToArray());
+            File.WriteAllBytes(tmp, _playersFile);
             File.Move(tmp, PlayersPath, overwrite: true);
         }
         catch (Exception e) { Log.Error("players: writing " + PlayersPath, e); }
@@ -393,12 +420,12 @@ internal static unsafe partial class Sync
     /// <summary>Host: after a client's world went out, tell it which run this is and what it owned here.</summary>
     private static void SendInventoryAssignment(Peer peer)
     {
-        if (peer.PlayerId is { } id) SettleLate(id);
+        if (peer.PlayerId is { } id) { TakeTold(); SettleLate(id); }
         var stored = InvOf(peer);
         // This world only went on since the player's last report: that's what they get. If the world was loaded since then,
         // the client's own copy may be newer than the world: it decides, by the higher revision.
         if (stored is { InWorld: true }) stored.Outrank();
-        _net!.SendEventTo(peer.Id, Packet((Ev)EvInvAssign, w =>
+        _net!.SendEventTo(peer.Id, Packet(Ev.InvAssign, w =>
         {
             w.Write(_runId);
             w.Write(stored != null);
@@ -407,13 +434,22 @@ internal static unsafe partial class Sync
         Log.Info($"players: assigned {(stored == null ? "a fresh inventory" : $"stored inventory rev {stored.Rev}{(stored.InWorld ? "" : ", or its own if that is newer")}")} to player {peer.Id} ({peer.PlayerId ?? "no id"})");
     }
 
+    private static void ApplyInventoryEvent(byte origin, Ev kind, BinaryReader r)
+    {
+        switch (kind)
+        {
+            case Ev.InvReport: OnInvReport(origin, r); break;
+            case Ev.InvAssign: OnInvAssign(r); break;
+        }
+    }
+
     private static void OnInvReport(byte origin, BinaryReader r)
     {
-        if (!_net!.IsHost) return;
-        if (!_net.Peers.TryGetValue(origin, out var peer) || peer.PlayerId is not { } pid) return;
+        if (!_net!.Peers.TryGetValue(origin, out var peer) || peer.PlayerId is not { } pid) return;
         var inv = PlayerInv.Read(r);
         if (_players.TryGetValue(pid, out var old) && old.Rev > inv.Rev) return;
         TakeTold(); // whose its carrots are came before it
+        Unreported.RemoveAll(u => u.player == pid);
         TakeOutLate(pid, inv);
         inv.InWorld = true;
         _players[pid] = inv;
@@ -422,6 +458,7 @@ internal static unsafe partial class Sync
         // The first one says what the player came with, before doing anything here: that goes with the saves so far, too.
         foreach (var s in _saves) s.Players[pid] = inv;
         SavePlayers();
+        NoteNewest(_saves[0].At);
     }
 
     // ---------------------------------------------------------------- client
@@ -465,7 +502,7 @@ internal static unsafe partial class Sync
     }
 
     private sealed record LocalInv(string Path, byte[] Json);
-    private static LocalInv? _unwrittenInv; // the newest copy, until it's on disk
+    private static LocalInv? _unwrittenInv; // the newest copy. kept: until it's on disk, whatever happens
     private static readonly object _localInvGate = new();
 
     /// <summary>The file is written on another thread, at once: a write takes 1 to 20 ms, and while harvesting there are
@@ -539,18 +576,22 @@ internal static unsafe partial class Sync
                  $"mandragoras={chosen.Mandragoras} ultimate={chosen.Ultimate}");
     }
 
-    /// <summary>Client: report inventory changes to the host and keep the local copy up to date.</summary>
-    private static void ClientInventoryTick(bool inGameplay)
+    /// <summary>Client: report inventory changes to the host and keep the local copy up to date. Once per frame, before anything goes
+    /// out: with what the last frame told it makes one packet, and the host gets both or neither.</summary>
+    public static void InventoryTick(bool inGameplay)
     {
         // Cut off, this world will be replaced by the host's: what happens to the inventory meanwhile doesn't count either.
-        if (!_net!.Connected || !InHostsWorld || _resync) return;
-        if (!_invApplied || !inGameplay || NowMs < _nextInvCheckMs) return;
+        if (_net is not { IsHost: false, Connected: true } || !InHostsWorld || _resync) return;
+        if (!_invApplied || !inGameplay || HoldReports || NowMs < _nextInvCheckMs) return;
         _nextInvCheckMs = NowMs + 250;
         if (WorldBusy()) return;
-        var cur = CaptureWithSales();
-        if (cur == null || (_lastSent != null && cur.SameAs(_lastSent))) return;
+        if (!_tookSinceReport && _lastSent != null && (CaptureWithSales() is not { } cur || cur.SameAs(_lastSent))) return;
         StoreInventory();
     }
+
+    /// <summary>What changes an inventory by more than a carrot, or moves it all into a box.</summary>
+    private static bool ChangesInventory(Ev kind) => kind is Ev.MandraCaught or Ev.BoxSpawn
+        || Messages.Of(kind).Twice is Twice.PaysKey or Twice.GetsKey or Twice.PaysMandragora or Twice.PaysUltimate;
 
     private static void StoreInventory()
     {
@@ -562,9 +603,10 @@ internal static unsafe partial class Sync
         cur.Rev = ++_invRev;
         cur.Name = Mod.PlayerName;
         _lastSent = cur;
+        _tookSinceReport = false;
         SaveLocalInv(cur);
         if (_net is { Connected: true })
-            _net.SendEvent(Packet((Ev)EvInvReport, cur.Write));
+            _net.SendEvent(Packet(Ev.InvReport, cur.Write));
     }
 
     // ---------------------------------------------------------------- giving carrots (EmoteNode.cs)
@@ -695,6 +737,15 @@ internal static unsafe partial class Sync
                 w.WriteStartObject("players");
                 foreach (var (id, p) in _players) { w.WriteStartObject(id); p.WriteJson(w); w.WriteEndObject(); }
                 w.WriteEndObject();
+                return true;
+            }
+            case "take_over":
+            {
+                // What the players who aren't here have goes to this game's player, as with the buttons of the Multiplayer screen.
+                w.WriteStartArray("things");
+                foreach (var (id, name, things) in Absent())
+                    if (TakeOver(id)) w.WriteStringValue($"{name}: {things}");
+                w.WriteEndArray();
                 return true;
             }
             case "collect":

@@ -151,7 +151,7 @@ internal static unsafe partial class Sync
         {
             var id = SaveId(s);
             var q = *(Quat*)(s + _doorTargetOff);
-            SendWorld(Ev.DoorState, w => { w.Write(id); w.Write(open); w.Write(q.X); w.Write(q.Y); w.Write(q.Z); w.Write(q.W); });
+            SendWorld(Ev.DoorState, w => { w.Write(id); w.Write(open); w.WriteQuat(q); });
         });
 
     [UnmanagedCallersOnly]
@@ -280,7 +280,7 @@ internal static unsafe partial class Sync
             {
                 var id = r.ReadString();
                 bool open = r.ReadBoolean();
-                var q = new Quat(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                var q = r.ReadQuat();
                 var door = Find(_doorClass, id, "door");
                 if (door == 0) break;
                 bool was = *(byte*)(door + _doorIsOpenOff) != 0;
@@ -394,6 +394,7 @@ internal static unsafe partial class Sync
 
     // ---------------------------------------------------------------- state + test commands
 
+    // kept: a table
     private static readonly (string Kind, Func<nint> Klass)[] InteractableKinds =
     {
         ("door", () => _doorClass), ("hinge", () => _hingeClass), ("coinpile", () => _pileClass),
@@ -417,14 +418,14 @@ internal static unsafe partial class Sync
         else if (klass == _rabbitClass)
         {
             w.WriteNumber("count", *(int*)(o + _rabbitCountOff));
-            w.WriteNumber("needed", Il2Cpp.ArrayItems(*(nint*)(o + _rabbitActivationsOff)).Count);
+            w.WriteNumber("needed", Il2Cpp.ArrayData(*(nint*)(o + _rabbitActivationsOff)).count);
             w.WriteBoolean("purchased", *(byte*)(o + _rabbitPurchasedOff) != 0);
         }
         else if (klass == _ggateClass)
         {
             w.WriteBoolean("open", *(byte*)(o + _ggateOpenOff) != 0);
             w.WriteBoolean("activated", *(byte*)(o + _ggateActivatedOff) != 0);
-            w.WriteNumber("sockets", Il2Cpp.ArrayItems(*(nint*)(o + _ggateSocketsOff)).Count);
+            w.WriteNumber("sockets", Il2Cpp.ArrayData(*(nint*)(o + _ggateSocketsOff)).count);
             w.WriteNumber("active_sockets", ActiveSockets(o));
         }
         else if (klass == _safeClass) w.WriteBoolean("open", *(byte*)(o + _safeIsOpenOff) != 0);
@@ -465,12 +466,15 @@ internal static unsafe partial class Sync
                 // {"cmd":"list2","kind":"door"}: ids, positions and state of one kind, for tests to pick from.
                 var klass = InteractableClass(req.GetProperty("kind").GetString());
                 if (klass == 0) { w.WriteString("error", "kind: " + string.Join("|", InteractableKinds.Select(k => k.Kind))); return false; }
+                nint use = 0;
+                try { use = Il2Cpp.Method(klass, "get_InteractPosition", 0); } catch (InvalidOperationException) { } // one to walk into
                 w.WriteStartArray("items");
                 foreach (var o in FindAll(klass))
                 {
                     w.WriteStartObject();
                     w.WriteString("id", SaveId(o));
                     w.WriteVec("pos", Unity.GetPosition(Unity.ComponentTransform(o)));
+                    if (use != 0) w.WriteVec("interact_pos", Il2Cpp.UnboxValue<Vec3>(Il2Cpp.Invoke(use, o)));
                     WriteInteractable(w, klass, o);
                     w.WriteEndObject();
                 }

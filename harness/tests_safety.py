@@ -12,7 +12,7 @@ from pathlib import Path
 
 import qc
 import winshot
-from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _converge, _in_gameplay, _log, _new_game, _stand_up, _world
+from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _converge, _in_gameplay, _kill_proc, _log, _new_game, _skip, _stand_up, _world
 
 
 def _net(ctl) -> dict:
@@ -77,7 +77,7 @@ def test_reconnect(keep: bool = False) -> bool:
 
         # 1. The host crashes. The client notices, keeps playing on its own, and its offline coins don't count.
         _log("killing the host")
-        qc_kill(hp)
+        _kill_proc(hp)
         s = c.wait_for(lambda s: (s.get("net") or {}).get("lost"), "client notices the host is gone", timeout=20)
         ok &= _check(_in_gameplay(s), "client still in its game after losing the host")
         c.call("earn", amount=7)
@@ -201,12 +201,6 @@ def _reconnect_shared() -> bool:
     return bool(ok)
 
 
-def qc_kill(proc) -> None:
-    import subprocess
-    subprocess.run(["taskkill", "/F", "/PID", str(proc.pid)], capture_output=True)
-    time.sleep(2)
-
-
 def _mod_log(tag: str) -> str:
     return "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in (qc.RUNS / tag).glob("qcmp-*.log"))
 
@@ -294,9 +288,8 @@ def test_tweaks(keep: bool = False) -> bool:
     once, and with tweaks = 0 everything is as without the mod's options."""
     import tests
     ok = True
-    defaults = {"tweaks": 0, "coin_multiplier": 1, "price_multiplier": 1, "tool_damage": 1, "creature_toughness": 1,
-                "player_speed": 1, "robot_speed": 1, "max_players": 17, "boss_players": 17, "name_tags": 1, "chat": 1, "emotes": 1, "own_body": 1}
-    gameplay = [k for k in defaults if k not in ("tweaks", "max_players", "boss_players", "name_tags", "chat", "emotes", "own_body")]
+    gameplay = ["coin_multiplier", "price_multiplier", "tool_damage", "creature_toughness", "player_speed", "robot_speed"]  # the host's count for everyone
+    defaults = {**dict.fromkeys(gameplay, 1), "tweaks": 0, "max_players": 17, "boss_players": 17, "name_tags": 1, "chat": 1, "emotes": 1, "own_body": 1, "update_check": 1}
     h = c = None
 
     def active(ctl) -> dict:
@@ -409,19 +402,10 @@ def test_install(keep: bool = False) -> bool:
         ini = tmp / "QCMP" / "qcmp.ini"
         ok &= _check(qc.parse_ini(ini.read_text()).get("role") == "steam", "a new install defaults to role = steam")
 
-        # A settings file from before Steam multiplayer gets upgraded, keeping the player's own choices.
-        ini.write_text(OLD_INI)
+        ini.write_text(OLD_INI)  # the mod itself brings it up to date when it starts: noticecheck.py and emotecheck have that
+        ini.with_name("qcmp.ini.20270101-120000.old").write_text("as the mod leaves one")
         qc.deploy()
-        v = qc.parse_ini(ini.read_text())
-        ok &= _check(v.get("role") == "steam" and v.get("host") == "10.1.2.3" and v.get("port") == "1234" and v.get("name") == "",
-                     f"old settings upgraded (role={v.get('role')} host={v.get('host')} name={v.get('name')!r})")
-        ok &= _check((tmp / "QCMP" / "qcmp.ini.old").read_text() == OLD_INI, "old settings kept in qcmp.ini.old")
-        custom = ini.read_text().replace("role = steam", "role = off")
-        ini.write_text(custom)
-        qc.deploy()
-        ok &= _check(ini.read_text() == custom, "a current settings file is never changed (role = off stays)")
-        ok &= _check(qc.upgrade_ini(OLD_INI.replace("role = off", "role = host"), (qc.ROOT / "dist" / "qcmp.ini").read_text())
-                     .count("role = host") == 1, "an old UDP host setup stays a UDP host")
+        ok &= _check(ini.read_text() == OLD_INI, "a settings file that is there is left alone")
         ok &= _check(not (tmp / "version.dll.qcmp-backup.qcmp-backup").exists(), "redeploying doesn't back up our own files")
 
         qc.undeploy()
@@ -449,8 +433,8 @@ def _setup(*args, log: Path) -> int:
 
 
 def test_setup(keep: bool = False) -> bool:
-    """QCMP-Setup.exe in a scratch game folder (no game needed): install over another mod's version.dll and an old
-    settings file, update, uninstall with the copy it leaves in QCMP (keeping player data), and the Steam lookup."""
+    """QCMP-Setup.exe in a scratch game folder (no game needed): install over another mod's version.dll and the player's
+    settings, update, uninstall with the copy it leaves in QCMP (keeping player data), and the Steam lookup."""
     ok = True
     tmp = Path(tempfile.mkdtemp(prefix="qcmp-setup-"))
     outside = Path(tempfile.mkdtemp(prefix="qcmp-outside-"))
@@ -471,15 +455,11 @@ def test_setup(keep: bool = False) -> bool:
         ok &= _check((tmp / "QCMP" / "qcmp.dll").read_bytes() == (qc.BUILD / "qcmp" / "qcmp.dll").read_bytes(), "qcmp.dll installed")
         ok &= _check((tmp / "QCMP" / "QCMP-Setup.exe").exists() and (tmp / "QCMP" / "README.txt").exists(), "setup copy and README in QCMP")
         ok &= _check(not (tmp / "steam_appid.txt").exists(), "no steam_appid.txt for players")
-        v = qc.parse_ini((tmp / "QCMP" / "qcmp.ini").read_text())
-        ok &= _check(v.get("role") == "steam" and v.get("host") == "10.1.2.3" and v.get("name") == "",
-                     f"old settings upgraded, choices kept (role={v.get('role')} host={v.get('host')} name={v.get('name')!r})")
-        ok &= _check((tmp / "QCMP" / "qcmp.ini.old").read_text() == OLD_INI, "old settings kept in qcmp.ini.old")
+        ok &= _check((tmp / "QCMP" / "qcmp.ini").read_text() == OLD_INI, "settings that are there are left alone")
+        (tmp / "QCMP" / "qcmp.ini.20270101-120000.old").write_text("as the mod leaves one")
 
-        custom = (tmp / "QCMP" / "qcmp.ini").read_text().replace("role = steam", "role = off")
-        (tmp / "QCMP" / "qcmp.ini").write_text(custom)
         ok &= _check(_setup(*base, log=log) == 0, "installing again (update) exits 0")
-        ok &= _check((tmp / "QCMP" / "qcmp.ini").read_text() == custom, "an update keeps the player's settings")
+        ok &= _check((tmp / "QCMP" / "qcmp.ini").read_text() == OLD_INI, "an update keeps the player's settings")
         ok &= _check((tmp / "version.dll.qcmp-backup").read_bytes() == b"someone else's version.dll"
                      and not (tmp / "version.dll.qcmp-backup.qcmp-backup").exists(), "an update doesn't back up our own files")
 
@@ -504,6 +484,8 @@ def test_setup(keep: bool = False) -> bool:
         # Player data the mod made while playing stays; everything else goes.
         (tmp / "QCMP" / "client-save" / "Game").mkdir(parents=True)
         (tmp / "QCMP" / "client-save" / "Game" / "World.bin").write_bytes(b"friend's world")
+        (tmp / "QCMP" / "world-copies" / "2027-01-31_20-15-00").mkdir(parents=True)
+        (tmp / "QCMP" / "world-copies" / "2027-01-31_20-15-00" / "World.bin").write_bytes(b"a copy of the player's own")
         (tmp / "QCMP" / "logs").mkdir()
         (tmp / "QCMP" / "logs" / "qcmp-game-1.log").write_text("log")
         (tmp / "QCMP" / "boot.log").write_text("boot")
@@ -523,7 +505,8 @@ def test_setup(keep: bool = False) -> bool:
         player = {p for p in after if p.parts[0] == "QCMP"}
         ok &= _check({k: v for k, v in after.items() if k not in player} == before,
                      f"uninstall puts the folder back (diff: {sorted(map(str, (set(after) - player) ^ set(before)))})")
-        ok &= _check(player == {Path("QCMP/client-save/Game/World.bin")}, f"only player data is left in QCMP: {sorted(map(str, player))}")
+        ok &= _check(player == {Path("QCMP/client-save/Game/World.bin"), Path("QCMP/world-copies/2027-01-31_20-15-00/World.bin")},
+                     f"only player data is left in QCMP: {sorted(map(str, player))}")
         ok &= _check((outside / "keep.txt").exists() and log.read_text().count(": ignoring '") >= 6, "files outside of the mod stay, whatever the list says")
 
         # Another mod takes version.dll over after the install: it stays when ours goes, and an update keeps it aside.
@@ -544,11 +527,15 @@ def test_setup(keep: bool = False) -> bool:
         ok &= _check(_setup("/uninstall", *base, log=log) == 0, "uninstalls when the game is gone")
         ok &= _check(proxy.read_bytes() == b"a fourth one", "another mod's version.dll is left alone")
         left = sorted(str(p.relative_to(tmp / "QCMP")).replace("\\", "/") for p in (tmp / "QCMP").rglob("*") if p.is_file())
-        ok &= _check(left == ["client-save/Game/World.bin", "mods/mine.zip"], f"the player's zips stay, the loader's own files go: {left}")
+        ok &= _check(left == ["client-save/Game/World.bin", "mods/mine.zip", "world-copies/2027-01-31_20-15-00/World.bin"],
+                     f"the player's zips stay, the loader's own files go: {left}")
 
-        r = _setup("/S", "/find", log=log)
-        found = [ln for ln in log.read_text().splitlines() if "game: " in ln]
-        ok &= _check(r == 0 and found and found[-1].lower().endswith(str(qc.GAME_DIR).lower()), f"finds the game through Steam: {found[-1:] }")
+        if qc.EXE.exists():
+            r = _setup("/S", "/find", log=log)
+            found = [ln for ln in log.read_text().splitlines() if "game: " in ln]
+            ok &= _check(r == 0 and found and found[-1].lower().endswith(str(qc.GAME_DIR).lower()), f"finds the game through Steam: {found[-1:] }")
+        else:
+            _skip(f"that the setup finds the game through Steam: there is no game in {qc.GAME_DIR}")
         ok &= _check(_setup("/S", f"/D={tmp / 'nope'}", "/noregistry", log=log) == 1, "a folder without the game is refused")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e}")
@@ -572,7 +559,7 @@ def test_setupover(keep: bool = False) -> bool:
     log.unlink(missing_ok=True)
     files = lambda d: {p.relative_to(d).as_posix(): p.read_bytes() for p in d.rglob("*") if p.is_file()}
     yours = {"QCMP/mods/mine.zip": b"zip", "QCMP/client-save/Game/World.bin": b"friend's world", "QCMP/qcmp-inventory/a.json": b"{}",
-             "QCMP/qcmp-player-id.txt": b"me"}
+             "QCMP/qcmp-player-id.txt": b"me", "QCMP/world-copies/2027-01-31_20-15-00/World.bin": b"a copy of the player's own"}
 
     def unpack(game: Path, version: str) -> None:
         setupshot.unpack(zip_, version, game)

@@ -13,14 +13,10 @@ namespace Qcmp;
 /// the game's own numbers stay as they are (they are also the carrots of its field, and end up in the save), each hit is
 /// divided instead, and the health bar shows the product.
 /// The carrots a hit knocks out of it have no id to share them by: they fall in the host's game, which gives them one (Loot.cs).
-/// The game's names here are the scrambled ones of build 27552034.
 /// shortcut: one boss per world, all this build has; give the stream the boss's save id if a second one appears.
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvBossHit = (Ev)54, EvBossWave = (Ev)55, EvBossEffect = (Ev)56, EvBossCarrotOut = (Ev)57, EvBossCarrotEnded = (Ev)58,
-        EvBossField = (Ev)34;
-    private const byte StreamBoss = 7;
     private const float BossTargetSeconds = 8f, HealthPerPlayer = 1.5f;
 
     private enum BossPhase { Restrained, Waiting, Fighting, Healing, Defeated, ReturningHome, Stunned, RecoveringFromStun, Awakening, Roaring }
@@ -39,22 +35,22 @@ internal static unsafe partial class Sync
         _bossAnimatorOff, _bossAgentOff, _bossAudioOff, _bossStompOff, _bossJumpOff, _bossThrowOff, _bossHealingOff, _bossSummonOff, _bossStepOff,
         _bossChainsOff, _bossRewardedOff, _bossDefeatPosOff, _bossPoofOff, _bossHealFxOff, _stompRingOff, _jumpRingOff, _jumpFlyingOff, _throwPrefabOff,
         _summonPrefabOff, _healPullOff, _healPointOff, _wildRobotOff, _toolBossDamageOff, _wsActiveBossOff, _wsRespawnOff, _bossFightOff;
-    private static int[] _bossVoiceOffs = [];
+    private static int[] _bossVoiceOffs = []; // kept: offsets
 
     // Host: who the boss is after. Client: what the host last said about it.
-    private static byte _bossTarget;
+    private static byte _bossTarget; // kept: BossTarget takes another as soon as that one isn't there
     private static float _bossTargetUntil, _nextBossStream, _nextBossLook, _nextBossHit;
     private static int _bossAnim;
     private static readonly Dictionary<int, float> BossParams = [], BossParamsShown = [];
     private static bool _bossFollowed, _bossAirborne;
-    private static Vec3 _bossPos, _bossGround; // of the host's; and where it last stood on the ground
-    private static Quat _bossRot;
+    private static Vec3 _bossPos, _bossGround; // of the host's; and where it last stood on the ground. kept: say nothing unless _bossFollowed
+    private static Quat _bossRot; // kept: as above
     private static Vec3? _bossLook;
-    private static int _bossPlayers = 1;
+    private static int _bossPlayers = 1; // kept: the host says it with all else about the boss
 
     private static double _hitSum;
-    private static Vec3? _hitPoint;
-    private static Vec3 _hitDir;
+    private static Vec3? _hitPoint; // kept: says nothing without _hitSum
+    private static Vec3 _hitDir; // kept: as above
 
     private sealed class BossCarrot { public nint Ptr, Handle; public byte Target; }
     private static readonly Dictionary<int, BossCarrot> BossCarrots = [];
@@ -101,24 +97,24 @@ internal static unsafe partial class Sync
         _wsActiveBossOff = Il2Cpp.FieldOffset(_worldServiceClass, "<ActiveBoss>k__BackingField");
         _wsRespawnOff = Il2Cpp.FieldOffset(_worldServiceClass, "_respawnCancellation");
 
-        _bossMusic = Il2Cpp.Method(k, "drh", 1);
-        _bossRoarStep = Il2Cpp.Method(k, "dpy", 1);
-        _bossBeginPhase = Il2Cpp.Method(k, "dpt", 1);
-        _bossBeginRoar = Il2Cpp.Method(k, "dpx", 0);
-        _bossStun = Il2Cpp.Method(k, "dps", 0);
-        _bossDefeat = Il2Cpp.Method(k, "dpp", 0);
-        _bossChains = Il2Cpp.Method(k, "doh", 0);
-        _bossHide = Il2Cpp.Method(k, "dqm", 0);
-        _bossPushOut = Il2Cpp.Method(k, "doa", 1);
-        _bossBlocker = Il2Cpp.Method(k, "dnx", 1);
-        _bossStop = Il2Cpp.Method(k, "dri", 1); // ends its attacks and the fight's coroutine
-        _bossCanWalk = Il2Cpp.Method(k, "dnm", 0); // its agent is on, and on the navmesh
+        _bossMusic = Il2Cpp.Method(k, "SetMusic", 1);
+        _bossRoarStep = Il2Cpp.Method(k, "StepRoar", 1);
+        _bossBeginPhase = Il2Cpp.Method(k, "BeginPhase", 1);
+        _bossBeginRoar = Il2Cpp.Method(k, "BeginRoar", 0);
+        _bossStun = Il2Cpp.Method(k, "Stun", 0);
+        _bossDefeat = Il2Cpp.Method(k, "Defeat", 0);
+        _bossChains = Il2Cpp.Method(k, "ReleaseRestraints", 0);
+        _bossHide = Il2Cpp.Method(k, "Hide", 0);
+        _bossPushOut = Il2Cpp.Method(k, "PushOut", 1);
+        _bossBlocker = Il2Cpp.Method(k, "SetBlocker", 1);
+        _bossStop = Il2Cpp.Method(k, "StopFight", 1); // ends its attacks and the fight's coroutine
+        _bossCanWalk = Il2Cpp.Method(k, "CanWalk", 0); // its agent is on, and on the navmesh
         _bossFightOff = Il2Cpp.FieldOffset(k, "_fight");
-        _bossEndFight = Il2Cpp.Method(k, "drg", 1); // stops it, then the boss goes home, or waits where it is
-        _bossLand = Il2Cpp.Method(jump, "dth", 2);
+        _bossEndFight = Il2Cpp.Method(k, "EndFight", 1); // stops it, then the boss goes home, or waits where it is
+        _bossLand = Il2Cpp.Method(jump, "Land", 2);
         _bossCanBeHit = Il2Cpp.Method(k, "get_CanTakeDamage", 0);
-        _bossSimpleHit = Il2Cpp.Method(k, "wa", 1);
-        _playVfx = Il2Cpp.Method(_worldServiceClass, "bwi", 3);
+        _bossSimpleHit = Il2Cpp.Method(k, "ReceiveDamage", 1);
+        _playVfx = Il2Cpp.Method(_worldServiceClass, "PlayVfx", 3);
         var obj = Il2Cpp.Class("UnityEngine.CoreModule", "UnityEngine", "Object");
         _instantiateAt = Il2Cpp.Method(obj, "Instantiate", "UnityEngine.Object", "UnityEngine.Vector3", "UnityEngine.Quaternion", "UnityEngine.Transform");
         var particles = Il2Cpp.Class("UnityEngine.ParticleSystemModule", "UnityEngine", "ParticleSystem");
@@ -126,53 +122,53 @@ internal static unsafe partial class Sync
         _particlesStop = Il2Cpp.Method(particles, "Stop", 0);
 
         _bossUpdateOrig = Hooks.Install(Il2Cpp.Method(k, "Update", 0), (nint)(delegate* unmanaged<nint, nint, void>)&BossUpdateHook, "BossEncounter.Update");
-        _bossFightOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Nested(k, "<Fight>d__227"), "MoveNext", 0),
+        _bossFightOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Nested(k, "Fight"), "MoveNext", 0),
             (nint)(delegate* unmanaged<nint, nint, byte>)&BossFightHook, "BossEncounter.Fight");
-        _bossRecoverOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Nested(k, "<Recover>d__244"), "MoveNext", 0),
+        _bossRecoverOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Nested(k, "Recover"), "MoveNext", 0),
             (nint)(delegate* unmanaged<nint, nint, byte>)&BossRecoverHook, "BossEncounter.Recover");
-        _bossHealWalkOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Nested(k, "<MoveAndHeal>d__243"), "MoveNext", 0),
+        _bossHealWalkOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Nested(k, "MoveAndHeal"), "MoveNext", 0),
             (nint)(delegate* unmanaged<nint, nint, byte>)&BossHealWalkHook, "BossEncounter.MoveAndHeal");
-        _bossJumpDownOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Nested(k, "<JumpDownAndResume>d__254"), "MoveNext", 0),
+        _bossJumpDownOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Nested(k, "JumpDownAndResume"), "MoveNext", 0),
             (nint)(delegate* unmanaged<nint, nint, byte>)&BossJumpDownHook, "BossEncounter.JumpDownAndResume");
-        _bossLookOrig = Hooks.Install(Il2Cpp.Method(k, "dno", 0), (nint)(delegate* unmanaged<MaybeVec3*, nint, nint, MaybeVec3*>)&BossLookHook, "BossEncounter look target");
-        _bossInArena = Il2Cpp.Method(k, "dqp", 1);
+        _bossLookOrig = Hooks.Install(Il2Cpp.Method(k, "GetLookTarget", 0), (nint)(delegate* unmanaged<MaybeVec3*, nint, nint, MaybeVec3*>)&BossLookHook, "BossEncounter look target");
+        _bossInArena = Il2Cpp.Method(k, "IsPlayerInArena", 1);
         _bossInArenaOrig = Hooks.Install(_bossInArena, (nint)(delegate* unmanaged<nint, nint, nint, byte>)&BossInArenaHook, "BossEncounter player in arena");
-        _bossDamageOrig = Hooks.Install(Il2Cpp.Method(k, "dpn", 6),
+        _bossDamageOrig = Hooks.Install(Il2Cpp.Method(k, "TakeHit", 6),
             (nint)(delegate* unmanaged<nint, float, MaybeVec3*, Vec3*, byte, nint, float, nint, float>)&BossDamageHook, "BossEncounter damage");
-        _bossRaftHitOrig = Hooks.Install(Il2Cpp.Method(k, "dpl", 3),
+        _bossRaftHitOrig = Hooks.Install(Il2Cpp.Method(k, "TakeRaftHit", 3),
             (nint)(delegate* unmanaged<nint, float, nint, Vec3*, nint, float>)&BossRaftHitHook, "BossEncounter raft hit");
-        _bossRewardOrig = Hooks.Install(Il2Cpp.Method(k, "dqj", 1), (nint)(delegate* unmanaged<nint, nint, nint, void>)&BossRewardHook, "BossEncounter reward");
-        _bossAnimate = Il2Cpp.Method(k, "drd", 2);
+        _bossRewardOrig = Hooks.Install(Il2Cpp.Method(k, "ReleaseReward", 1), (nint)(delegate* unmanaged<nint, nint, nint, void>)&BossRewardHook, "BossEncounter reward");
+        _bossAnimate = Il2Cpp.Method(k, "Animate", 2);
         _bossAnimateOrig = Hooks.Install(_bossAnimate, (nint)(delegate* unmanaged<nint, int, float, nint, byte>)&BossAnimateHook, "BossEncounter animation");
-        _bossImpact = Il2Cpp.Method(k, "dqr", 3);
+        _bossImpact = Il2Cpp.Method(k, "PlayImpact", 3);
         _bossImpactOrig = Hooks.Install(_bossImpact, (nint)(delegate* unmanaged<nint, Vec3*, float, float, nint, void>)&BossImpactHook, "BossEncounter impact");
-        _bossSummonFx = Il2Cpp.Method(k, "dqs", 2);
+        _bossSummonFx = Il2Cpp.Method(k, "PlaySummonEffect", 2);
         _bossSummonFxOrig = Hooks.Install(_bossSummonFx, (nint)(delegate* unmanaged<nint, Vec3*, float, nint, void>)&BossSummonFxHook, "BossEncounter summon effect");
-        _bossThrowFx = Il2Cpp.Method(k, "dqt", 1);
+        _bossThrowFx = Il2Cpp.Method(k, "PlayThrowEffect", 1);
         _bossThrowFxOrig = Hooks.Install(_bossThrowFx, (nint)(delegate* unmanaged<nint, Vec3*, nint, void>)&BossThrowFxHook, "BossEncounter throw effect");
         var audio = Il2Cpp.Class(asm, ai, "BossEncounterAudio");
         _bossVoiceOffs = [Il2Cpp.FieldOffset(audio, "_throw"), Il2Cpp.FieldOffset(audio, "_summon"), Il2Cpp.FieldOffset(audio, "_heal")];
-        _bossIdleVoice = Il2Cpp.Method(audio, "drp", 0);
-        _bossPoofSound = Il2Cpp.Method(audio, "dru", 1);
+        _bossIdleVoice = Il2Cpp.Method(audio, "PlayIdle", 0);
+        _bossPoofSound = Il2Cpp.Method(audio, "PlayDefeatPoof", 1);
         _bossVoice = Il2Cpp.Method(audio, "Play", 3);
         _bossVoiceOrig = Hooks.Install(_bossVoice, (nint)(delegate* unmanaged<nint, nint, float, byte, nint, void>)&BossVoiceHook, "BossEncounterAudio.Play");
-        var waves = Il2Cpp.Class(asm, ai, "cw");
-        _bossWave = Il2Cpp.Method(waves, "dsk", 9);
+        var waves = Il2Cpp.Class(asm, ai, "BossShockwave");
+        _bossWave = Il2Cpp.Method(waves, "Strike", 9);
         _bossWaveOrig = Hooks.Install(_bossWave,
             (nint)(delegate* unmanaged<nint, Vec3*, Vec3*, float, float, int, float, float, float, nint, void>)&BossWaveHook, "boss shock wave");
-        _bossRing = Il2Cpp.Method(waves, "dsj", 3);
+        _bossRing = Il2Cpp.Method(waves, "PlayRing", 3);
         _bossRingOrig = Hooks.Install(_bossRing, (nint)(delegate* unmanaged<nint, Vec3*, float, nint, void>)&BossRingHook, "boss shock wave ring");
-        _throwCarrot = Il2Cpp.Method(_wildClass, "wd", 5);
+        _throwCarrot = Il2Cpp.Method(_wildClass, "Throw", 5);
         _throwCarrotOrig = Hooks.Install(_throwCarrot,
             (nint)(delegate* unmanaged<nint, Vec3*, Vec3*, float, float, int, nint, void>)&ThrowCarrotHook, "ExplosiveCarrot thrown");
-        _summonCarrot = Il2Cpp.Method(_wildClass, "wf", 2);
+        _summonCarrot = Il2Cpp.Method(_wildClass, "Summon", 2);
         _summonCarrotOrig = Hooks.Install(_summonCarrot, (nint)(delegate* unmanaged<nint, float, nint, nint, void>)&SummonCarrotHook, "ExplosiveCarrot summoned");
-        _chaseOrig = Hooks.Install(Il2Cpp.Method(_wildClass, "wn", 0), (nint)(delegate* unmanaged<MaybeVec3*, nint, nint, MaybeVec3*>)&ChaseHook, "ExplosiveCarrot chase target");
+        _chaseOrig = Hooks.Install(Il2Cpp.Method(_wildClass, "GetChaseTarget", 0), (nint)(delegate* unmanaged<MaybeVec3*, nint, nint, MaybeVec3*>)&ChaseHook, "ExplosiveCarrot chase target");
         _fieldRemovePulled = Il2Cpp.Method(_fieldClass, "RemovePulled", 1);
         _removePulledOrig = Hooks.Install(_fieldRemovePulled, (nint)(delegate* unmanaged<nint, int, nint, void>)&RemovePulledHook, "Field.RemovePulled");
-        _fieldBegun = Il2Cpp.Method(_fieldClass, "xg", 0); // RecordDamage: its carrots have started to come out
-        _robotBlastOrig = Hooks.Install(Il2Cpp.Method(_robotClass, "ebg", 1), (nint)(delegate* unmanaged<nint, Vec3*, nint, void>)&RobotBlastHook, "Robot knocked away");
-        _hudBossOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Class(asm, "QuadrillionCarrots.UI", "HUDScreen"), "dej", 0),
+        _fieldBegun = Il2Cpp.Method(_fieldClass, "RecordDamage", 0); // its carrots have started to come out
+        _robotBlastOrig = Hooks.Install(Il2Cpp.Method(_robotClass, "KnockAway", 1), (nint)(delegate* unmanaged<nint, Vec3*, nint, void>)&RobotBlastHook, "Robot knocked away");
+        _hudBossOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Class(asm, "QuadrillionCarrots.UI", "HUDScreen"), "UpdateBossHealth", 0),
             (nint)(delegate* unmanaged<nint, nint, void>)&HudBossHook, "HUDScreen boss health");
         var animator = Il2Cpp.Class("UnityEngine.AnimationModule", "UnityEngine", "Animator");
         _setFloat = Il2Cpp.Method(animator, "SetFloat", "System.Int32", "System.Single");
@@ -266,7 +262,7 @@ internal static unsafe partial class Sync
     // ---------------------------------------------------------------- the host's boss and its target
 
     private static int _bossTargetFrame = -1;
-    private static Vec3? _bossTargetPos;
+    private static Vec3? _bossTargetPos; // kept: of that frame
 
     /// <summary>The players in the boss's arena: the host's own (unless on their way back from a fall) and the others.</summary>
     private static List<(byte id, Vec3 pos)> InBossArena(nint boss)
@@ -405,7 +401,7 @@ internal static unsafe partial class Sync
     {
         if (_net is not { IsHost: true } || _applyingRemote || Boss() is not (not 0 and var boss) || *(nint*)(boss + _bossFieldOff) != field) return;
         int id = *(int*)(field + _fieldIdOff);
-        SendWorld(EvBossField, w => { w.Write(id); w.Write(amount); });
+        SendWorld(Ev.BossField, w => { w.Write(id); w.Write(amount); });
     }
 
     private static void SendBossHits(float now)
@@ -414,7 +410,7 @@ internal static unsafe partial class Sync
         _nextBossHit = now + 0.1f;
         var (sum, p, d) = ((float)_hitSum, _hitPoint, _hitDir);
         _hitSum = 0;
-        Send(EvBossHit, w => { w.Write(sum); w.Write(p != null); WriteVec(w, p ?? default); WriteVec(w, d); });
+        Send(Ev.BossHit, w => { w.Write(sum); w.Write(p != null); w.WriteVec(p ?? default); w.WriteVec(d); });
         BossHitsSent++;
     }
 
@@ -486,7 +482,7 @@ internal static unsafe partial class Sync
 
     private static void SendEffect(BossEffect kind, Vec3 at, float a, float b)
     {
-        try { if (TellsBoss) Send(EvBossEffect, w => { w.Write((byte)kind); WriteVec(w, at); w.Write(a); w.Write(b); }); }
+        try { if (TellsBoss) Send(Ev.BossEffect, w => { w.Write((byte)kind); w.WriteVec(at); w.Write(a); w.Write(b); }); }
         catch (Exception e) { LogOnceSync("boss effect", e); }
     }
 
@@ -536,7 +532,7 @@ internal static unsafe partial class Sync
         {
             if (!TellsBoss) return;
             var (c, f) = (*center, *forward);
-            Send(EvBossWave, w => { WriteVec(w, c); WriteVec(w, f); w.Write(radius); w.Write(height); w.Write(mask); w.Write(push); w.Write(up); w.Write(loss); });
+            Send(Ev.BossWave, w => { w.WriteVec(c); w.WriteVec(f); w.Write(radius); w.Write(height); w.Write(mask); w.Write(push); w.Write(up); w.Write(loss); });
             BossWavesSent++;
         }
         catch (Exception e) { LogOnceSync("boss shock wave", e); }
@@ -588,7 +584,7 @@ internal static unsafe partial class Sync
         {
             if (!TellsBoss) return;
             int id = TrackBossCarrot(++_nextBossCarrot, self, _net!.MyId);
-            Send(EvBossCarrotOut, w => { w.Write(id); w.Write(true); WriteVec(w, a); WriteVec(w, b); w.Write(radius); w.Write(seconds); w.Write(mask); });
+            Send(Ev.BossCarrotOut, w => { w.Write(id); w.Write(true); w.WriteVec(a); w.WriteVec(b); w.Write(radius); w.Write(seconds); w.Write(mask); });
         }
         catch (Exception e) { LogOnceSync("boss throws", e); }
     }
@@ -606,7 +602,7 @@ internal static unsafe partial class Sync
             int id = TrackBossCarrot(++_nextBossCarrot, self, target);
             var robot = *(nint*)(self + _wildRobotOff);
             Vec3 at = Pos(self);
-            Send(EvBossCarrotOut, w => { w.Write(id); w.Write(false); WriteVec(w, at); WriteVec(w, default); w.Write(radius); w.Write(target); w.Write(robot == 0 ? "" : RobotId(robot)); });
+            Send(Ev.BossCarrotOut, w => { w.Write(id); w.Write(false); w.WriteVec(at); w.WriteVec(default); w.Write(radius); w.Write(target); w.Write(robot == 0 ? "" : RobotId(robot)); });
         }
         catch (Exception e) { LogOnceSync("boss summons", e); }
     }
@@ -643,14 +639,14 @@ internal static unsafe partial class Sync
     {
         if (!BossCarrots.Remove(id, out var c)) return;
         Il2Cpp.Free(c.Handle);
-        Send(EvBossCarrotEnded, w => { w.Write(id); w.Write((byte)how); });
+        Send(Ev.BossCarrotEnded, w => { w.Write(id); w.Write((byte)how); });
     }
 
     private static void BossCarrotOut(BinaryReader r)
     {
         int id = r.ReadInt32();
         bool thrown = r.ReadBoolean();
-        Vec3 at = ReadVec(r), to = ReadVec(r);
+        Vec3 at = r.ReadVec(), to = r.ReadVec();
         float radius = r.ReadSingle();
         var boss = Boss();
         if (boss == 0) return;
@@ -684,8 +680,6 @@ internal static unsafe partial class Sync
 
     // ---------------------------------------------------------------- once a frame
 
-    private static void WriteVec(BinaryWriter w, Vec3 v) { w.Write(v.X); w.Write(v.Y); w.Write(v.Z); }
-    private static Vec3 ReadVec(BinaryReader r) => new(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
 
     private static void BossTick(float dt)
     {
@@ -764,14 +758,14 @@ internal static unsafe partial class Sync
         var ms = new MemoryStream();
         using (var w = new BinaryWriter(ms))
         {
-            w.Write(StreamBoss);
+            w.Write((byte)StreamKind.Boss);
             w.Write((byte)PhaseOf(boss));
             w.Write((byte)BossPlayers(OtherPlayers().Count));
             w.Write(*(int*)(boss + _bossHealthOff));
             w.Write((byte)((*(byte*)(*(nint*)(boss + _bossJumpOff) + _jumpFlyingOff) != 0 ? 1 : 0) | (*(byte*)(boss + _bossRewardedOff) != 0 ? 2 : 0) | (look.Get() != null ? 4 : 0)));
-            WriteVec(w, Unity.GetPosition(t));
-            w.Write(q.X); w.Write(q.Y); w.Write(q.Z); w.Write(q.W);
-            WriteVec(w, look.Value);
+            w.WriteVec(Unity.GetPosition(t));
+            w.WriteQuat(q);
+            w.WriteVec(look.Value);
             w.Write(*(float*)(boss + _bossStepOff));
             w.Write(_bossAnim);
             w.Write((byte)Math.Min(BossParams.Count, 32));
@@ -780,16 +774,16 @@ internal static unsafe partial class Sync
         _net!.SendStream(ms.ToArray());
     }
 
-    private static void OnBossStream(byte origin, BinaryReader r)
+    private static void OnBossStream(BinaryReader r)
     {
-        if (origin != 0 || !BossIsRemote || WorldBusy() || Boss() is not (not 0 and var boss)) return;
+        if (!BossIsRemote || WorldBusy() || Boss() is not (not 0 and var boss)) return;
         var phase = (BossPhase)r.ReadByte();
         _bossPlayers = r.ReadByte();
         int health = r.ReadInt32();
         byte flags = r.ReadByte();
-        _bossPos = ReadVec(r);
-        _bossRot = new Quat(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
-        var look = ReadVec(r);
+        _bossPos = r.ReadVec();
+        _bossRot = r.ReadQuat();
+        var look = r.ReadVec();
         _bossLook = (flags & 4) != 0 ? look : null;
         float step = r.ReadSingle();
         int anim = r.ReadInt32();
@@ -869,23 +863,21 @@ internal static unsafe partial class Sync
 
     private static bool ApplyBossEvent(byte origin, Ev kind, BinaryReader r)
     {
-        if (kind == EvBossHit)
+        if (kind == Ev.BossHit)
         {
             float size = r.ReadSingle();
             bool has = r.ReadBoolean();
-            Vec3 p = ReadVec(r), d = ReadVec(r);
-            if (_net is { IsHost: true }) BossHitFrom(origin, size, has ? p : null, d);
+            Vec3 p = r.ReadVec(), d = r.ReadVec();
+            BossHitFrom(origin, size, has ? p : null, d);
             return true;
         }
-        if (kind == EvBossCarrotEnded) { BossCarrotEnded(r.ReadInt32(), (CarrotEnd)r.ReadByte()); return true; }
-        if (kind is not (EvBossWave or EvBossEffect or EvBossCarrotOut or EvBossField)) return false;
-        if (origin != 0) return true; // the host's to say
+        if (kind == Ev.BossCarrotEnded) { BossCarrotEnded(r.ReadInt32(), (CarrotEnd)r.ReadByte()); return true; }
         var boss = Boss();
         switch (kind)
         {
-            case EvBossWave:
+            case Ev.BossWave:
             {
-                Vec3 c = ReadVec(r), f = ReadVec(r);
+                Vec3 c = r.ReadVec(), f = r.ReadVec();
                 float radius = r.ReadSingle(), height = r.ReadSingle();
                 int mask = r.ReadInt32();
                 float push = r.ReadSingle(), up = r.ReadSingle(), loss = r.ReadSingle();
@@ -895,10 +887,10 @@ internal static unsafe partial class Sync
                 BossWavesFelt++;
                 break;
             }
-            case EvBossEffect:
+            case Ev.BossEffect:
             {
                 var fx = (BossEffect)r.ReadByte();
-                var at = ReadVec(r);
+                var at = r.ReadVec();
                 float a = r.ReadSingle(), b = r.ReadSingle();
                 if (boss == 0) break;
                 switch (fx)
@@ -919,8 +911,8 @@ internal static unsafe partial class Sync
                 }
                 break;
             }
-            case EvBossCarrotOut: BossCarrotOut(r); break;
-            case EvBossField:
+            case Ev.BossCarrotOut: BossCarrotOut(r); break;
+            case Ev.BossField:
             {
                 int id = r.ReadInt32(), amount = r.ReadInt32();
                 if (FindField(id) is not (not 0 and var field)) break;

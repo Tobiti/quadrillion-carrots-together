@@ -16,9 +16,7 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvRobotPurchased = (Ev)66, EvRobotCarry = (Ev)69, EvRobotRelease = (Ev)70;
     private const byte Nobody = 255;
-    private const byte StreamRobots = 2;
 
     private sealed class Puppet
     {
@@ -34,8 +32,8 @@ internal static unsafe partial class Sync
         public float SentAt = -10f, ChangedAt = -10f, SentLookAt = -10f, LookChangedAt = -10f;
     }
 
-    private static readonly Dictionary<uint, Puppet> RobotsByKey = new();
-    private static readonly Dictionary<nint, Puppet> PuppetByPtr = new();
+    private static readonly Dictionary<uint, Puppet> RobotsByKey = new(); // kept: RobotTable makes it anew once the robots are others
+    private static readonly Dictionary<nint, Puppet> PuppetByPtr = new(); // kept: with RobotsByKey
     private static nint _robotTryCarryOrig, _agentGetEnabled;
     private static int _robotAngryOff;
     public static int PuppetCarriesAllowed, PuppetCarriesRefused;
@@ -52,7 +50,7 @@ internal static unsafe partial class Sync
     private const uint Flying = 1u << 31; // in the props a robot shows
     private static nint _robotStartFlight, _robotStopFlight, _robotSpringWeights, _robotPresent, _robotAudio;
     private static int _robotFlyingOff, _robotTakingOffOff;
-    private static float _frame;
+    private static float _frame; // kept: the length of this frame
 
     private static void InitRobots()
     {
@@ -153,7 +151,7 @@ internal static unsafe partial class Sync
     /// others), and if it doesn't, everything goes back as it was.
     /// </summary>
     private static nint _showMessageOrig, _smartToString;
-    public static string LastUiMessage = "";
+    public static string LastUiMessage = ""; // kept: for the tests
 
     [UnmanagedCallersOnly]
     private static void ShowMessageHook(nint self, nint message, int type, int audio, nint method)
@@ -230,8 +228,8 @@ internal static unsafe partial class Sync
         });
 
     // Robots known to be bought (by key), so each purchase is sent once, and never back to where it came from.
-    private static readonly HashSet<uint> _robotsBought = new();
-    private static bool _robotsSeeded;
+    private static readonly HashSet<uint> _robotsBought = new(); // kept: with RobotsByKey
+    private static bool _robotsSeeded; // kept: with RobotsByKey
     private static float _nextPurchaseScan;
     public static int RobotPurchasesSent;
 
@@ -239,7 +237,7 @@ internal static unsafe partial class Sync
     {
         var id = RobotId(robot);
         if (id.Length == 0 || !_robotsBought.Add(Fnv32(id)) || _applyingRemote) return;
-        SendWorld(EvRobotPurchased, w => w.Write(id));
+        SendWorld(Ev.RobotPurchased, w => w.Write(id));
         RobotPurchasesSent++;
         Log.Info($"robot {id} bought here ({how}): telling the others");
     }
@@ -306,7 +304,7 @@ internal static unsafe partial class Sync
         var inHands = *(nint*)(robot + _robotFakeInHandsOff);
         if (inHands != 0 && Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_goActiveSelf, inHands)) != 0) mask |= 1;
         int bit = 1;
-        foreach (var go in Il2Cpp.ArrayItems(*(nint*)(robot + _robotFakeBoxesOff)))
+        foreach (var go in Il2Cpp.ArraySpan<nint>(*(nint*)(robot + _robotFakeBoxesOff)))
         {
             if (bit >= 31) break;
             if (go != 0 && Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_goActiveSelf, go)) != 0) mask |= 1u << bit;
@@ -321,7 +319,7 @@ internal static unsafe partial class Sync
         var inHands = *(nint*)(robot + _robotFakeInHandsOff);
         if (inHands != 0) Unity.SetActive(inHands, (mask & 1) != 0);
         int bit = 1;
-        foreach (var go in Il2Cpp.ArrayItems(*(nint*)(robot + _robotFakeBoxesOff)))
+        foreach (var go in Il2Cpp.ArraySpan<nint>(*(nint*)(robot + _robotFakeBoxesOff)))
         {
             if (bit >= 31) break;
             if (go != 0) Unity.SetActive(go, (mask & (1u << bit)) != 0);
@@ -374,7 +372,7 @@ internal static unsafe partial class Sync
                 (outgoing ??= new()).Add(new(key, pos, q, tellLook ? p.SentLook : null));
             }
             if (outgoing == null) return;
-            foreach (var packet in Poses.Packets(StreamRobots, outgoing, 20, static (p, w) => p.Write(w))) _net.SendStream(packet);
+            foreach (var packet in Poses.Packets((byte)StreamKind.Robots, outgoing, 20, static (p, w) => p.Write(w))) _net.SendStream(packet);
         }
     }
 
@@ -472,7 +470,7 @@ internal static unsafe partial class Sync
                 p.HasTarget = false;
                 p.ReleaseAt = 0;
                 var id = RobotId(r);
-                Send(EvRobotCarry, w => { w.Write(id); w.Write(MyId); });
+                Send(Ev.RobotCarry, w => { w.Write(id); w.Write(MyId); });
                 RobotCarriesSent++;
                 Log.Info($"robot {id}: picked up here");
             }
@@ -499,7 +497,7 @@ internal static unsafe partial class Sync
         var id = RobotId(robot);
         var t = Unity.ComponentTransform(robot);
         var pos = Unity.GetPosition(t); var q = Unity.GetRotation(t);
-        Send(EvRobotRelease, w => { w.Write(id); w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z); w.Write(q.X); w.Write(q.Y); w.Write(q.Z); w.Write(q.W); });
+        Send(Ev.RobotRelease, w => { w.Write(id); w.WriteVec(pos); w.WriteQuat(q); });
     }
 
     /// <summary>Another player had this robot first: out of our hands.</summary>
@@ -513,12 +511,12 @@ internal static unsafe partial class Sync
         Chat.Notice(Tr("Someone else picked up that robot first."));
     }
 
-    private static readonly HashSet<string> _syncLogged = new();
+    private static readonly HashSet<string> _syncLogged = new(); // kept: each error once is enough
     private static void LogOnceSync(string where, Exception e) { if (_syncLogged.Add(where + e.Message)) Log.Error(where, e); }
 
     private static bool ApplyRobotEvent(Ev kind, BinaryReader r)
     {
-        if (kind == EvRobotCarry || kind == EvRobotRelease)
+        if (kind == Ev.RobotCarry || kind == Ev.RobotRelease)
         {
             var rid = r.ReadString();
             var table = RobotTable();
@@ -528,7 +526,7 @@ internal static unsafe partial class Sync
                 return true;
             }
             var bot = Il2Cpp.Target(p.Handle);
-            if (kind == EvRobotCarry)
+            if (kind == Ev.RobotCarry)
             {
                 byte by = r.ReadByte();
                 bool ours = *(byte*)(bot + _robotCarriedOff) != 0;
@@ -536,7 +534,7 @@ internal static unsafe partial class Sync
                 // holds hears it from the host.
                 if (ours && MyId < by)
                 {
-                    if (_net!.IsHost) SendFromHost(EvRobotCarry, w => { w.Write(rid); w.Write(MyId); });
+                    if (_net!.IsHost) SendFromHost(Ev.RobotCarry, w => { w.Write(rid); w.Write(MyId); });
                     return true;
                 }
                 if (ours) LoseRobot(bot);
@@ -547,8 +545,8 @@ internal static unsafe partial class Sync
                 Log.Info($"robot {rid}: carried by player {p.CarriedBy}");
                 return true;
             }
-            var pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
-            var q = new Quat(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+            var pos = r.ReadVec();
+            var q = r.ReadQuat();
             p.CarriedBy = Nobody;
             var t = Unity.ComponentTransform(bot);
             Unity.SetPosition(t, pos);
@@ -562,7 +560,7 @@ internal static unsafe partial class Sync
             Log.Info($"robot {rid}: put down at {pos.X:0.0},{pos.Y:0.0},{pos.Z:0.0}");
             return true;
         }
-        if (kind != EvRobotPurchased) return false;
+        if (kind != Ev.RobotPurchased) return false;
         var id = r.ReadString();
         var robot = FindRobot(id);
         if (robot == 0) { Log.Warn($"robot '{id}' not found"); return true; }
@@ -590,6 +588,7 @@ internal static unsafe partial class Sync
         w.WriteNumber("carrot_sales_blocked", CarrotSalesBlocked);
         w.WriteNumber("explosions_sent", ExplosionsSent);
         w.WriteNumber("explosions_shown", ExplosionsShown);
+        w.WriteNumber("explosions_played", ExplosionsPlayed);
         WritePropellers(w);
     }
 }

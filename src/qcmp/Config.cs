@@ -8,7 +8,7 @@ namespace Qcmp;
 internal sealed record Option(string Key, string Label, bool Multiplier, float Min, float Max, float Default, float[] Steps)
 {
     public const int Tweaks = 0, Coins = 1, Prices = 2, ToolDamage = 3, Toughness = 4, PlayerSpeed = 5, RobotSpeed = 6,
-        MaxPlayers = 7, BossPlayers = 8, NameTags = 9, Chat = 10, Emotes = 11, OwnBody = 12;
+        MaxPlayers = 7, BossPlayers = 8, NameTags = 9, Chat = 10, Emotes = 11, OwnBody = 12, UpdateCheck = 13;
     /// <summary>The options that follow the host, and only count while Tweaks is on.</summary>
     public const int FirstGameplay = Coins, LastGameplay = RobotSpeed;
 
@@ -29,6 +29,7 @@ internal sealed record Option(string Key, string Label, bool Multiplier, float M
         new("chat", "Chat", false, 0, 1, 1, OffOn),
         new("emotes", "Emotes and interactions", false, 0, 1, 1, OffOn),
         new("own_body", "See your own body", false, 0, 1, 1, OffOn),
+        new("update_check", "Look for updates", false, 0, 1, 1, OffOn),
     ];
 
     /// <summary>Values for Tweaks to LastGameplay, in that order. Normal is the game as it is.</summary>
@@ -69,6 +70,7 @@ internal sealed class Config
     public int TimeoutSec = 15;           // silence after which another player (or the host) counts as gone
     public float[] Options = Option.Defaults(); // the panel's Options, in the order of Option.All
     public int EmoteKey = 'B';          // the key that opens the emote wheel, as a virtual-key code
+    public int EmoteButton;             // the same on a controller: which of EmoteButtons, -1 = none
     public string Look = "";              // how this player's animal is dressed (Wardrobe.Text), "" = never chosen
     public string Warning = "";           // a problem with the settings, logged at startup
 
@@ -82,7 +84,7 @@ internal sealed class Config
             foreach (var line in File.ReadAllLines(ini))
                 if (ParseLine(line) is var (key, from, to)) values[key] = line[from..to];
         }
-        foreach (var key in new[] { "role", "host", "port", "control_port", "name", "send_rate", "tag", "window", "save_dir", "join", "timeout", "save_all", "emote_key", "look", "skip_intro", "password" }
+        foreach (var key in new[] { "role", "host", "port", "control_port", "name", "send_rate", "tag", "window", "save_dir", "join", "timeout", "save_all", "emote_key", "emote_button", "look", "skip_intro", "password" }
                      .Concat(Option.All.Select(o => o.Key)))
         {
             var env = Environment.GetEnvironmentVariable("QCMP_" + key.ToUpperInvariant());
@@ -115,6 +117,15 @@ internal sealed class Config
             if (KeyOf(v) is var key && key != 0) c.EmoteKey = key;
             else Warn($"emote_key = '{v}' in qcmp.ini isn't a letter, a digit or F1 to F12 (but F10): using {KeyName(c.EmoteKey)}");
         }
+        if (values.TryGetValue("emote_button", out v) && v.Length > 0)
+        {
+            c.EmoteButton = Array.IndexOf(EmoteButtons, v.ToLowerInvariant());
+            if (c.EmoteButton < 0 && !v.Equals(NoButton, StringComparison.OrdinalIgnoreCase))
+            {
+                c.EmoteButton = 0;
+                Warn($"emote_button = '{v}' in qcmp.ini isn't {string.Join(", ", EmoteButtons)} or {NoButton}: using {EmoteButtons[0]}");
+            }
+        }
         if (values.TryGetValue("look", out v)) c.Look = v;
         if (values.TryGetValue("skip_intro", out v)) c.SkipIntro = v is "1" or "on" or "true";
         if (values.TryGetValue("join", out v)) c.AutoJoin = v is not ("0" or "off" or "false");
@@ -135,6 +146,10 @@ internal sealed class Config
         }
         return c;
     }
+
+    /// <summary>What a controller has that the game doesn't use while the player walks around (Controller.Opener).</summary>
+    public static readonly string[] EmoteButtons = ["dpad_up", "dpad_left", "dpad_right", "right_stick", "left_trigger"];
+    public const string NoButton = "none";
 
     public static string KeyName(int key) => key is >= 0x70 and <= 0x7B ? $"F{key - 0x6F}" : ((char)key).ToString();
 
@@ -162,16 +177,7 @@ internal sealed class Config
     /// <summary>Changes these values in qcmp.ini and nothing else in it (keys it doesn't have go at the end).</summary>
     public static void SetValues(string ini, IEnumerable<(string key, string value)> changes)
     {
-        string text = "";
-        // Without a byte order mark, one byte is one character: whatever the encoding, the rest goes back as it was.
-        Encoding encoding = Encoding.Latin1;
-        if (File.Exists(ini))
-        {
-            using var r = new StreamReader(ini, encoding, detectEncodingFromByteOrderMarks: true);
-            text = r.ReadToEnd();
-            encoding = r.CurrentEncoding;
-        }
-        var newline = text.Contains('\n') && !text.Contains("\r\n") ? "\n" : "\r\n";
+        var (text, encoding, newline) = File.Exists(ini) ? OldFiles.ReadText(ini) : ("", Encoding.Latin1, "\r\n");
         var lines = text.Split('\n').ToList();
         foreach (var (key, plain) in changes)
         {

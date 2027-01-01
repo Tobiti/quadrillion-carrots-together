@@ -11,8 +11,7 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Mods
 {
-    /// <summary>Between two players' copies of a mod: [92][from][to, or 255][which mod, in SortedLoaded][data]. The host passes them on.</summary>
-    public const byte Event = 92;
+    /// <summary>Between two players' copies of a mod (Ev.Mods): [from][to, or this][which mod, in SortedLoaded][data]. The host passes them on.</summary>
     private const byte Everyone = 255;
     private const int MaxMessage = 32 * 1024, PerSecond = 100, BytesPerSecond = 256 * 1024;
 
@@ -166,7 +165,7 @@ internal static unsafe partial class Mods
             if (!_sent.TryGetValue(z, out var flow)) _sent[z] = flow = new();
             if (!flow.Take(size, 1)) return TooMuch;
             var payload = new byte[4 + size];
-            (payload[0], payload[1], payload[2], payload[3]) = (Event, net.MyId, to == -1 ? Everyone : (byte)to, (byte)mod);
+            (payload[0], payload[1], payload[2], payload[3]) = ((byte)Ev.Mods, net.MyId, to == -1 ? Everyone : (byte)to, (byte)mod);
             new ReadOnlySpan<byte>(data, size).CopyTo(payload.AsSpan(4));
             if (net.IsHost) PassOn(net, payload); else net.SendEvent(payload);
             return Ok;

@@ -17,7 +17,8 @@ namespace QcmpSetup;
 ///   QCMP-Setup.exe /uninstall           uninstall (what Windows' "Installed apps" runs)
 ///   /S                                  silent: no questions, no message boxes (exit code 0 = done)
 ///   /update                             with /S: install the newest version from GitHub (see Repository) if it's newer than this setup's
-///   /releases=<url>                     where to look for it (tests)
+///   /releases=<url>                     where to look for it (tests: a server on this PC)
+///   /fromgame=<folder>                  the mod's "Update now" started it: see RunFromGame (tests: else it is started without arguments in Releases.HandoverFolder)
 ///   /D=&lt;game folder&gt;                    the folder with Quadrillion_Carrots.exe (skips the Steam lookup)
 ///   /noregistry                         don't touch the "Installed apps" entry (tests)
 ///   /log=&lt;file&gt;                         write what happened to a file
@@ -33,7 +34,7 @@ internal static unsafe class Program
     private const string Manifest = @"QCMP\install-manifest.json";
     private const string DevManifest = @"QCMP\deploy-manifest.json"; // python harness/qc.py deploy
     // Player data the mod keeps in QCMP: never deleted by an uninstall.
-    private static readonly string[] PlayerData = ["client-save", "qcmp-inventory", "qcmp-player-id.txt"];
+    private static readonly string[] PlayerData = ["client-save", "world-copies", "qcmp-inventory", "qcmp-player-id.txt"];
 
     private static bool _silent, _noRegistry, _update;
     private static readonly StringBuilder LogText = new();
@@ -54,7 +55,9 @@ internal static unsafe class Program
     private static int Main(string[] args)
     {
         bool uninstall = false;
-        string? dir = null;
+        string? dir = null, fromGame = null;
+        if (args.Length == 0 && Releases.HandoverFolder.Equals(Path.GetDirectoryName(Environment.ProcessPath), StringComparison.OrdinalIgnoreCase)
+            && File.Exists(Path.Combine(Releases.HandoverFolder, Releases.HandoverNote))) fromGame = Releases.HandoverFolder;
         foreach (var a in args)
         {
             var l = a.ToLowerInvariant();
@@ -62,14 +65,15 @@ internal static unsafe class Program
             else if (l is "/uninstall" or "-uninstall" or "/u") uninstall = true;
             else if (l is "/noregistry") _noRegistry = true;
             else if (l is "/update") _update = true;
-            else if (l.StartsWith("/releases=")) Release.Url = a[10..].Trim('"');
+            else if (l.StartsWith("/releases=")) Release.GitHub.Url = a[10..].Trim('"');
+            else if (l.StartsWith("/fromgame=")) fromGame = a[10..].Trim('"');
             else if (l.StartsWith("/d=")) dir = a[3..].Trim('"');
             else if (l.StartsWith("/log=")) _logPath = a[5..].Trim('"');
         }
         Lang.UseWindows();
         try
         {
-            return Run(uninstall, dir, args);
+            return fromGame != null ? RunFromGame(fromGame) : Run(uninstall, dir, args);
         }
         catch (Exception e)
         {
@@ -123,10 +127,50 @@ internal static unsafe class Program
             return Fail(dir == null ? "Quadrillion Carrots not found (pass /D=<game folder>)" : $"no {ExeName} in {dir}");
         if (!GameClosed(dir)) return Fail("Quadrillion Carrots is running: close it first");
         var package = Bundled();
-        if (_update && Release.Look().GetAwaiter().GetResult() is { } newest && Release.Newer(newest.Version, package.Version))
+        if (_update && Release.Look().GetAwaiter().GetResult() is { } newest && Releases.Newer(newest.Version, package.Version))
             package = Release.Download(newest, _ => { }).GetAwaiter().GetResult();
         Install(dir, package);
         return 0;
+    }
+
+    /// <summary>The mod's "Update now" (Updates.cs) fetched this setup, which is the newer version, and waits until its note is gone;
+    /// then the game closes. Installs itself after that and starts the game again. The player only sees a message if that fails.</summary>
+    private static int RunFromGame(string folder)
+    {
+        var note = Path.Combine(folder, Releases.HandoverNote);
+        var said = File.ReadAllLines(note);
+        var dir = said[1];
+        _logPath ??= Path.Combine(dir, "QCMP", "logs", "update.log");
+        Log($"QCMP setup {Version} of {Repository}, from the game in {dir}");
+        try
+        {
+            using var game = Process.GetProcessById(int.Parse(said[0]));
+            File.Delete(note);
+            game.WaitForExit(120_000);
+        }
+        catch (Exception e) { Log("can't wait for the game: " + e.Message); } // closed already, or runs as an administrator
+        File.Delete(note);
+        if (!File.Exists(Path.Combine(dir, ExeName))) return Fail(Trf($"There's no {ExeName} in\n{dir}"));
+        if (!GameClosed(dir)) return _silent ? Fail("Quadrillion Carrots is running: close it first") : Cancelled();
+        if (InstalledVersion(dir) is { } there && !Releases.Newer(Version, there)) Log($"version {there} is there: nothing to update");
+        else Install(dir, Bundled());
+        if (!_silent) StartGame();
+        DeleteLater(Environment.ProcessPath!, folder);
+        return 0;
+    }
+
+    /// <summary>Through Steam, as the player does. Steam doesn't start a game that it thinks is running, and notices a moment late
+    /// that it has closed.</summary>
+    private static void StartGame()
+    {
+        static bool Running()
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam\Apps\" + AppId);
+            return k?.GetValue("Running") is int and not 0;
+        }
+        for (int i = 0; i < 60 && Running(); i++) Thread.Sleep(250);
+        Log(Running() ? "Steam still has the game as running: trying all the same" : "starting the game through Steam");
+        Process.Start(new ProcessStartInfo("steam://rungameid/" + AppId) { UseShellExecute = true })?.Dispose();
     }
 
     private static int RunUninstall(string? dir)
@@ -187,7 +231,26 @@ internal static unsafe class Program
     }
 
     /// <summary>The version inside this setup: works without internet.</summary>
-    public static Package Bundled() => new(Version, Resource("QCMP-mod.zip"));
+    public static Package Bundled() => new(Version, Resource("QCMP-mod.zip"), Build);
+
+    /// <summary>The build of the game that the version in this setup is for: the mod's own Names.cs reads it in the same place.</summary>
+    public static readonly uint Build = Convert.ToUInt32(Encoding.UTF8.GetString(Resource("names.txt")).Split('\n').First(l => l.StartsWith("b "))[2..].Trim(), 16);
+
+    /// <summary>The build of the game in this folder, as the mod looks at it when it starts (Il2Cpp.BuildStamp): when it was made. 0 = can't tell.</summary>
+    public static uint GameBuild(string dir)
+    {
+        try
+        {
+            using var r = new BinaryReader(File.OpenRead(Path.Combine(dir, "GameAssembly.dll")));
+            r.BaseStream.Position = 0x3C;
+            r.BaseStream.Position = r.ReadInt32() + 8L;
+            return r.ReadUInt32();
+        }
+        catch (Exception e) { Log("can't tell the game's build: " + e.Message); return 0; }
+    }
+
+    /// <summary>The build of the game in this folder if a mod made for that one stays off in it (Mod.Boot), else 0.</summary>
+    public static uint OtherBuild(string dir, uint build) => build != 0 && GameBuild(dir) is var game && game != build ? game : 0;
 
     // ---------------------------------------------------------------- install
 
@@ -218,7 +281,7 @@ internal static unsafe class Program
             Log("installed " + rel);
         }
 
-        string template = "";
+        byte[] settings = [];
         using (var zip = new ZipArchive(new MemoryStream(package.Zip)))
             foreach (var e in zip.Entries)
             {
@@ -229,32 +292,16 @@ internal static unsafe class Program
                 using var from = e.Open();
                 var data = new MemoryStream();
                 from.CopyTo(data);
-                if (rel == @"QCMP\qcmp.ini") template = Encoding.UTF8.GetString(data.ToArray());
+                if (rel == @"QCMP\qcmp.ini") settings = data.ToArray();
                 else Place(rel, data.ToArray());
             }
 
-        // Settings: a new file, the player's own file as it is, or an old-format one upgraded (keeping their choices).
+        // Settings: a new file, or the player's own as it is. The mod adds what is new in it when it starts (OldFiles.Settings).
         var ini = Path.Combine(qdir, "qcmp.ini");
-        if (!File.Exists(ini))
-        {
-            WriteAtomic(ini, Encoding.UTF8.GetBytes(template));
-            m.Created.Add(@"QCMP\qcmp.ini");
-            Log("installed QCMP\\qcmp.ini");
-        }
-        else
-        {
-            m.Created.Add(@"QCMP\qcmp.ini");
-            var old = File.ReadAllText(ini);
-            var upgraded = UpgradeIni(old, template);
-            if (upgraded != old)
-            {
-                File.Copy(ini, ini + ".old", overwrite: true);
-                m.Created.Add(@"QCMP\qcmp.ini.old");
-                WriteAtomic(ini, Encoding.UTF8.GetBytes(upgraded));
-                Log("upgraded QCMP\\qcmp.ini (old one in qcmp.ini.old)");
-            }
-            else Log("kept QCMP\\qcmp.ini");
-        }
+        bool own = File.Exists(ini);
+        if (!own) WriteAtomic(ini, settings);
+        m.Created.Add(@"QCMP\qcmp.ini");
+        Log((own ? "kept" : "installed") + " QCMP\\qcmp.ini");
 
         // A copy of the setup for uninstalling later.
         var setupCopy = Path.Combine(qdir, "QCMP-Setup.exe");
@@ -268,6 +315,7 @@ internal static unsafe class Program
         SaveManifest(dir, m);
         if (!_noRegistry) Register(dir, setupCopy, package.Version);
         Log("installed " + package.Version);
+        if (OtherBuild(dir, package.Build) is not 0 and var game) Log($"it is for build {package.Build:x8} of the game, and this is {game:x8}: the mod will stay off");
     }
 
     // ---------------------------------------------------------------- uninstall
@@ -295,8 +343,9 @@ internal static unsafe class Program
         Delete(Path.Combine(dir, @"QCMP\qcmp.dll"));
         if (!m.Backups.ContainsKey("version.dll") && !othersProxy) Delete(proxy);
         var qdir = Path.Combine(dir, "QCMP");
-        foreach (var f in new[] { "qcmp.ini", "qcmp.ini.old", "README.txt", "boot.log", "install-manifest.json", "deploy-manifest.json" })
+        foreach (var f in new[] { "qcmp.ini", "README.txt", "boot.log", "install-manifest.json", "deploy-manifest.json" })
             Delete(Path.Combine(qdir, f));
+        if (Directory.Exists(qdir)) foreach (var f in Directory.GetFiles(qdir, "qcmp.ini.*old")) Delete(f); // as it was before the mod changed it
         var setupCopy = Path.Combine(qdir, "QCMP-Setup.exe");
         bool setupLater = false;
         try { Delete(setupCopy); }
@@ -317,7 +366,7 @@ internal static unsafe class Program
         if (!_noRegistry) Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
         Log("uninstalled" + (kept ? "; kept player data in QCMP" : ""));
         return Trf($"{Title} is removed.") + (kept
-            ? "\n\n" + Tr("The QCMP folder still holds your multiplayer data (friends' worlds you played in, your player id, the mods you put in QCMP\\mods); delete it if you don't need it.")
+            ? "\n\n" + Tr("The QCMP folder still holds your multiplayer data (copies of your world from before friends came in, friends' worlds you played in, your player id, the mods you put in QCMP\\mods); delete it if you don't need it.")
             : "");
     }
 
@@ -393,48 +442,6 @@ internal static unsafe class Program
         var j = new JsonObject { ["version"] = m.Version, ["created"] = created, ["backups"] = backups };
         WriteAtomic(Path.Combine(dir, Manifest), Encoding.UTF8.GetBytes(j.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
         Delete(Path.Combine(dir, DevManifest)); // merged into ours
-    }
-
-    // ---------------------------------------------------------------- settings upgrade (same rules as qc.py deploy)
-
-    private static readonly string[] IniKeys = ["role", "host", "port", "name", "control_port", "join", "save_dir"];
-
-    private static Dictionary<string, string> ParseIni(string text)
-    {
-        var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var raw in text.Split('\n'))
-        {
-            var line = raw.Trim();
-            if (line.Length == 0 || line[0] is '#' or ';' or '[' || !line.Contains('=')) continue;
-            var eq = line.IndexOf('=');
-            d[line[..eq].Trim().ToLowerInvariant()] = line[(eq + 1)..].Trim();
-        }
-        return d;
-    }
-
-    /// <summary>Settings from before Steam multiplayer (role = off, name = Player hid the panel and the Steam name):
-    /// rewrite from the current template, keeping what the player chose. Anything else is the player's: kept.</summary>
-    internal static string UpgradeIni(string old, string template)
-    {
-        if (!old.Contains("# role: off | host | client")) return old;
-        var keep = ParseIni(old);
-        if (keep.TryGetValue("role", out var role) && role.Equals("off", StringComparison.OrdinalIgnoreCase)) keep.Remove("role");
-        if (keep.TryGetValue("name", out var name) && name == "Player") keep.Remove("name");
-        var nl = template.Contains("\r\n") ? "\r\n" : "\n";
-        var lines = new List<string>();
-        foreach (var raw in template.Replace("\r\n", "\n").Split('\n'))
-        {
-            var line = raw;
-            var s = raw.Trim();
-            if (s.Contains('='))
-            {
-                var key = s.TrimStart('#').Split('=')[0].Trim().ToLowerInvariant();
-                if (IniKeys.Contains(key) && keep.TryGetValue(key, out var v) && (!s.StartsWith('#') || key == "save_dir"))
-                    line = $"{key} = {v}";
-            }
-            lines.Add(line);
-        }
-        return string.Join(nl, lines).TrimEnd() + nl;
     }
 
     // ---------------------------------------------------------------- finding the game
