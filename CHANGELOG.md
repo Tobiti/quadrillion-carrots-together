@@ -16,6 +16,14 @@
   update is installed, and the game starts again. Your world is saved first, and a host with friends in the game is asked before.
   The mod asks GitHub once per start whether there is a newer version, when you open that screen. Turn it off with
   `update_check = 0` in qcmp.ini, or under Options.
+- Settings that are new in a version are added to the end of your `qcmp.ini`, with what they do. Before, only a new file had them.
+- While you type in the chat, an address or a password, a controller no longer moves your player or the menu. B closes the line.
+- If the mod can't compare your carrots with the other players' any more, the chat now says so, and what to do.
+- After an update of the game that the mod doesn't know, its message asks whether to look for a newer version. Yes opens the setup,
+  which also says so if there is none for your version of the game yet.
+- New: **Pack the logs for sending**, under Options. It puts the logs in a zip on your desktop, for whoever looks into a problem:
+  without names, IP addresses, Steam numbers, your Windows user name and the chat.
+- The log says how often a connection was away for more than 15 seconds, and for how long.
 - The setup only downloads from GitHub's own servers, and only files of this project's releases.
 - New: when you host, the mod first copies your world, as it was last saved, to `QCMP\world-copies`: the last ten stay, and the
   first of each day for a week. The README says how to put one back.

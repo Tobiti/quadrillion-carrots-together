@@ -14,5 +14,6 @@
     <EmbeddedResource Include="names.txt" LogicalName="names.txt" />
     <EmbeddedResource Include="..\..\REPOSITORY" LogicalName="REPOSITORY" />
     <EmbeddedResource Include="avatars.bin" LogicalName="avatars.bin" />
+    <EmbeddedResource Include="..\..\dist\qcmp.ini" LogicalName="qcmp.ini" />
   </ItemGroup>
 </Project>

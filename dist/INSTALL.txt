@@ -35,7 +35,8 @@ Play
 - Through Steam everything goes over Steam's relay network: no port forwarding needed.
 
 Settings are in QCMP\qcmp.ini (role = off turns multiplayer off). Logs are in QCMP\logs; please include them
-when you report a problem.
+when you report a problem: "Pack the logs for sending" (Multiplayer screen, Options) puts them on your desktop, without names,
+addresses, Steam numbers and the chat.
 
 Updating: press "Update now" on the Multiplayer screen in the game, or run QCMP-Setup.exe again, the one you have: it
 downloads the newest version (or copy the new files over the old ones; keep your QCMP\qcmp.ini if you changed it).

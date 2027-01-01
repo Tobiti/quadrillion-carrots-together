@@ -12,11 +12,11 @@ from tests import CLIENT_CTRL, HOST_CTRL, _check, _log, _peer, _wait
 
 def test_mods(keep: bool = False) -> bool:
     src = qc.ROOT / "build" / "examples" / "HelloCarrots.zip"
-    folder = qc.GAME_DIR / "QCMP" / "mods"
+    folder = qc.MODS
     if not src.exists():
         _log(f"FAIL: build {src} first (examples/build.cmd)")
         return False
-    if folder.exists() and any(p.name not in (".cache", "data") for p in folder.iterdir()):
+    if qc.own_mods():
         _log(f"FAIL: {folder} isn't empty; this test doesn't touch your own mods")
         return False
     folder.mkdir(parents=True, exist_ok=True)

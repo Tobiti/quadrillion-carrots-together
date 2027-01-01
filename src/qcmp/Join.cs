@@ -507,7 +507,7 @@ internal static unsafe partial class Sync
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
                     Log.Error("join: writing the world", e);
-                    Session.LastError = Trf($"The host's world can't be saved on this PC ({e.Message}) Trying again...");
+                    Session.LastError = Trf($"The host's world can't be saved on this PC ({Session.Why(e)}) Trying again...");
                     _buffered.Clear();
                     _join = JoinState.Requested; // asks again in 15 s
                     _joinRequestMs = NowMs;

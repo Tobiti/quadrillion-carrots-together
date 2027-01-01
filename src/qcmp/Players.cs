@@ -736,10 +736,7 @@ internal static unsafe partial class Sync
                 // What the players who aren't here have goes to this game's player, as with the buttons of the Multiplayer screen.
                 w.WriteStartArray("things");
                 foreach (var (id, name, things) in Absent())
-                {
-                    TakeOver(id);
-                    if (!Absent().Exists(a => a.Id == id)) w.WriteStringValue($"{name}: {things}");
-                }
+                    if (TakeOver(id)) w.WriteStringValue($"{name}: {things}");
                 w.WriteEndArray();
                 return true;
             }

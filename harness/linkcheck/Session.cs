@@ -76,9 +76,11 @@ internal static class Environment { public static long TickCount64 = 1_000_000; 
 
 internal static class Log
 {
-    public static readonly List<string> Errors = new();
-    public static void Info(string text) { }
-    public static void Warn(string text) { }
+    public static readonly List<string> Errors = new(), Infos = new();
+    public const string PrivateLine = "private: ";
+    public static string Private(string what) { Info(PrivateLine + what); return what; }
+    public static void Info(string text) { lock (Infos) Infos.Add(text); }
+    public static void Warn(string text) => Info(text);
     public static void Error(string text, Exception e) { lock (Errors) Errors.Add($"{text}: {e.Message}"); }
 }
 

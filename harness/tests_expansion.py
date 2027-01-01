@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import qc
 import tests
 import winshot
-from tests import _dist, _log, _peer, _skip, start_pair
+from tests import _dist, _log, _peer, _skip, _wait, start_pair
 
 
 def _things(ctl) -> dict:
@@ -142,7 +142,7 @@ def test_expansion(keep: bool = False) -> bool:
             at = a["wild"][wild[0]]["field"]
             h.call("teleport", pos=[at[0] + 200, at[1] + 60, at[2]])  # each game brings up those near its own player
             c.call("teleport", pos=[at[0] - 3, at[1] + 2, at[2]])
-            if not tests._wait(lambda: _things(c)["wild"][wild[0]]["live"], 10):
+            if not _wait(lambda: _things(c)["wild"][wild[0]]["live"], 10):
                 _log("FAIL: no exploding carrot for a client far from the host")
                 ok = False
             for ctl, dx in ((h, 3), (c, -3)):
@@ -151,11 +151,11 @@ def test_expansion(keep: bool = False) -> bool:
             def up() -> list:
                 x, y = _things(h)["wild"], _things(c)["wild"]
                 return [i for i in wild if x[i]["live"] and y[i]["live"]]
-            both = tests._wait(up, 10)
+            both = _wait(up, 10)
             _log(f"exploding carrots up for both: {len(both)}")
             if both:
                 c.call("expansion_hit", kind="wild", id=both[0])
-                tests._wait(lambda: not _things(h)["wild"][both[0]]["live"] and not _things(c)["wild"][both[0]]["live"], 5)
+                _wait(lambda: not _things(h)["wild"][both[0]]["live"] and not _things(c)["wild"][both[0]]["live"], 5)
                 x, y = _things(h)["wild"][both[0]], _things(c)["wild"][both[0]]
                 _log(f"set off by the client: host {x} client {y}")
                 if x["live"] or y["live"]:
@@ -169,8 +169,8 @@ def test_expansion(keep: bool = False) -> bool:
     finally:
         if not keep:
             qc.kill_all()
-    _log("PASS" if ok else "FAIL")
-    return ok if there else None
+    _log("FAIL" if not ok else "PASS" if there else "SKIP: none of them in this world")
+    return bool(ok) if there or not ok else None
 
 
 def _start_three(prefix: str):
@@ -344,7 +344,7 @@ def test_trio(keep: bool = False) -> bool:
             until(lambda: h.call("boss")["phase"] == "Fighting", 40)
             who.call("boss_hit", damage=150)
             time.sleep(1.5)
-        lie = _landed(*ctls)
+        lie = _shared_landed(*ctls)
         check(lie[0] and lie[0].keys() == lie[1].keys() == lie[2].keys(), f"the boss's carrots: {[len(x) for x in lie]} after a hit of each")
         for n, (tag, who) in enumerate(players):
             pick = sorted(lie[0])[n * 2:n * 2 + 2]
@@ -384,7 +384,7 @@ def test_boss(keep: bool = False) -> bool:
             scales = h.call("boss")["scales"]
             if any(abs(s - w) > 0.001 for s, w in zip(scales, want, strict=True)):
                 fail(f"boss_players {limit}: health for 1 to 7 players: {scales}")
-            if not tests._wait(lambda: all(abs(ctl.call("boss")["scale"] - want[1]) < 0.001 for ctl in (h, c)), interval=0.2):
+            if not _wait(lambda: all(abs(ctl.call("boss")["scale"] - want[1]) < 0.001 for ctl in (h, c)), interval=0.2):
                 fail(f"boss_players {limit}: the two in the game have x{h.call('boss')['scale']} and x{c.call('boss')['scale']}")
         h.call("teleport", pos=[home[0] + 14, home[1] + 2, home[2]])
         c.call("teleport", pos=[home[0] - 14, home[1] + 2, home[2]])
@@ -465,7 +465,7 @@ def test_boss(keep: bool = False) -> bool:
             fail("the health bar is for those in the arena")
 
         # Beaten by the client, in mid-jump: it falls where it jumped off, for both.
-        tests._wait(lambda: (b := c.call("boss"))["flying"] and b["pos"][1] > home[1] + 6, 60, 0.02)
+        _wait(lambda: (b := c.call("boss"))["flying"] and b["pos"][1] > home[1] + 6, 60, 0.02)
         deadline = time.time() + 25
         while time.time() < deadline and h.call("boss")["phase"] != "Defeated":
             for _ in range(10):
@@ -509,16 +509,16 @@ def _pids(ctl) -> set[int]:
 
 def _gone(pids, *ctls) -> bool:
     """These shared carrots are gone in all of these games, at once or a little later."""
-    return bool(tests._wait(lambda: not any(_pids(ctl) & set(pids) for ctl in ctls), 5, 0.1))
+    return bool(_wait(lambda: not any(_pids(ctl) & set(pids) for ctl in ctls), 5, 0.1))
 
 
-def _landed(*ctls) -> list[dict]:
+def _shared_landed(*ctls) -> list[dict]:
     """Each game's shared carrots (id -> place), once none flies anywhere and all have the same ones."""
     def look():
         got = [_loot(ctl) for ctl in ctls]
         ids = [{s["pid"] for s in g["shared"]} for g in got]
         return all(i == ids[0] for i in ids) and not any(s["flies"] for g in got for s in g["shared"])
-    if not tests._wait(look, 25, 0.5):
+    if not _wait(look, 25, 0.5):
         _log(f"still flying or not the same: {[(len(g['shared']), sum(s['flies'] for s in g['shared'])) for g in map(_loot, ctls)]}")
     time.sleep(0.6)  # where they came to rest has been told by then
     return [{s["pid"]: s["pos"] for s in _loot(ctl)["shared"]} for ctl in ctls]
@@ -538,7 +538,7 @@ def test_bossloot(keep: bool = False) -> bool:
 
     def hits(ctl):
         """Knocks carrots out of the boss. Returns how many its field counts for it."""
-        tests._wait(lambda: all(g.call("boss")["phase"] == "Fighting" for g in (h, c)), 40)
+        _wait(lambda: all(g.call("boss")["phase"] == "Fighting" for g in (h, c)), 40)
         before = h.call("boss")["field_pulled"]
         dealt = sum(ctl.call("boss_hit", damage=150).get("dealt", 0) for _ in range(6))
         time.sleep(1)
@@ -550,8 +550,8 @@ def test_bossloot(keep: bool = False) -> bool:
         """Everyone out of the arena: the boss calms down and nobody hits it. Returns where the carrots lie then, for both."""
         for ctl, side in ((h, 1), (c, -1)):
             ctl.call("teleport", pos=[home[0] + 250, home[1] + 40, home[2] + side * 5])
-        tests._wait(lambda: h.call("boss")["phase"] not in ("Fighting", "Healing", "Stunned", "Roaring", "RecoveringFromStun"), 40)
-        return _landed(h, c)
+        _wait(lambda: h.call("boss")["phase"] not in ("Fighting", "Healing", "Stunned", "Roaring", "RecoveringFromStun"), 40)
+        return _shared_landed(h, c)
 
     def most(places):
         """Where most of them lie together."""
@@ -570,7 +570,7 @@ def test_bossloot(keep: bool = False) -> bool:
         time.sleep(1.5)
         h.call("boss_wake")
 
-        check(tests._wait(lambda: _loot(h)["sharers"] == 1, 5, 0.2), "the client asks for them")
+        check(_wait(lambda: _loot(h)["sharers"] == 1, 5, 0.2), "the client asks for them")
         for who, tag in ((c, "client"), (h, "host")):
             before = _pids(h)
             pulled = hits(who)
@@ -584,7 +584,7 @@ def test_bossloot(keep: bool = False) -> bool:
 
         # Picked up by one: gone for the other.
         for who, other, tag in ((c, h, "client"), (h, c, "host")):
-            pick = sorted(_landed(who)[0])[:3]
+            pick = sorted(_shared_landed(who)[0])[:3]
             n, m = carried(who), carried(other)
             who.call("loot_take", pids=pick, timeout_ms=15000)
             check(_gone(pick, who, other), f"the {tag} picks up {len(pick)}: {len(_pids(other) & set(pick))} still there for the other")
@@ -594,7 +594,7 @@ def test_bossloot(keep: bool = False) -> bool:
         for ctl in (h, c):
             ctl.call("tune", sim_kbps=4000, sim_delay_ms=300)
         time.sleep(1)
-        pick = sorted(_landed(h)[0])[:5]
+        pick = sorted(_shared_landed(h)[0])[:5]
         for ctl in (h, c):
             ctl.call("set_inv", carrots=0)  # room for them
         given = lambda: c.call("carrots", timeout_ms=15000)["given_back"]
@@ -612,18 +612,18 @@ def test_bossloot(keep: bool = False) -> bool:
 
         # Only knocked away: it lies there for both, and can still be picked up.
         for who, tag in ((c, "client"), (h, "host")):
-            before = _landed(h, c)[0]
+            before = _shared_landed(h, c)[0]
             pick = sorted(before)[:3]
             who.call("loot_take", pids=pick, knock=True, timeout_ms=15000)
             time.sleep(1)
-            a, b = _landed(h, c)
+            a, b = _shared_landed(h, c)
             check(set(pick) <= a.keys() and set(pick) <= b.keys(), f"the {tag} knocks 3 away: all still there")
             same_places(a, b, f"the {tag} knocked them {[round(_dist(before[p], a[p]), 1) for p in pick if p in a]} m away")
 
         # A blast throws them about, in every game on its own. Until a game has launched them they are neither on the ground nor in
         # the air, and "dig" makes the mod look just then: they aren't picked up, but for those that a tool picks up at once.
         for who, tag, tool in ((c, "client", {}), (h, "host", {}), (c, "client", {"tool": 0}), (h, "host", {"tool": 0})):
-            before = _landed(h, c)[0]
+            before = _shared_landed(h, c)[0]
             at = most(before)
             for ctl, side in ((h, 4), (c, -4)):
                 ctl.call("set_inv", carrots=0)
@@ -639,7 +639,7 @@ def test_bossloot(keep: bool = False) -> bool:
             same_places(a, b, what)
 
         # Someone comes while a blast waits on the host: they get those carrots too, once they are in the air.
-        before = _landed(h, c)[0]
+        before = _shared_landed(h, c)[0]
         at = most(before)
         for ctl, side in ((h, 4), (c, -4)):
             ctl.call("teleport", pos=[at[0] + side, at[1] + 1, at[2]])
@@ -683,7 +683,7 @@ def test_bossjoin(keep: bool = False) -> bool:
         h.call("teleport", pos=[home[0] + 14, home[1] + 2, home[2]])
         time.sleep(1.5)
         h.call("boss_wake")
-        tests._wait(lambda: h.call("boss")["phase"] == "Fighting", 40)
+        _wait(lambda: h.call("boss")["phase"] == "Fighting", 40)
         for _ in range(4):
             h.call("boss_hit", damage=150)
         cp, c = tests._begin_client()
@@ -714,7 +714,7 @@ def test_bossjoin(keep: bool = False) -> bool:
         if joined["waves_felt"] > 1 or joined["carrots_out"] > 5:
             fail("the joiner got the blows from before they joined")
 
-        a, b = _landed(h, c)
+        a, b = _shared_landed(h, c)
         near = [_dist(a[p], b[p]) for p in a.keys() & b.keys()]
         extra = _loot(c)["own"]
         _log(f"the boss's carrots: {len(a)} on the host, {len(b)} for the joiner, at most {max(near, default=-1):.2f} m apart, {extra} more only there")
@@ -731,11 +731,11 @@ def test_bossjoin(keep: bool = False) -> bool:
 
         def leave(how, when, then):
             """The client leaves the moment `when` holds; `then` is what the boss has to do in the client's own game."""
-            if not tests._wait(lambda: when(c.call("boss")), 90, 0.02):
+            if not _wait(lambda: when(c.call("boss")), 90, 0.02):
                 fail(f"no chance to leave {how}")
             c.call("mp_leave")
             _log(f"the client leaves {how}: {look(c.call('boss'))}")
-            done = tests._wait(lambda: then(c.call("boss")), 60)
+            done = _wait(lambda: then(c.call("boss")), 60)
             b = c.call("boss")
             _log(f"then: {look(b)}, health x{b['scale']}")
             if not done or not b["agent"] or not b["on_ground"] or b["scale"] != 1:
@@ -748,7 +748,7 @@ def test_bossjoin(keep: bool = False) -> bool:
         if h.call("boss")["scale"] != 1:
             fail("the host's boss still counts the player who left")
         c.call("teleport", pos=[home[0] - 14, home[1] + 2, home[2]])
-        if not tests._wait(lambda: (b := c.call("boss"))["phase"] == "Fighting" and b["fighting"], 20):
+        if not _wait(lambda: (b := c.call("boss"))["phase"] == "Fighting" and b["fighting"], 20):
             fail("the boss of the player who left doesn't fight them")
 
         # Once more next to it, while it is stunned: it gets up and fights on.

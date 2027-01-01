@@ -20,6 +20,7 @@ FAR = 45  # m from the start: a player who got further away begins the next roun
 
 
 class PadPlayer(soak.Player):
+    COMMANDS = False
     WEIGHTS = dict(walk=14, jump=6, dig=24, lying=10, carry_box=16, sell=8, change_tool=6, crouch=3, pause=6)
 
     def __init__(self, tag: str, ctl, places: list, seed: float):

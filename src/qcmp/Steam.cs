@@ -168,8 +168,8 @@ internal static unsafe class Steam
     }
 
     public static ulong MySteamId { get; private set; }
-    public static string PersonaName => Str(_personaName(_friends)) ?? "Player";
-    public static string FriendName(ulong id) => Str(_friendName(_friends, id)) ?? id.ToString();
+    public static string PersonaName => Log.Private(Str(_personaName(_friends)) ?? "Player");
+    public static string FriendName(ulong id) => Log.Private(Str(_friendName(_friends, id)) ?? id.ToString());
 
     private static string? Str(nint p) => p == 0 ? null : Marshal.PtrToStringUTF8(p);
 

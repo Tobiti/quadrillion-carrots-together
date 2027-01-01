@@ -11,11 +11,16 @@ internal static unsafe class Notice
 {
     private const string Title = "Quadrillion Carrots Together";
 
-    public static void Show(string text) =>
+    /// <summary>ifYes: the text is a question, and this is what to do if the answer is yes.</summary>
+    public static void Show(string text, Action? ifYes = null) =>
         new Thread(() =>
         {
             SetTimer(0, 0, 1000, &OnTop); // it runs while the box is open
-            MessageBoxW(0, text, Title, 0x50040); // information, in front, above all others
+            const int yes = 6;
+            if (MessageBoxW(0, text, Title, 0x50040u | (ifYes != null ? 4u : 0)) != yes) return; // information, in front, above all others; 4: Yes and No
+            AllowSetForegroundWindow(-1); // what starts now opens a window, which would stay behind the game
+            try { ifYes!(); }
+            catch (Exception e) { Log.Error("notice: yes", e); }
         }) { IsBackground = true, Name = "qcmp-notice" }.Start();
 
     /// <summary>In exclusive full screen the game's window is above all others too, and covers the box when it comes later.
@@ -27,5 +32,6 @@ internal static unsafe class Notice
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int MessageBoxW(nint window, string text, string title, uint type);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern nint FindWindowW(string klass, string title);
     [DllImport("user32")] private static extern int SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32")] private static extern int AllowSetForegroundWindow(int process);
     [DllImport("user32")] private static extern nuint SetTimer(nint window, nuint id, uint ms, delegate* unmanaged<nint, uint, nuint, uint, void> proc);
 }

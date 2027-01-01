@@ -17,6 +17,11 @@ on:
 permissions:
   contents: read
 
+# The newest push to a branch is the one that counts. A release is never stopped half way.
+concurrency:
+  group: checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ !inputs.for_release }}
+
 jobs:
   checks:
     runs-on: windows-latest

@@ -38,6 +38,9 @@ internal static class WorldCopies
     /// <summary>What became of the last one, for the log and the tests.</summary>
     public static volatile string Last = "";
 
+    /// <summary>No copy is wanted, and none is being made.</summary>
+    public static bool Idle => !_wanted && _job == null;
+
     /// <summary>Friends can come into another world than before: hosting starts, or a world is loaded.</summary>
     public static void Want() => (_wanted, _notOnDisk) = (true, null);
 
@@ -66,11 +69,16 @@ internal static class WorldCopies
             Log.Info("world copy: " + Last);
             return null;
         }
+        catch (NotSaved e)
+        {
+            Last = "not saved yet";
+            Log.Info("world copy: this world isn't saved yet");
+            return e;
+        }
         catch (Exception e)
         {
-            Last = e is NotSaved ? "not saved yet" : "failed: " + e.Message;
-            if (e is NotSaved) Log.Info("world copy: this world isn't saved yet");
-            else Log.Error("world copy", e);
+            Last = "failed: " + e.Message;
+            Log.Error("world copy", e);
             return e;
         }
     }
@@ -92,19 +100,19 @@ internal static class WorldCopies
 
         Directory.CreateDirectory(folder);
         if (Copies(folder).Where(n => MadeAt(n) <= now).Max(StringComparer.Ordinal) is { } before && Same(Path.Combine(folder, before), files)) return "same as " + before;
-        string Name() => now.ToString(NameFormat, CultureInfo.InvariantCulture);
-        while (Path.Exists(Path.Combine(folder, Name())) || Path.Exists(Path.Combine(folder, Name() + Unfinished))) now = now.AddSeconds(1);
+        string copy;
+        while (Path.Exists(copy = Path.Combine(folder, now.ToString(NameFormat, CultureInfo.InvariantCulture))) || Path.Exists(copy + Unfinished)) now = now.AddSeconds(1);
 
-        var copy = Path.Combine(folder, Name());
+        var part = copy + Unfinished;
         try
         {
-            Directory.CreateDirectory(copy + Unfinished);
-            foreach (var (name, data) in files) Write(Path.Combine(copy + Unfinished, name), data);
-            Patiently(() => Directory.Move(copy + Unfinished, copy)); // a virus scanner may still be at it
+            Directory.CreateDirectory(part);
+            foreach (var (name, data) in files) Write(Path.Combine(part, name), data);
+            Patiently(() => Directory.Move(part, copy)); // a virus scanner may still be at it
         }
         catch (Exception)
         {
-            try { Delete(copy + Unfinished); } catch (Exception e) when (IsDisk(e)) { } // the next copy tries again
+            try { Delete(part); } catch (Exception e) when (IsDisk(e)) { } // the next copy tries again
             throw;
         }
         // The old ones go only now that there is a new one.
@@ -117,7 +125,7 @@ internal static class WorldCopies
                 Log.Info($"world copy: {old} deleted");
             }
             catch (Exception e) when (IsDisk(e)) { Log.Warn($"world copy: {old} can't be deleted now: {e.Message}"); }
-        return "made " + Name();
+        return "made " + Path.GetFileName(copy);
     }
 
     /// <summary>The world as it was last saved, and what the others had then. It is there whole at any time, so what can take a while
