@@ -67,12 +67,11 @@ GAME int game_std(int kind) {
 GAME DWORD WINAPI game_thread(void *x) { return (DWORD)(size_t)x + 1; }
 GAME int game_crash(int *p) { return *p + 1; }
 GAME int game_quick(int x) { return x + 1; }
-static volatile int g_calls[5];
-GAME int game_one(int x) { g_calls[0]++; return x; }
-GAME int game_two(int x) { g_calls[1]++; return x; }
-GAME int game_three(int x) { g_calls[2]++; return x; }
-GAME int game_four(int x) { g_calls[3]++; return x; }
-GAME int game_five(int x) { g_calls[4]++; return x; }
+GAME int game_one(int x) { return x; }
+GAME int game_two(int x) { return x; }
+GAME int game_three(int x) { return x; }
+GAME int game_four(int x) { return x; }
+GAME int game_five(int x) { return x; }
 
 // What il2cpp_runtime_invoke does: the hooks' C# code calls the game through it.
 GAME int game_invoke(int (*f)(int), int x, void **error) {

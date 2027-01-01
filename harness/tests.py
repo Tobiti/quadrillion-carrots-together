@@ -199,6 +199,11 @@ def _world(ctl) -> dict:
     return ctl.call("state")["world"]
 
 
+def _sold(ctl) -> int:
+    """How many carrots of the first field (35) are sold in this game's world."""
+    return sum(f["sold"] for f in _world(ctl)["fields"] if f["id"] == 35)
+
+
 def _converge(h, c, key_fn, what: str, timeout: float = 5.0) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -319,13 +324,14 @@ def test_carrots(keep: bool = False) -> bool:
         yaw = math.radians(h.call("state")["player"]["yaw"])
         spots = iter([(yaw + turn, ahead, up) for ahead in (6, 10, 14) for turn in (0.8, -0.8, 1.6, -1.6, 2.4, -2.4) for up in (0, -2, 2)])
         for what, ctls in (("the host alone", (h,)), ("the client alone", (c,)), ("both, a metre apart", (h, c))):
-            apart = False
-            while not apart and (spot := next(spots, None)):  # not everywhere do carrots grow
-                for i, ctl in enumerate(ctls):
-                    ctl.call("dig", pos=[NEAR[0] + math.sin(spot[0]) * (spot[1] + i), NEAR[1] + spot[2], NEAR[2] + math.cos(spot[0]) * (spot[1] + i)], radius=2.0, replay=True)
-                apart = (x := _carrots(h)) != (y := _carrots(c))
+            for turn, ahead, up in spots:  # not everywhere do carrots grow
+                for d, ctl in enumerate(ctls, ahead):
+                    ctl.call("dig", pos=[NEAR[0] + math.sin(turn) * d, NEAR[1] + up, NEAR[2] + math.cos(turn) * d], radius=2.0, replay=True)
+                x, y = _carrots(h), _carrots(c)
+                if x != y:
+                    break
             _log(f"a blast of its own for {what}: {sum(m[1] for m in x)} and {sum(m[1] for m in y)} dug up")
-            ok &= _check(apart, "other ones in each game at first")
+            ok &= _check(x != y, "other ones in each game at first")
             ok &= _carrots_converge(h, c, "a moment later", timeout=5)
         after = _carrots(h)
         dug = sum(a[1] for a in after) - sum(b[1] for b in before)
@@ -1130,6 +1136,13 @@ def test_inventory(keep: bool = False) -> bool:
         def is_open(ctl) -> bool:
             return gate in _objects(ctl)["gates_unlocked"]
 
+        def comes_back(r0: int) -> None:
+            """The client notices that it is cut off, and gets through again."""
+            c.wait_for(lambda s: s["net"].get("lost"), "client notices", timeout=30)
+            _tune(c, sim_kbps=0, sim_loss=0)
+            c.wait_for(lambda s: s["net"]["reconnects"] > r0 and _joined(s), "client is back", timeout=240)
+            time.sleep(1.5)
+
         me = h.call("state")["player"]["pos"]
         gate = sorted((g for g in h.call("list", kind="gate")["items"] if not g["unlocked"]), key=lambda g: _dist(g["pos"], me))[0]["id"]
         r0 = c.call("state")["net"]["reconnects"]
@@ -1142,43 +1155,38 @@ def test_inventory(keep: bool = False) -> bool:
         time.sleep(0.5)
         ci = _inv(c)
         ok &= _check(is_open(c) and ci["keys"] == 3 and not is_open(h), f"cut off, the client opens a gate and picks up carrots (keys={ci['keys']} carrots={ci['carrots']})")
-        c.wait_for(lambda s: s["net"].get("lost"), "client notices", timeout=30)
-        _tune(c, sim_kbps=0, sim_loss=0)
-        c.wait_for(lambda s: _in_gameplay(s) and s["net"]["reconnects"] > r0 and s["net"]["join"]["status"] == "joined", "client is back", timeout=240)
-        time.sleep(1.5)
+        comes_back(r0)
         ci = _inv(c)
         ok &= _check(not is_open(h) and not is_open(c), "the gate is closed again")
         ok &= _check(ci["source"] == "host" and ci["keys"] == 4 and ci["carrots"] == 4, f"and its key is back (source={ci['source']} keys={ci['keys']} carrots={ci['carrots']})")
 
         # The connection breaks in the middle of a sale: out of the bag, not paid yet. The carrots are back, or they are sold.
         point = min((s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"]), key=lambda s: _dist(s["pos"], me))
-        sold = lambda: sum(f["sold"] for f in _world(h)["fields"] if f["id"] == 35)
-        c.call("teleport", pos=[point["pos"][0] + 2, point["pos"][1] + 1, point["pos"][2] + 2])
+        beside = [p + d for p, d in zip(point["pos"], (2, 1, 2))]
+        hosts_copy = lambda: h.call("players")["players"][pid]["carrots"]
+        c.call("teleport", pos=beside)
         time.sleep(1.5)
         c.call("collect", field=35, amount=20)
-        ok &= _check(bool(_wait(lambda: h.call("players")["players"][pid]["carrots"] == 24)), "the host knows about 20 more")
-        before, r0 = sold(), c.call("state")["net"]["reconnects"]
+        ok &= _check(bool(_wait(lambda: hosts_copy() == 24)), "the host knows about 20 more")
+        before, r0 = _sold(h), c.call("state")["net"]["reconnects"]
         c.call("use", kind="sellpoint", id=point["id"])
         time.sleep(0.3)  # the next report has gone out
         ci = _inv(c)
         _tune(c, sim_kbps=100_000, sim_loss=1)
         ok &= _check(ci["carrots"] == 0 and ci["selling"] == 24, f"cut off in the middle of a sale ({ci['carrots']} in the bag, {ci['selling']} being sold)")
-        c.wait_for(lambda s: s["net"].get("lost"), "client notices", timeout=30)
-        _tune(c, sim_kbps=0, sim_loss=0)
-        c.wait_for(lambda s: _in_gameplay(s) and s["net"]["reconnects"] > r0 and s["net"]["join"]["status"] == "joined", "client is back", timeout=240)
-        time.sleep(1.5)
-        ci, paid = _inv(c), sold() - before
+        comes_back(r0)
+        ci, paid = _inv(c), _sold(h) - before
         ok &= _check(ci["carrots"] + paid == 24 and sum(ci["carrots_by_field"]) == ci["carrots"], f"back with {ci['carrots']} carrots, {paid} sold: none is lost ({ci['carrots_by_field']})")
         # With the connection up it is paid once, and the host's copy follows.
-        before, coins = sold(), _world(h)["coins"]
-        c.call("teleport", pos=[point["pos"][0] + 2, point["pos"][1] + 1, point["pos"][2] + 2])
+        before, coins = _sold(h), _world(h)["coins"]
+        c.call("teleport", pos=beside)
         time.sleep(1.5)
         n = _inv(c)["carrots"]
         c.call("use", kind="sellpoint", id=point["id"])
-        ok &= _check(bool(_wait(lambda: sold() - before == n and h.call("players")["players"][pid]["carrots"] == 0)) and n > 0,
-                     f"sold again: {sold() - before} of {n}, {_world(h)['coins'] - coins:.1f} coins, {h.call('players')['players'][pid]['carrots']} left in the host's copy")
+        ok &= _check(bool(_wait(lambda: _sold(h) - before == n and hosts_copy() == 0)) and n > 0,
+                     f"sold again: {_sold(h) - before} of {n}, {_world(h)['coins'] - coins:.1f} coins, {hosts_copy()} left in the host's copy")
         c.call("collect", field=35, amount=4)
-        ok &= _check(bool(_wait(lambda: h.call("players")["players"][pid]["carrots"] == 4)), "four new ones for what follows")
+        ok &= _check(bool(_wait(lambda: hosts_copy() == 4)), "four new ones for what follows")
 
         # 6. The host crashes after the gate was opened: its world is the last saved one. The client keeps what it picked up,
         # and has its key again if the gate is closed.

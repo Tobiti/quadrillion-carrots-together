@@ -534,6 +534,17 @@ def test_bossloot(keep: bool = False) -> bool:
         _log(f"{dealt:.0f} dealt, its field counts {after - before} more")
         return after - before
 
+    def calmed_down():
+        """Everyone out of the arena: the boss calms down and nobody hits it. Returns where the carrots lie then, for both."""
+        for ctl, side in ((h, 1), (c, -1)):
+            ctl.call("teleport", pos=[home[0] + 250, home[1] + 40, home[2] + side * 5])
+        tests._wait(lambda: h.call("boss")["phase"] not in ("Fighting", "Healing", "Stunned", "Roaring", "RecoveringFromStun"), 40)
+        return _landed(h, c)
+
+    def most(places):
+        """Where most of them lie together."""
+        return max(places.values(), key=lambda p: sum(_dist(p, q) < 2 for q in places.values()))
+
     def same_places(a, b, what):
         off = [_dist(a[p], b[p]) for p in a.keys() & b.keys()]
         check(a and a.keys() == b.keys(), f"{what}: {len(a)} and {len(b)} shared carrots, {len(a.keys() & b.keys())} the same")
@@ -556,11 +567,7 @@ def test_bossloot(keep: bool = False) -> bool:
             check(a and len(a ^ b) <= len(a) // 10, f"the {tag} hits: {len(a)} new ones on the host, {len(b)} on the client (field: {pulled})")
         check(not any(_loot(ctl)["own"] for ctl in (h, c)), "none fell for one of them alone")
 
-        # Out of the arena: the boss calms down and nobody hits it.
-        for ctl, side in ((h, 1), (c, -1)):
-            ctl.call("teleport", pos=[home[0] + 250, home[1] + 40, home[2] + side * 5])
-        tests._wait(lambda: h.call("boss")["phase"] not in ("Fighting", "Healing", "Stunned", "Roaring", "RecoveringFromStun"), 40)
-        a, b = _landed(h, c)
+        a, b = calmed_down()
         same_places(a, b, "at rest")
 
         # Picked up by one: gone for the other.
@@ -602,10 +609,9 @@ def test_bossloot(keep: bool = False) -> bool:
 
         # A blast throws them about, in every game on its own. Until a game has launched them they are neither on the ground nor in
         # the air, and "dig" makes the mod look just then: they aren't picked up, but for those that a tool picks up at once.
-        calm = lambda: h.call("boss")["phase"] not in ("Fighting", "Healing", "Stunned", "Roaring", "RecoveringFromStun")
         for who, tag, tool in ((c, "client", {}), (h, "host", {}), (c, "client", {"tool": 0}), (h, "host", {"tool": 0})):
             before = _landed(h, c)[0]
-            at = max(before.values(), key=lambda p: sum(_dist(p, q) < 2 for q in before.values()))
+            at = most(before)
             for ctl, side in ((h, 4), (c, -4)):
                 ctl.call("set_inv", carrots=0)
                 ctl.call("teleport", pos=[at[0] + side, at[1] + 1, at[2]])  # far away the game doesn't launch any
@@ -613,14 +619,24 @@ def test_bossloot(keep: bool = False) -> bool:
             waiting = who.call("dig", pos=at, radius=2.5, **tool)["waiting"]
             time.sleep(0.5)
             picked = carried(who)
-            for ctl, side in ((h, 1), (c, -1)):
-                ctl.call("teleport", pos=[home[0] + 250, home[1] + 40, home[2] + side * 5])
-            tests._wait(calm, 40)
-            a, b = _landed(h, c)
+            a, b = calmed_down()
             what = f"a blast of the {tag}" + (" that picks some up" if tool else "")
             check(waiting and (len(before) - picked <= len(a) < len(before) if tool else a.keys() == before.keys()),
                   f"{what}: {waiting} waited for their launch, {picked} picked up, {len(a)} of {len(before)} shared ones left")
             same_places(a, b, what)
+
+        # Someone comes while a blast waits on the host: they get those carrots too, once they are in the air.
+        before = _landed(h, c)[0]
+        at = most(before)
+        waiting = h.call("dig", pos=at, radius=2.5, replay=True)["waiting"]  # far away from it: the game launches none yet
+        c.call("loot", anew=True, timeout_ms=15000)
+        time.sleep(1.5)
+        n = len(_pids(c))
+        h.call("teleport", pos=[at[0] + 4, at[1] + 1, at[2]])
+        time.sleep(1)
+        a, b = calmed_down()
+        check(waiting and n < len(before) and a.keys() == before.keys(), f"a client comes while {waiting} wait for their launch: {n} of {len(before)} at first")
+        same_places(a, b, "then")
 
         x, y = h.call("boss"), c.call("boss")
         check(x["field_pulled"] == y["field_pulled"], f"its field: {x['field_pulled']} pulled on the host, {y['field_pulled']} on the client")

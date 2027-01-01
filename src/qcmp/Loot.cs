@@ -36,6 +36,8 @@ internal static unsafe partial class Sync
     private static readonly HashSet<nint> LootNumbered = new();
     /// <summary>Picked up by someone else while a blast was about to launch them here: they go once they are in the air.</summary>
     private static readonly HashSet<int> LootLeaving = [];
+    /// <summary>Host: those a blast was about to launch when someone asked for them: told once they are in the air.</summary>
+    private static readonly HashSet<(byte to, int pid)> LootUntold = [];
     /// <summary>The fields of carrots this player picked up too late, to be given back.</summary>
     private static int[] _lootOwed = [];
     private static int _nextLoot = Guard.FirstLoot; // counts down; a former host may have used some of them in this world
@@ -73,6 +75,7 @@ internal static unsafe partial class Sync
         foreach (var l in Loot.Values) (l.Awaited, l.Target) = (false, null); // nobody says any more where they come to rest
         FlungElsewhere.RemoveWhere(f => f.pid <= Guard.FirstLoot);
         LootNumbered.Clear();
+        LootUntold.Clear();
         _lootOwed = [];
         _lootAsked = false;
     }
@@ -95,20 +98,25 @@ internal static unsafe partial class Sync
 
     // Kept: with thousands of them lying around, new ones five times a second are a lot to clean up.
     private static readonly HashSet<string> _lootReady = [];
+    private static readonly HashSet<int> _lootWaiting = [];
     private static readonly Dictionary<int, nint> _lootFlying = [];
     private static readonly Dictionary<int, (nint chunk, int index)> _lootLying = [];
 
-    /// <summary>Where this game's shared carrots are, and the managers that can be asked now. Good until the next call.</summary>
-    private static (HashSet<string> ready, Dictionary<int, nint> flying, Dictionary<int, (nint chunk, int index)> lying) FindLoot(bool alsoLying = true)
+    /// <summary>Where this game's shared carrots are (waiting: for a blast to launch them), and the managers that can be asked now.
+    /// Good until the next call.</summary>
+    private static (HashSet<string> ready, HashSet<int> waiting, Dictionary<int, nint> flying, Dictionary<int, (nint chunk, int index)> lying)
+        FindLoot(bool alsoLying = true)
     {
-        var (ready, flying, lying) = (_lootReady, _lootFlying, _lootLying);
+        var (ready, waiting, flying, lying) = (_lootReady, _lootWaiting, _lootFlying, _lootLying);
         ready.Clear();
+        waiting.Clear();
         flying.Clear();
         lying.Clear();
         foreach (var (m, name) in ManagerEntries())
         {
             if (*(byte*)(m + _cmbReadyOff) == 0) continue;
             ready.Add(name);
+            waiting.UnionWith(WaitingToLaunch(m));
             foreach (var c in MovingCarrots(m))
                 if (Moves(c) && *(int*)(c + _dynPidOff) is <= Guard.FirstLoot and var pid) flying[pid] = c;
             if (!alsoLying) continue;
@@ -119,7 +127,7 @@ internal static unsafe partial class Sync
                     if (((int*)ptr)[i] is <= Guard.FirstLoot and var pid) lying[pid] = (chunk, i);
             }
         }
-        return (ready, flying, lying);
+        return (ready, waiting, flying, lying);
     }
 
     /// <summary>Host: gives the loose carrots without an id one, and tells the others about those.</summary>
@@ -172,8 +180,9 @@ internal static unsafe partial class Sync
     private static void ShareLoot(IReadOnlyCollection<int> pids, IReadOnlyCollection<byte> to)
     {
         if (to.Count == 0) return;
-        var (_, flying, lying) = FindLoot(alsoLying: false);
-        if (!pids.All(flying.ContainsKey)) (_, flying, lying) = FindLoot(); // a boss's new ones all fly: no need to walk the world
+        var (_, waiting, flying, lying) = FindLoot(alsoLying: false);
+        if (!pids.All(flying.ContainsKey)) (_, waiting, flying, lying) = FindLoot(); // a boss's new ones all fly: no need to walk the world
+        foreach (int pid in pids) if (waiting.Contains(pid)) foreach (byte id in to) LootUntold.Add((id, pid));
         foreach (var group in pids.Where(p => flying.ContainsKey(p) || lying.ContainsKey(p)).GroupBy(p => Loot[p].Manager))
             TellLoot(EvLootShare, group, 14, to, (w, pid) =>
             {
@@ -224,15 +233,20 @@ internal static unsafe partial class Sync
             LootLeaving.Clear();
             RemoveLoot(leaving);
         }
+        if (LootUntold.Count > 0)
+        {
+            var untold = LootUntold.ToLookup(u => u.to, u => u.pid);
+            LootUntold.Clear();
+            foreach (var u in untold) ShareLoot(u.Where(Loot.ContainsKey).ToList(), [u.Key]);
+        }
         if (Loot.Count == 0) return;
-        var (ready, flying, lying) = FindLoot();
+        var (ready, waiting, flying, lying) = FindLoot();
         var taken = new List<(int, int)>();
         var moved = new List<(int, Pose)>();
         var place = new List<(int, Pose)>();
-        HashSet<int>? waiting = null; // rarely needed
         foreach (var (pid, l) in Loot)
         {
-            if (flying.ContainsKey(pid)) l.Moving = true;
+            if (flying.ContainsKey(pid) || waiting.Contains(pid)) l.Moving = true;
             else if (lying.TryGetValue(pid, out var at))
             {
                 if (!l.Moving || (l.Awaited && l.Target == null)) continue;
@@ -245,7 +259,6 @@ internal static unsafe partial class Sync
                 l.Moving = l.Awaited = false;
                 l.Target = null;
             }
-            else if ((waiting ??= Managers().SelectMany(WaitingToLaunch).ToHashSet()).Contains(pid)) l.Moving = true;
             else if (ready.Contains(l.Manager)) taken.Add((pid, l.Field));
         }
         foreach (var (pid, _) in taken) Loot.Remove(pid);
@@ -375,7 +388,7 @@ internal static unsafe partial class Sync
     /// <summary>{"cmd":"loot"}: the shared carrots of this game, and how many loose ones it has without a shared id.
     /// {"cmd":"loot_take","pids":[..]}: the player picks these up where they lie, with a tool that picks up. With "knock":true
     /// the player only knocks them away. {"cmd":"loot","forget":true}: the host takes the others for players on 1.0.2, who never
-    /// ask for them.</summary>
+    /// ask for them. With "anew":true: a client has none and asks for them, as if it had just come.</summary>
     private static bool? HandleLootCommand(string cmd, JsonElement req, Utf8JsonWriter w)
     {
         if (cmd is not ("loot" or "loot_take")) return null;
@@ -396,7 +409,13 @@ internal static unsafe partial class Sync
         }
         if (_net != null && req.TryGetProperty("forget", out var f) && f.GetBoolean())
             foreach (var p in _net.Peers.Values) p.SharesLoot = false;
-        var (_, flying, lying) = FindLoot();
+        if (req.TryGetProperty("anew", out var a) && a.GetBoolean())
+        {
+            RemoveLoot(Loot.Keys.ToHashSet());
+            Loot.Clear();
+            _lootAsked = false;
+        }
+        var (_, _, flying, lying) = FindLoot();
         w.WriteStartArray("shared");
         foreach (var pid in flying.Keys.Concat(lying.Keys).Order())
         {

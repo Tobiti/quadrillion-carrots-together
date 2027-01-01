@@ -16,7 +16,7 @@ unsafe static class Check
 
     [UnmanagedCallersOnly] static int Double(int x) => x * 2;
     static readonly HashSet<nint> Hooked = new();
-    static readonly List<nint> Disabled = new();
+    static readonly List<nint> Removed = new();
     static readonly SortedSet<nint> Live = new(), WereLive = new();
     static int _steps; // how often hooks went live
     [UnmanagedCallersOnly] static int Create(nint target, nint detour, nint* original)
@@ -36,7 +36,7 @@ unsafe static class Check
         }
         return 0;
     }
-    [UnmanagedCallersOnly] static int Disable(nint target) { Disabled.Add(target); Live.Remove(target); return 0; }
+    [UnmanagedCallersOnly] static int Remove(nint target) { Removed.Add(target); Hooked.Remove(target); Live.Remove(target); return 0; }
     static string Names(IEnumerable<nint> targets) => string.Join(",", targets.Select(t => t == Il2Cpp.Code ? "Update" : Il2Cpp.Methods.First(m => m.Value == t).Key).Order());
 
     static string Manifest(string name, string version = "1.0.0") =>
@@ -75,7 +75,7 @@ unsafe static class Check
     {
         _dir = dir;
         _mods = Path.Combine(dir, "mods");
-        Hooks.Api = new HostApi { Version = 2, CreateHook = &Create, EnableHook = &Enable, DisableHook = &Disable };
+        Hooks.Api = new HostApi { Version = 2, CreateHook = &Create, EnableHook = &Enable, RemoveHook = &Remove };
         Il2Cpp.Code = (nint)(delegate* unmanaged<int, int>)&Double;
         Environment.SetEnvironmentVariable("QCMP_LOG_DIR", Path.Combine(dir, "logs"));
         Log.Init(dir, "check");
@@ -172,7 +172,7 @@ unsafe static class Check
         }
         Console.WriteLine(text);
         foreach (var i in _items) Console.WriteLine(i.label);
-        Console.WriteLine($"LOADED {string.Join(",", Mods.Loaded.Select(z => z.Name))} DISABLED {Disabled.Count}");
+        Console.WriteLine($"LOADED {string.Join(",", Mods.Loaded.Select(z => z.Name))} REMOVED {Removed.Count}");
         Console.WriteLine($"HOOKS {Names(Live)} EVER {Names(WereLive)} STEPS {_steps}");
         return 0;
     }
@@ -280,7 +280,7 @@ unsafe static class Check
             ("files\\hello.txt", Text("hello")), ("files/a.wav", Wav(1, 1, 8000, 16, [0, 0x40])));
         Run("enable-all");
         t = Run("frames").text;
-        Is(t.Contains("LOADED Test DISABLED 0"), "every API function (BOM manifest, backslash names): " + t.ReplaceLineEndings(" | "));
+        Is(t.Contains("LOADED Test REMOVED 0"), "every API function (BOM manifest, backslash names): " + t.ReplaceLineEndings(" | "));
         Is(Logs().Contains("[Test] testmod frame"), "frame callback");
         t = Run("talk").text;
         Is(t.Contains("to 1: 100, to 2: 99, first 5C000100") && Logs().Contains("sent 99 more") && !Logs().Contains("send is wrong"), "messages: to one, to all, no more than 100 a second: " + t.ReplaceLineEndings(" | "));
@@ -297,7 +297,7 @@ unsafe static class Check
         File.Delete(Path.Combine(_mods, "A-Test.zip"));
 
         t = Run("frames", "fail").text;
-        Is(t.Contains("it reported error 7") && t.Contains("LOADED  DISABLED 2"), "failed init: named, not loaded, its hooks are off");
+        Is(t.Contains("it reported error 7") && t.Contains("LOADED  REMOVED 2"), "failed init: named, not loaded, its hooks are off");
         Zip("Hello2.zip", ("manifest.json", Text(Manifest("Zed"))), ("z.dll", original));
         Run("enable-all", "fail");
         var (code, _) = Run("list", "crash");

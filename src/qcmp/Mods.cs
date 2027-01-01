@@ -196,7 +196,7 @@ internal static unsafe partial class Mods
             Log.Error($"mods: {z.Name} {z.Version} not loaded", e);
             // Its DLL stays in memory, but nothing calls it any more.
             _callbacks.RemoveAll(c => c.Who == z.Name);
-            Hooks.TurnOff(_newHooks);
+            Hooks.Remove(_newHooks);
         }
         _current = null;
     }

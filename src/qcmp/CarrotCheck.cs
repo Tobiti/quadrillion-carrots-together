@@ -47,7 +47,7 @@ internal static unsafe partial class Sync
 
     private enum Follow : byte
     {
-        /// <summary>Dug up by something other than a tool or a blast (a robot): the others don't know yet.</summary>
+        /// <summary>Dug up by a robot, or only here by a blast that every game plays for itself (ReplayTick): the others don't know yet.</summary>
         Dug,
         /// <summary>Was lying or got knocked out by a tool: tell the others where it ends up.</summary>
         Moved,
@@ -95,10 +95,8 @@ internal static unsafe partial class Sync
     private static List<int> WaitingToLaunch(nint manager)
     {
         var res = new List<int>();
-        var pending = *(nint*)(manager + _cmbPendingExplOff);
-        if (pending == 0) return res;
-        var ids = *(nint*)(pending + 0x10) + 0x20 + _pendingPidOff;
-        for (int i = *(int*)(manager + _cmbNextPendingOff), n = *(int*)(pending + 0x18); i < n; i++) res.Add(*(int*)(ids + i * _pendingSize));
+        var (items, count) = Il2Cpp.ListData(*(nint*)(manager + _cmbPendingExplOff));
+        for (int i = *(int*)(manager + _cmbNextPendingOff); i < count; i++) res.Add(*(int*)(items + i * _pendingSize + _pendingPidOff));
         return res;
     }
 

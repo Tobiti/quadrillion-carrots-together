@@ -107,4 +107,4 @@ is game-derived and stays out of the repository.
 - Between a blast and the launch (`WaitingToLaunch`) a carrot is neither in a chunk nor in `_interactableCarrots`. It isn't
   gone: whoever asks what moves (`LooseMoving`) gets it too.
 - Making a hook live stops all threads of the game, 45 ms each time: at the start they all wait for `Hooks.GoLive`,
-  and then those of each player mod. Once a mod has failed, they go live one by one: "all" would turn its hooks on.
+  and then those of each player mod. The hooks of a mod that failed are removed, not just off: "all" would turn them on.

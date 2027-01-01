@@ -35,9 +35,9 @@ internal static class Session
     private static void SetSaves(string dir)
     {
         // Guard first, so there's no moment in which the real save is open to writes meant for another world.
-        Saves.Guard(dir, _cfg.SaveDirSet);
+        Saves.Guard(dir, _cfg.SaveAll);
         SaveRedirect = dir;
-        RedirectAll = _cfg.SaveDirSet;
+        RedirectAll = _cfg.SaveAll;
     }
 
     public static void SetSavesFrom(Config cfg)

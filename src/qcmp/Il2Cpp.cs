@@ -110,8 +110,10 @@ internal static unsafe class Il2Cpp
     public static List<nint> ListItems(nint list) => [.. ListSpan(list)];
 
     /// <summary>The same in place, without a copy: only while nothing changes the list.</summary>
-    public static ReadOnlySpan<nint> ListSpan(nint list) =>
-        list == 0 ? default : new((void*)(*(nint*)(list + 0x10) + 0x20), *(int*)(list + 0x18));
+    public static ReadOnlySpan<nint> ListSpan(nint list) { var (items, count) = ListData(list); return new((void*)items, count); }
+
+    /// <summary>Where a List has its elements, and how many: for structs, whose size StructField tells.</summary>
+    public static (nint items, int count) ListData(nint list) => list == 0 ? default : (*(nint*)(list + 0x10) + 0x20, *(int*)(list + 0x18));
 
     /// <summary>Empties a List. Returns how many were in it.</summary>
     public static int EmptyList(nint list)

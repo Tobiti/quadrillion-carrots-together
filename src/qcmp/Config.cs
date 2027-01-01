@@ -61,8 +61,8 @@ internal sealed class Config
     public int SendRateHz = 20;
     public string Tag = "game";           // used in log file names
     public string SaveDir = "";           // redirect the game's save files here (testing), "" = default
-    public bool SaveDirSet;               // save_dir given: every save file goes there (else only the world, for clients)
-    public bool TestCopy;                 // save_dir given, also with save_all = 0: must never write the player's own saves
+    public bool SaveDirSet;               // save_dir given: a copy of the game for tests, which never goes back to the normal saves
+    public bool SaveAll;                  // every save file goes there (else only the world, as for clients)
     public bool AutoJoin = true;          // client: load the host's world from the main menu
     public int WindowWidth, WindowHeight; // force windowed mode at this size (testing), 0 = leave alone
     public bool SkipIntro;                // a new game starts without its intro
@@ -107,9 +107,9 @@ internal sealed class Config
         if (values.TryGetValue("send_rate", out v) && int.TryParse(v, out i) && i > 0) c.SendRateHz = i;
         if (values.TryGetValue("tag", out v)) c.Tag = v;
         if (values.TryGetValue("timeout", out v) && int.TryParse(v, out i) && i >= 2) c.TimeoutSec = i;
-        if (values.TryGetValue("save_dir", out v) && v.Length > 0) { c.SaveDir = v; c.SaveDirSet = c.TestCopy = true; }
+        if (values.TryGetValue("save_dir", out v) && v.Length > 0) { c.SaveDir = v; c.SaveDirSet = c.SaveAll = true; }
         // save_all = 0: save_dir only takes the world (as for a client in a friend's world); used by the tests.
-        if (c.SaveDirSet && values.TryGetValue("save_all", out v) && v is "0" or "off" or "false") c.SaveDirSet = false;
+        if (values.TryGetValue("save_all", out v) && v is "0" or "off" or "false") c.SaveAll = false;
         if (values.TryGetValue("emote_key", out v) && v.Length > 0)
         {
             if (KeyOf(v) is var key && key != 0) c.EmoteKey = key;

@@ -36,14 +36,14 @@ unsafe static class X{
   string[] Snap()=>Directory.GetFiles(root,"*",SearchOption.AllDirectories).Where(f=>f.StartsWith(fake)).OrderBy(f=>f).Select(f=>f+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f)))).ToArray();
 
   // 1. As the game is without the mod: writes land in the "real" folder (so the test really exercises that path).
-  Cfg("SaveDir",""); Cfg("SaveDirSet",false); R("Session","SetSavesFrom",cfg);
+  Cfg("SaveDir",""); Cfg("SaveAll",false); R("Session","SetSavesFrom",cfg);
   var world=Rec("Game/World.bin"); var glob=Rec("Game/Global.ns.json");
   var ex=Write(world,"MY REAL SAVE"); Check(ex==null&&File.ReadAllText(fake+@"\Game\World.bin")=="MY REAL SAVE","the game's code writes to the normal folder "+ex);
   ex=Write(glob,"MY SETTINGS"); Check(ex==null&&File.Exists(fake+@"\Game\Global.ns.json"),"and other files "+ex);
   var before=Snap(); Console.WriteLine("     "+string.Join("\n     ",Directory.GetFiles(root,"*",SearchOption.AllDirectories)));
 
   // 2. Guard alone, with no redirect: the game's own code must fail, not write.
-  Cfg("SaveDir",redir); Cfg("SaveDirSet",true); R("Saves","Guard",redir,true);
+  Cfg("SaveDir",redir); Cfg("SaveAll",true); R("Saves","Guard",redir,true);
   ex=Write(world,"TEST WORLD"); Check(ex!=null&&Snap().SequenceEqual(before),"guard alone: the game's write fails ("+ex+"), nothing changed");
   string w=fake+@"\Game\World.bin", o2=root+@"\other.bin"; File.WriteAllText(o2,"x");
   Check(Throws(()=>File.WriteAllText(w,"x")),"guard: write"); Check(Throws(()=>File.Delete(w)),"guard: delete"); Check(Throws(()=>File.Move(o2,w,true)),"guard: move over"); Check(Throws(()=>File.Move(w,o2+"2")),"guard: move away");
@@ -60,7 +60,7 @@ unsafe static class X{
   Check(Directory.Exists(redir+@"\recovery\Game"),"test copy: history in save_dir"); Check(Snap().SequenceEqual(before),"test copy: the real folder is untouched");
 
   // 4. Home again: the player's own save can be written, from the state it was left in.
-  Cfg("SaveDir",""); Cfg("SaveDirSet",false); R("Session","SetSavesFrom",cfg);
+  Cfg("SaveDir",""); Cfg("SaveAll",false); R("Session","SetSavesFrom",cfg);
   ex=Write(world,"MY REAL SAVE 2"); Check(ex==null&&File.ReadAllText(w)=="MY REAL SAVE 2","home again: own save written "+ex); before=Snap();
 
   // 5. A player in a friend's world: the world goes elsewhere, their own settings stay theirs. First the guard alone, as if the redirect didn't work.

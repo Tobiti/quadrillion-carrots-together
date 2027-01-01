@@ -187,14 +187,14 @@ internal static unsafe partial class Sync
         var world = Il2Cpp.Invoke(_gameGetWorld, 0);
         if (p == null || world == 0 || DictEntries(*(nint*)(world + _wsSalesOff)) is not { Count: > 0 } sales) return p;
         var fields = Il2Cpp.ListItems(*(nint*)(world + _wsFieldsOff)).Select(SaveId).ToList(); // in the order of ByField
-        if (p.ByField.Length < fields.Count) Array.Resize(ref p.ByField, fields.Count); // an empty bag has none
+        var selling = new PlayerInv { ByField = new int[fields.Count] };
         foreach (var (_, sale) in sales)
         {
-            p.Carrots += *(int*)(sale + _saleAmountOff);
+            selling.Carrots += *(int*)(sale + _saleAmountOff);
             foreach (var (id, n) in DictEntries(*(nint*)(sale + _saleFieldsOff))) // string -> int: the lower half of n
-                if (fields.IndexOf(Il2Cpp.ReadString(id) ?? "") is >= 0 and var f) p.ByField[f] += (int)n;
+                if (fields.IndexOf(Il2Cpp.ReadString(id) ?? "") is >= 0 and var f) selling.ByField[f] += (int)n;
         }
-        return p;
+        return p.WithAllOf(selling);
     }
 
     /// <summary>Puts this player's own stuff into the game's inventory, keeping the shared wallet as it is.</summary>

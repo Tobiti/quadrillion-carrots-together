@@ -70,7 +70,7 @@ public static unsafe class Mod
     /// Not with save_dir set: that is there to keep a copy of the game away from the player's own.</summary>
     private static void NormalSaves()
     {
-        if (_cfg.TestCopy) return;
+        if (_cfg.SaveDirSet) return;
         try { Saves.Guard("", false); }
         catch (Exception e) { Log.Error("save guard", e); }
     }
@@ -79,7 +79,7 @@ public static unsafe class Mod
     /// world for the host's, and the guard wouldn't let it save. So the game runs without us.</summary>
     private static void StandAside()
     {
-        if (_cfg.TestCopy) { Hooks.GoLive(); return; } // whatever there is of the redirect, and the guard stays
+        if (_cfg.SaveDirSet) { Hooks.GoLive(); return; } // whatever there is of the redirect, and the guard stays
         if (!Hooks.AllOff()) return;
         NormalSaves();
         try { _net?.Dispose(); }

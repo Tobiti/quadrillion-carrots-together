@@ -28,10 +28,8 @@ internal sealed class UdpTransport : ITransport
     private volatile bool _running = true;
     // Handing a datagram to Windows takes 10 to 25 µs, and a host with 16 friends sends 9000 a second: nearly all of what the
     // network took of its frames. So a thread of its own does it, one after the other in the order they came in.
-    private readonly object _gate = new();
+    private readonly BlockingCollection<(IPEndPoint to, byte[] data)> _outbox = new();
     private readonly Thread _sender;
-    private List<(IPEndPoint to, byte[] data)> _outbox = new();
-    private bool _closing;
     private long _failed, _warnedMs; // the sender's
 
     /// <summary>listenPort 0 = any free port (clients).</summary>
@@ -94,41 +92,19 @@ internal sealed class UdpTransport : ITransport
         else Post(to, data);
     }
 
-    private void Post(ulong to, byte[] data)
-    {
-        var ep = Decode(to);
-        lock (_gate)
-        {
-            _outbox.Add((ep, data));
-            Monitor.Pulse(_gate);
-        }
-    }
+    private void Post(ulong to, byte[] data) => _outbox.Add((Decode(to), data));
 
     private void SendLoop()
     {
-        List<(IPEndPoint to, byte[] data)> batch = new();
-        while (true)
-        {
-            lock (_gate)
+        foreach (var (to, data) in _outbox.GetConsumingEnumerable()) // ends once it is closed and empty
+            try { _udp.Send(data, data.Length, to); }
+            catch (Exception e)
             {
-                while (_outbox.Count == 0)
-                {
-                    if (_closing) return;
-                    Monitor.Wait(_gate);
-                }
-                (batch, _outbox) = (_outbox, batch);
+                _failed++;
+                if (Environment.TickCount64 - _warnedMs < 1000) continue; // as in Net.Send
+                _warnedMs = Environment.TickCount64;
+                Log.Warn($"udp: sending to {to} failed: {e.Message} ({_failed} failed so far)");
             }
-            foreach (var (to, data) in batch)
-                try { _udp.Send(data, data.Length, to); }
-                catch (Exception e)
-                {
-                    _failed++;
-                    if (Environment.TickCount64 - _warnedMs < 1000) continue; // as in Net.Send
-                    _warnedMs = Environment.TickCount64;
-                    Log.Warn($"udp: sending to {to} failed: {e.Message} ({_failed} failed so far)");
-                }
-            batch.Clear();
-        }
     }
 
     public void Pump() => _sim.Pump();
@@ -185,7 +161,7 @@ internal sealed class UdpTransport : ITransport
     public void Dispose()
     {
         // The goodbye is the last one in line: it goes out first, which takes no time unless Windows is stuck.
-        lock (_gate) { _closing = true; Monitor.Pulse(_gate); }
+        _outbox.CompleteAdding();
         _sender.Join(1000);
         _running = false;
         _udp.Dispose();
