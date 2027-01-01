@@ -45,6 +45,40 @@ versions a fourth number (1.0.2.1 is newer than 1.0.2 and older than 1.0.3), so 
 original. Both go to the same place in the game folder: who runs the setup of the one over the other changes to that, and
 keeps settings, mods and saves. The setup sees from `qcmp.dll` which version is there, and offers its own when it's another.
 
+## When the game is updated
+
+Every build of the game calls most of its methods, and some classes, something else. The mod asks for speaking names, and
+`src/qcmp/names.txt` says what they are in one build: until that file is made again, the mod stays off and says so. The day it happens:
+
+1. Don't start the game with the mod before step 4 has passed: only then is it known that tests leave your own saves alone.
+2. Let Steam finish the update, close the game and run `python harness/names/adapt.py`. It doesn't start the game. It
+   - lists the classes of the new build, with a few numbers about the code of every method (`harness/names/classlist`),
+   - compares that with the list of the old build and writes `names.txt` for the new one,
+   - says what isn't clear, what it found but somebody should look at, and which fields, enums and kinds of things in saves changed,
+   - builds the mod and runs `savecheck` (the game's own storage code, in a scratch folder: do the saves stay where they belong?) and
+     `initcheck` (does the mod find everything, and does all of it take and return what the mod's code is written for?).
+
+   All it said is in `runs/adapt-BUILD.txt`.
+3. Settle what isn't clear. It is in `names.txt` in lines that begin with `#? `: what the method was, and below it the ones it may be now, the
+   likeliest first. Take the `#? ` away in front of the right one and delete the others about that method.
+   `dotnet run -c Release --project harness/names/disasm -- "<game folder>" Class.method` shows a method's code. If a method takes or returns
+   something else now, the mod's code that calls or hooks it has to change too. If a class isn't found, look for it in the new list
+   (`dump/classes-BUILD.txt`), take back `names.txt` (git) and run the command again with `--same OLD=NEW`.
+   What only other mods may use needn't be settled at once.
+4. Run `adapt.py` again. It sees that `names.txt` is for this build and only checks. Go on when it says "Ready for the first start with the mod".
+5. If there are new kinds of things in saves, see that `WorldCheck.cs` lets them in (`harness/guardcheck` with a world of the new version).
+6. `python harness/qc.py test` with `presence`, `world` and `tool` first, then `boss`, `bossloot`, `bossjoin`, `expansion` and `objectives`, where most of the
+   scrambled names are used, and then the whole suite. A round of `harness/soak.py` finds what no test has thought of.
+7. Put the game's build into README.md and CHANGELOG.md, and release.
+
+Two lists are needed for that, and a game that is updated is gone. `adapt.py` keeps the list of every build it ran with in `dump/`. Keep a copy of
+`GameAssembly.dll`, `baselib.dll` and `global-metadata.dat` too, outside the repository: these are the game's files and don't belong in it.
+`adapt.py --old FOLDER` makes the list from them, also after a change to what `classlist` writes down.
+
+`python harness/names/adaptcheck.py 5 FOLDER` proves `adapt.py` with the one build there is: from two lists of it today's `names.txt` comes out,
+and from made-up lists (other scrambled names, methods and classes added, taken out, moved, copied, rewritten or taking something else) the
+right names, or "not clear". Run it after a change to `adapt.py`, `match.py` or `classlist`. How much isn't clear after a real update, nobody knows yet.
+
 ## Languages
 
 The code has every text in English, inside `Tr("...")` or `Trf($"...")` (src/qcmp/Lang.cs). `src/qcmp/lang/CODE.json` gives
