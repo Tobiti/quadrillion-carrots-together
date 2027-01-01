@@ -221,7 +221,7 @@ game's own methods, and how to have yours listed here.
 
 Everyone in the game shares:
 
-- Other players as animated figures: walk, sprint, crouch, jump, look up/down, pull and dig, holding a copy of their selected tool
+- Other players as animated figures: walk, sprint, crouch, jump, look up/down, pull and dig, holding a copy of their selected tool, which you hear and see at work
 - Coin wallet
 - Carrots pulled / dug (by tool or explosion), and the carrots flying out of a dig and lying on the ground
 - Grenades from the launcher: everyone sees them fly and go off

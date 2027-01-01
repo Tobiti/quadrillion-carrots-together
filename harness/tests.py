@@ -1158,6 +1158,7 @@ def _wait_for_field(ctl, timeout: float = 4) -> bool:
 
 from tests_movers import *  # noqa: E402,F401,F403  robots, drones, creatures, boxes, flying carrots
 from tests_shots import *  # noqa: E402,F401,F403  the other player's grenades in the air
+from tests_toolfx import *  # noqa: E402,F401,F403  how the other players' tools sound and look
 from tests_lang import *  # noqa: E402,F401,F403  the mod in every language
 from tests_expansion import *  # noqa: E402,F401,F403  the December 2026 expansion, the boss
 from tests_interactables import *  # noqa: E402,F401,F403  doors, coin piles, sell points, teleports, great gates, safes

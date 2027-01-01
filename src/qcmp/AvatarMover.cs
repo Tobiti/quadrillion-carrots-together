@@ -15,8 +15,9 @@ internal sealed class AvatarMover
 
     private const float StepSeconds = 0.34f, Twist = 38f; // turning on the spot: both feet, one after the other; how far the body turns before they do
 
-    /// <summary>scale: how many times bigger than made. attentive: it has to face where it looks, as in an emote.</summary>
-    public AvatarMotion Step(Vec3 at, float yaw, bool airborne, bool crouched, bool working, bool attentive, float scale, float dt)
+    /// <summary>scale: how many times bigger than made. attentive: it has to face where it looks, as in an emote. swing: how much of
+    /// the time from one blow of the tool to the next has passed, below 0 if that isn't known.</summary>
+    public AvatarMotion Step(Vec3 at, float yaw, bool airborne, bool crouched, bool working, bool attentive, float scale, float dt, float swing = -1)
     {
         Time += dt;
         if (!_placed || at.DistanceTo(_last) > 5) (_last, _pace, _pull, _feetL, _feetR, _placed) = (at, default, default, yaw, yaw, true); // new here, or moved by the game
@@ -34,7 +35,7 @@ internal sealed class AvatarMover
         Crouch += ((crouched ? 1 : 0) - Crouch) * Follow(11, dt);
         Air += ((airborne ? 1 : 0) - Air) * Follow(airborne ? 16 : 22, dt);
         Use += ((working ? 1 : 0) - Use) * Follow(12, dt);
-        if (working) _useTime += dt;
+        if (working) _useTime = swing < 0 ? _useTime + dt : (swing + AvatarPose.Blow) * MathF.Tau / AvatarPose.StrokePace;
         // The knees give after a jump, the more the longer it was, and come up again a little too far.
         if (airborne) (_flown, _landed) = (_landed > 0 ? dt : _flown + dt, 0);
         else

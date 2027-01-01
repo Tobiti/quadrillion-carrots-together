@@ -8,7 +8,7 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe class ModSounds
 {
-    private const int MaxVoices = 24, SfxGroup = 0; // SoundMixerGroup.Effects
+    private const int MaxVoices = 24;
 
     /// <summary>Preview: the figure on the Character tab. Code: a mod's own. Otherwise a player's id.</summary>
     public const int Preview = -1, Code = -2;
@@ -81,7 +81,7 @@ internal static unsafe class ModSounds
             _voices.Add(voice);
             void Set<T>(string property, T value) where T : unmanaged => Il2Cpp.Invoke(Il2Cpp.Method(_class, "set_" + property, 1), source, (nint)(&value));
             Il2Cpp.Invoke(Il2Cpp.Method(_class, "set_clip", 1), source, Clip(name, sound));
-            var mixer = Mixer();
+            var mixer = Mixer(Effects);
             if (mixer != 0) Il2Cpp.Invoke(Il2Cpp.Method(_class, "set_outputAudioMixerGroup", 1), source, mixer);
             Set("volume", volume);
             Set("loop", (byte)(loop ? 1 : 0));
@@ -139,8 +139,10 @@ internal static unsafe class ModSounds
         return Il2Cpp.Target(clip);
     }
 
-    /// <summary>The game's output for its sound effects, which its volume settings turn up and down.</summary>
-    private static nint Mixer()
+    public const int Effects = 0, Tools = 5; // SoundMixerGroup
+
+    /// <summary>The game's output for a kind of its sounds, which its volume settings turn up and down.</summary>
+    public static nint Mixer(int kind)
     {
         const string ns = "QuadrillionCarrots";
         var config = Il2Cpp.Invoke(Il2Cpp.Method(Il2Cpp.Class("Assembly-CSharp", ns, "Game"), "get_Config", 0), 0);
@@ -151,7 +153,7 @@ internal static unsafe class ModSounds
         var (output, _) = Il2Cpp.StructField(binding, "Output");
         var (items, count) = Il2Cpp.ArrayData(bindings);
         for (nint b = items; b < items + count * size; b += size)
-            if (*(int*)(b + group) == SfxGroup) return *(nint*)(b + output);
+            if (*(int*)(b + group) == kind) return *(nint*)(b + output);
         return 0;
     }
 
@@ -174,7 +176,7 @@ internal static unsafe class ModSounds
             w.WriteStartObject();
             w.WriteString("name", v.Name);
             w.WriteNumber("owner", v.Owner);
-            w.WriteBoolean("mixer", Mixer() != 0);
+            w.WriteBoolean("mixer", Mixer(Effects) != 0);
             w.WriteEndObject();
         }
         w.WriteEndArray();

@@ -25,6 +25,7 @@ internal sealed class Group(string key, string name = "", By? by = null)
 ///   - What everyone did (Tally.cs): nothing in the world goes by it. Without it there is no harvest contest either.
 ///   - Grenades of the others: one only sees them go off.
 ///   - Seeing the others' drones: what those collect is gone all the same.
+///   - What is heard and seen of the others' tools (ToolEffects).
 /// Nothing else may be missing: creatures, robots, loose carrots, rafts and the like change what is saved, and would go apart from world
 /// to world. If one of their names isn't there the mod doesn't start. In doubt a new part belongs to those.
 /// </summary>
@@ -42,10 +43,11 @@ internal static class Groups
         Map = new("map", "Friends on the map"),
         Pings = new("pings", "Pointing at places"), // a mark changes nothing in the world: without them this player just doesn't see any
         Drones = new("drones"),
+        ToolEffects = new("tool_effects"), // the others' tools are as quiet as they were before 1.0.2.6
         Goodbye = new("goodbye"), // the others wait for a timeout then
         Menu = new("menu"); // only without Steam: with it there is no playing together without the menu
 
-    public static readonly Group[] All = [Boss, Elevators, Propellers, Beacon, Tally, Shots, Intro, OwnBody, Map, Pings, Drones, Goodbye, Menu];
+    public static readonly Group[] All = [Boss, Elevators, Propellers, Beacon, Tally, Shots, Intro, OwnBody, Map, Pings, Drones, ToolEffects, Goodbye, Menu];
 
     /// <summary>Starts one of them: with all of its hooks or, if anything fails, with none. False: it is off.</summary>
     public static bool Start(Group group, Action init)

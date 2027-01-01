@@ -320,7 +320,7 @@ internal static class HoldChecks
             p.Line(1, false);
             p.S.Run(20_000);
             (asked, resets) = (0, 0);
-            byte[] state = [(byte)MsgType.State, 1, 255, 255, .. new byte[18]];
+            byte[] state = [(byte)MsgType.State, 1, 255, 255, .. new byte[19]];
             byte[] speech = [(byte)MsgType.Event, .. BitConverter.GetBytes((uint)p.Said[1].Count), 1, 0, 1, 3, 0, (byte)Ev.Chat, 1, (byte)'x'];
             p.S.Forge(2, 0, state);
             p.S.Forge(2, 0, speech);

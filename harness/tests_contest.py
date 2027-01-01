@@ -107,7 +107,7 @@ def test_contest(keep: bool = False) -> bool:
         for ctl in both:
             _tune(ctl, timeout=4, hold=120)
         h.call("contest_start", seconds=300)
-        _wait(lambda: _ct(c)["starts_in"] == 0 and _ct(c)["phase"] == "On", 8, 0.1)
+        _wait(lambda: (s := _ct(c))["phase"] == "On" and s["starts_in"] == 0, 8, 0.1)  # asked once: it may begin between two questions
         time.sleep(0.3)  # see above
         c.call("contest_add", count=7)
         ok &= _check(bool(_wait(lambda: _sums(h)[0] == (1, client, 7), 4)), "the next one begins at zero")

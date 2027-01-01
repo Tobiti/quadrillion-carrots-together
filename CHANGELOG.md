@@ -17,6 +17,9 @@
   tab, or with `ping_key` in qcmp.ini. With a controller choose **Point here** on the emote wheel.
 - New: you see and hear your friends fire the grenade launcher, and their grenades fly through the air until they go off. Before, there
   was only the explosion.
+- New: you hear and see what your friends do with their tools. The fork and the rake hit the ground with a thud and a puff of dust, the
+  vacuum hums and whirls, and the carrots fly to whoever takes them. It comes from where they are, quieter with the distance and always
+  quieter than your own tool. The game's volume settings go for it, too.
 - When the host's Steam loses its connection for a while, everyone played on, but new friends didn't find the game any more and
   invitations led nowhere. Now the host's game goes back into its Steam lobby by itself, or makes a new one and the friends come along.
   Who is in the game notices nothing. An invitation from before leads to the friend's present game, if Steam says whose it was.

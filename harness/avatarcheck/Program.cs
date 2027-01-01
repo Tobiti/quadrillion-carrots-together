@@ -216,6 +216,64 @@ for (byte e = 1; e <= AvatarPose.Patted; e++)
     Check(slide < 0.45f && apart < 1.2f, $"steps: a foot on the ground slides at most {slide * 100:F0} % of the way; {apart:F2} radians between 25 and 144 frames a second after 4 s");
 }
 {
+    // Another player's tool (ToolWork), told 20 times a second and shown 100 times.
+    const float dt = 0.01f;
+    var work = new ToolWork();
+    ushort seq = 65500; // it starts again at 0 on the way
+    byte last = 0;
+    int frame = 0;
+    (int hits, int carrots, int runs) Run(float seconds, Func<float, byte?> says, float blows = 2, float lift = 0.25f, Action? each = null)
+    {
+        (int hits, int carrots, int runs) n = default;
+        for (int i = 0; i < seconds / dt - 0.5f; i++, frame++)
+        {
+            if (frame % 5 == 0 && says(i * dt) is { } said) (seq, last) = ((ushort)(seq + 1), said);
+            work.Step(seq, last, blows, lift, dt);
+            if (work.Hit) { n.hits++; if (work.WithCarrot) n.carrots++; }
+            if (work.Running) n.runs++;
+            each?.Invoke();
+        }
+        return n;
+    }
+    int hits = 60;
+    var first = Run(1, _ => ToolWork.Pack(false, false, hits));
+    var dig = Run(5, t => ToolWork.Pack(true, t > 2.5f, hits + (int)(t * 2 + 0.5f)));
+    hits += 10;
+    Check(first == (0, 0, 0) && dig is { hits: 10, carrots: 5, runs: 500 }, $"a tool's hits: none for those before it was known, then {dig.hits} of 10, {dig.carrots} of 5 with a carrot");
+
+    // Somebody who counts as fast as they can, and one whose packets stop coming while the tool runs.
+    int n = 0;
+    var flood = Run(2, _ => ToolWork.Pack(true, true, n += 31));
+    var quiet = Run(3, _ => null);
+    bool stopped = !work.Running && work.Idle > 2;
+    var again = Run(1, _ => ToolWork.Pack(true, false, n + 7));
+    Check(flood.hits <= 41 && quiet.hits == 0 && quiet.runs is > 50 and < 75 && stopped && again is { hits: 0, runs: > 90 },
+        $"a flood of hits is at most one a packet ({flood.hits} in 2 s); without packets a tool stops after {quiet.runs * dt:F2} s, and nothing is made up for afterwards");
+
+    // The arm comes down when it hits, at the pace of the tool, and holds the vacuum still.
+    Run(1, _ => ToolWork.Pack(false, false, 0));
+    var mover = new AvatarMover();
+    float deepest = -99, low = 0, wide = 0, pace = 1.4f;
+    int blow = 0;
+    Run(6, t => ToolWork.Pack(true, false, (int)(t * pace + 0.75f)), pace, 0.25f, () =>
+    {
+        blow = work.Hit ? 0 : blow + 1;
+        var m = mover.Step(default, 0, false, true, true, false, 1.39f, dt, work.Swing);
+        float turned = m.UseTime * AvatarPose.StrokePace / MathF.Tau, part = turned - MathF.Floor(turned);
+        if (work.Hit) low = MathF.Max(low, MathF.Abs(part - AvatarPose.Blow));
+        deepest = MathF.Max(deepest, work.Swing);
+    });
+    Run(1, _ => ToolWork.Pack(true, false, 0), -1, 0, () => wide = MathF.Max(wide, MathF.Abs(work.Swing - AvatarPose.Level)));
+    Check(low < 0.02f && deepest is > 0.9f and < 1 && wide == 0, $"a tool comes down when it hits (at most {low:F3} of a blow beside it), and a vacuum is held still");
+
+    // How loud: less with every metre, never as loud as one's own, and sixteen at once are about two.
+    bool falls = true;
+    for (float d = 0; d < 250; d += 0.5f) falls &= ToolWork.Loudness(d + 0.5f) <= ToolWork.Loudness(d) && ToolWork.Loudness(d) is >= 0 and < 0.7f;
+    float Sum(int all) => MathF.Sqrt(Enumerable.Range(0, all).Sum(i => MathF.Pow(ToolWork.Among(i, all), 2))); // sounds that have nothing to do with each other
+    Check(falls && ToolWork.Loudness(1) > 0.5f && ToolWork.Loudness(200) == 0 && ToolWork.Loudness(20) is > 0.05f and < 0.2f && Sum(1) == 1 && Sum(16) < 1.5f,
+        $"a tool beside is {ToolWork.Loudness(1):F2} as loud as one's own, at 20 m {ToolWork.Loudness(20):F2}, at 200 m not heard; 16 at once are {Sum(16):F2} of one");
+}
+{
     // In first person (AvatarView): the paws are in the picture, the open end of the arm never is, and nothing jumps.
     const float size = 1.39f, up = 0.70f, aside = up * 16 / 9; // tangents of half the picture, 70 degrees high
     static float Out(Vec3 p) => p.Z < 0.05f ? 9 : MathF.Max(MathF.Abs(p.X) / p.Z / aside, MathF.Abs(p.Y) / p.Z / up); // 1: at the edge

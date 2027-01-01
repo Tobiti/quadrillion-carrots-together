@@ -22,6 +22,7 @@
     <Compile Include="../../src/qcmp/Lang.cs" />
     <Compile Include="../../src/qcmp/Look.cs" />
     <Compile Include="../../src/qcmp/PlayerColors.cs" />
+    <Compile Include="../../src/qcmp/ToolWork.cs" />
     <!-- For Vec3, Quat and Unity.Euler only: nothing here calls the game. -->
     <Compile Include="../../src/qcmp/Unity.cs" />
     <Compile Include="../../src/qcmp/Il2Cpp.cs" />
