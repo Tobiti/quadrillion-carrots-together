@@ -193,7 +193,7 @@ internal static unsafe partial class Sync
         inv = inv.WithAllOf(new PlayerInv()); // the old one also belongs to the last save
         int put = fields.Count(inv.PutIn);
         _players[player] = inv;
-        Log.Info($"players: {put} carrot(s) that {inv.Name} took last are in their bag, before they report it");
+        Log.Info($"players: {put} carrot(s) that {Log.Private(inv.Name)} took last are in their bag, before they report it");
     }
 
     // ---------------------------------------------------------------- too late

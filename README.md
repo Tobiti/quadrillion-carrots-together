@@ -276,7 +276,9 @@ an absent player's things** and then the player. Should they return after all, t
   are corrected within a couple of seconds.
 - **Settings mistakes** (unknown role, a UDP port that's taken, a host name that doesn't exist) never stop the
   game: it runs as single player and the Multiplayer screen says what's wrong.
-- Logs are in `QCMP\logs` (the last 30 starts).
+- Logs are in `QCMP\logs` (the last 30 starts). To send them to somebody, press **Pack the logs for sending** under
+  **Options**: it puts a zip on your desktop (on a Steam Deck: in the `QCMP` folder). Names, IP addresses, Steam numbers, the
+  Windows user name and the chat aren't in it.
 
 ## Under the hood
 

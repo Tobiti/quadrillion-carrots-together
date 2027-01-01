@@ -21,6 +21,9 @@
 - If the mod can't compare your carrots with the other players' any more, the chat now says so, and what to do.
 - After an update of the game that the mod doesn't know, its message asks whether to look for a newer version. Yes opens the setup,
   which also says so if there is none for your version of the game yet.
+- New: **Pack the logs for sending**, under Options. It puts the logs in a zip on your desktop, for whoever looks into a problem:
+  without names, IP addresses, Steam numbers, your Windows user name and the chat.
+- The log says how often a connection was away for more than 15 seconds, and for how long.
 - The setup only downloads from GitHub's own servers, and only files of this project's releases.
 
 ## 1.0.2.3 (2027-01-01)

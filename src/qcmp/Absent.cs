@@ -18,7 +18,7 @@ internal static unsafe partial class Sync
             if (here.Contains(id)) continue;
             (int count, string what)[] all = [(p.Carrots, Tr("Carrots")), (p.Keys, Tr("Keys")), (p.Mandragoras, Tr("Mandragoras")), (p.Ultimate, Tr("Ultimate points"))];
             var things = string.Join(", ", all.Where(t => t.count > 0).Select(t => $"{t.what}: {t.count}"));
-            if (things.Length > 0) res.Add((id, Chat.Clean(p.Name), things));
+            if (things.Length > 0) res.Add((id, Log.Private(Chat.Clean(p.Name)), things));
         }
         return res;
     }

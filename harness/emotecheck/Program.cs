@@ -292,6 +292,7 @@ Check(miscounted == 0 && underway > 1000, $"{known} times the host knew every in
 
 PadChecks.Run(Check);
 FileChecks.Run(Check);
+LogChecks.Run(Check);
 
 Console.WriteLine(bad == 0 ? "all good" : $"{bad} FAILED");
 return bad;
@@ -592,6 +593,7 @@ namespace Qcmp
 {
     internal static class Log
     {
+        public const string PrivateLine = "private: ";
         public static int Errors;
         public static void Info(string _) { }
         public static void Warn(string _) { }

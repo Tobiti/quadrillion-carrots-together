@@ -46,6 +46,8 @@ public static unsafe class Mod
     public static string PlayerName => _cfg.Name;
     /// <summary>A copy of the game that only runs for a test.</summary>
     public static bool ForTests => _cfg.SaveDirSet;
+    /// <summary>The QCMP folder in the game's.</summary>
+    public static string Folder => _modDir;
     /// <summary>Where this player's own multiplayer files live (player id, inventory copies): the configured save
     /// folder (tests give each copy its own), else the QCMP folder. Never the game's own save folder.</summary>
     public static string PlayerDataDir => _cfg.SaveDir.Length > 0 ? _cfg.SaveDir : _modDir;
@@ -63,6 +65,7 @@ public static unsafe class Mod
             _cfg = Config.Load(modDir);
             Log.Init(modDir, _cfg.Tag);
             if (UpdateSettings(Path.Combine(modDir, "qcmp.ini"))) _cfg = Config.Load(modDir);
+            foreach (var own in new[] { _cfg.Name, _cfg.HostAddress, _cfg.SaveDir }) Log.Private(own);
             Log.Info($"QCMP {Version} starting (protocol {Net.ProtocolVersion}), {_cfg}");
             if (_cfg.Warning.Length > 0) Log.Warn(_cfg.Warning);
             Net.TimeoutMs = _cfg.TimeoutSec * 1000;
@@ -603,6 +606,7 @@ public static unsafe class Mod
                     w.WriteBoolean("lost", _net.Lost);
                     w.WriteBoolean("host_left", _net.HostLeft);
                     w.WriteNumber("reconnects", _net.Reconnects);
+                    w.WriteNumber("long_breaks", _net.Breaks.Count);
                     w.WriteNumber("session", _net.IsHost ? _net.SessionId : _net.HostSession);
                     w.WriteString("host_version", _net.IsHost ? Version : _net.HostVersion);
                     w.WriteString("rejected_by", _net.RejectedBy);
