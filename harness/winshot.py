@@ -174,11 +174,19 @@ class _INPUT(ctypes.Structure):
 
 
 def focus(hwnd: int) -> None:
-    # Alt tap lets a background process take the foreground.
-    user32.keybd_event(0x12, 0, 0, 0)
-    user32.keybd_event(0x12, 0, 2, 0)
-    user32.SetForegroundWindow(hwnd)
-    time.sleep(0.15)
+    if user32.IsIconic(hwnd):
+        print("note: the game was minimised, back to its window", flush=True)
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        time.sleep(0.5)
+    for _ in range(3):
+        # Alt tap lets a background process take the foreground.
+        user32.keybd_event(0x12, 0, 0, 0)
+        user32.keybd_event(0x12, 0, 2, 0)
+        user32.SetForegroundWindow(hwnd)
+        time.sleep(0.15)
+        if user32.GetForegroundWindow() == hwnd:
+            return
+    print("note: another window stays in front of the game: keys and clicks may not get there", flush=True)
 
 
 def at(us_key: str) -> int:
@@ -232,6 +240,8 @@ def hold_mouse(hwnd: int, seconds: float, button: str = "left") -> None:
     time.sleep(seconds)
     inp = _INPUT(type=0, mi=_MOUSEINPUT(0, 0, 0, up, 0, 0))
     user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT))
+    if user32.GetForegroundWindow() != hwnd:
+        print("note: another window came in front of the game meanwhile", flush=True)
 
 
 def mash(hwnd: int, clicks: int, interval: float = 0.08) -> None:
