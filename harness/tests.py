@@ -1132,8 +1132,9 @@ def test_inventory(keep: bool = False) -> bool:
         import json as _json
         from pathlib import Path as _P
         sp = _P(path)
-        data = _json.loads(sp.read_text())
-        # As if the host died before writing the last changes: carrots picked up, and a key used.
+        data = _json.loads(sp.read_text(encoding="utf-8"))
+        # As if the host died before writing the last changes: carrots picked up, and a key used. In the form of 1.0.2.
+        data = {"run_id": data["run_id"], "players": data["saves"][0]["players"]}
         data["players"][pid].update(keys=4, carrots=0, carrots_by_field=[], rev=1)
         sp.write_text(_json.dumps(data))
         _kill_proc(cp)
@@ -1142,6 +1143,8 @@ def test_inventory(keep: bool = False) -> bool:
         ci = _inv(c)
         ok &= _check(ci["source"] == "both" and ci["carrots"] == 4 and ci["keys"] == 4 and sum(ci["carrots_by_field"]) == 4,
                      f"the client's carrots and the host's keys (source={ci['source']} carrots={ci['carrots']} keys={ci['keys']})")
+        kept = [_json.loads(p.read_text()) for p in sp.parent.glob(sp.name + ".*.old")]
+        ok &= _check(data in kept and "saves" in _json.loads(sp.read_text(encoding="utf-8")), "the file of 1.0.2 was converted, and is kept")
         stored = _wait(lambda: (p := h.call("players")["players"].get(pid)) and p["keys"] == 4 and p["carrots"] == 4 and p)
         ok &= _check(bool(stored), f"host's copy repaired from the client: {stored}")
         hi = _inv(h)

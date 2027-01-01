@@ -70,8 +70,9 @@ open the pause menu), checks the join/leave lines and the version handshake, and
 `test tweaks` checks that the host's gameplay options reach the client, that coins are multiplied once, and that nothing
 changes while they're off.
 `test emotes` checks emotes, interactions and giving carrots, also when a connection drops halfway.
-`dotnet run -c Release --project harness/emotecheck` checks their messages and thousands of cut-off gifts without the game, and
-the emotes that mods bring. `test modemotes` plays those with two players: the wheel's pages, sounds, messages between mods.
+`dotnet run -c Release --project harness/emotecheck` checks their messages and thousands of cut-off gifts without the game,
+the emotes that mods bring, and that files of older versions (`OldFiles.cs`) keep everyone's inventory. `test modemotes` plays
+mods' emotes with two players: the wheel's pages, sounds, messages between mods.
 `test avatar` checks the other player's figure (walk, crouch, jump, pulling, held tools) and saves screenshots of each pose.
 `test worlds` has the host change worlds under a friend and a friend start one of their own while waiting, `test handover`
 has players leave with a robot and a box in their hands, and `test alone` goes on without the host.

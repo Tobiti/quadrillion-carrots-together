@@ -54,7 +54,6 @@ is game-derived and stays out of the repository.
   it gets the end of the host's sales as events (Join.cs).
 - Drones: the game ships no `DroneSwarm` (not in the scene, not in loaded assets; only a `Robot_Drone` CollectorDrone prefab), so there is nothing to sync.
 
-
 ## Other versions
 - A game says its protocol number first: in `Hello`, and on Steam in the lobby's `proto`. With another one the host answers
   `Reject`: its own number and its version in words. All versions so far show that text ("... has multiplayer mod version X ..."),
@@ -62,6 +61,8 @@ is game-derived and stays out of the repository.
   brings the original again. 1.0.2 to 1.0.2.3 take anything behind the version for a list of mods.
 - This fork's numbers start at 101, the original had 17 in 1.0.2. Who is in the same version but may not come in (password, other
   mods, removed, full) gets `TurnedAway` with the reason.
+- Files: only OldFiles.cs knows the forms of older versions. It rewrites a file the first time it is read and keeps the old one
+  beside it (`qcmp-players-<run>.json.<time>.old`). That one is the only file that changed since 1.0.2.
 
 ## Production audit (2026-12-07)
 - Reconnects: Welcome carries a random host session id (protocol 2). A client that lost the host (timeout, host `Reset` for

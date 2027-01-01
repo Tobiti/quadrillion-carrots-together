@@ -117,7 +117,7 @@ internal static unsafe partial class Sync
     private static readonly Dictionary<string, PlayerInv> _players = new();      // player id -> inventory
     private static string _playersRunId = "";                                    // the run _players and the gifts belong to; "" until they are read
     private static readonly List<Saved> _saves = [];                             // what went with the last world saves, newest first
-    private static double _loadedAt = double.NaN;                                // Saved.At of the save this world was loaded from
+    private static double _loadedAt = -1;                                        // Saved.At of the save this world was loaded from
 
     public static long InvReportsStored;
 
@@ -224,7 +224,7 @@ internal static unsafe partial class Sync
     private static double PlaySeconds(nint worldSave)
     {
         var stats = worldSave == 0 ? 0 : *(nint*)(worldSave + _statisticsOff);
-        return stats == 0 ? double.NaN : *(double*)(stats + _playSecondsOff);
+        return stats == 0 ? -1 : *(double*)(stats + _playSecondsOff);
     }
 
     /// <summary>A world is being loaded. What the others had in the last one doesn't go with it, also when it's the
@@ -270,17 +270,19 @@ internal static unsafe partial class Sync
     /// between, or that write fails, it's the save before that is loaded again.</summary>
     private const int KeptSaves = 3;
 
-    /// <summary>What goes with one save of the world: the others' inventories, and the gifts on their way.</summary>
+    /// <summary>What goes with one save of the world: the others' inventories, and the gifts on their way. OldFiles turns the files
+    /// of older versions into this form.</summary>
     private sealed class Saved
     {
-        public double At; // PlaySeconds of that save; NaN: not known (a file of 1.0.2 or older)
+        public double At; // PlaySeconds of that save
         public Dictionary<string, PlayerInv> Players = new();
         public List<Gift> Gifts = []; // the host's own
         public List<Deal> Deals = [];
 
         public void WriteJson(Utf8JsonWriter w)
         {
-            if (!double.IsNaN(At)) w.WriteNumber("play_seconds", At);
+            w.WriteStartObject();
+            w.WriteNumber("play_seconds", At);
             w.WriteStartObject("players");
             foreach (var (id, p) in Players)
             {
@@ -290,15 +292,18 @@ internal static unsafe partial class Sync
             }
             w.WriteEndObject();
             WriteGifts(w, "host_gifts", Gifts);
-            if (Deals.Count == 0) return;
-            w.WriteStartArray("deals");
-            foreach (var d in Deals) d.WriteJson(w);
-            w.WriteEndArray();
+            if (Deals.Count > 0)
+            {
+                w.WriteStartArray("deals");
+                foreach (var d in Deals) d.WriteJson(w);
+                w.WriteEndArray();
+            }
+            w.WriteEndObject();
         }
 
         public static Saved FromJson(JsonElement e)
         {
-            var s = new Saved { At = e.TryGetProperty("play_seconds", out var at) ? at.GetDouble() : double.NaN, Gifts = Gift.ListFrom(e, "host_gifts") };
+            var s = new Saved { At = e.GetProperty("play_seconds").GetDouble(), Gifts = Gift.ListFrom(e, "host_gifts") };
             foreach (var p in e.GetProperty("players").EnumerateObject()) s.Players[p.Name] = PlayerInv.FromJson(p.Value);
             if (e.TryGetProperty("deals", out var deals)) s.Deals = deals.EnumerateArray().Select(Deal.FromJson).ToList();
             return s;
@@ -318,11 +323,10 @@ internal static unsafe partial class Sync
         {
             if (File.Exists(PlayersPath))
             {
-                using var doc = JsonDocument.Parse(File.ReadAllText(PlayersPath));
-                var all = new List<Saved> { Saved.FromJson(doc.RootElement) };
-                if (doc.RootElement.TryGetProperty("before", out var before)) all.AddRange(before.EnumerateArray().Select(Saved.FromJson));
+                using var doc = JsonDocument.Parse(OldFiles.Players(PlayersPath, _loadedAt));
+                var all = doc.RootElement.GetProperty("saves").EnumerateArray().Select(Saved.FromJson).ToList();
                 var fits = all.Find(s => s.At == _loadedAt);
-                var use = fits ?? all[0]; // an older mod hosted this world, or a backup was put back: the last that is known
+                var use = fits ?? all[0]; // a backup was put back, or the world went on without the mod: the last that is known
                 foreach (var (id, p) in use.Players) _players[id] = p;
                 Emotes.Node.Gifts = [.. use.Gifts];
                 Emotes.Node.Deals = use.Deals.Select(d => d.Copy()).ToList();
@@ -351,9 +355,8 @@ internal static unsafe partial class Sync
             {
                 w.WriteStartObject();
                 w.WriteString("run_id", _runId);
-                _saves[0].WriteJson(w); // where 1.0.2 and older look, too
-                w.WriteStartArray("before");
-                foreach (var s in _saves.Skip(1)) { w.WriteStartObject(); s.WriteJson(w); w.WriteEndObject(); }
+                w.WriteStartArray("saves"); // newest first
+                foreach (var s in _saves) s.WriteJson(w);
                 w.WriteEndArray();
                 w.WriteEndObject();
             }

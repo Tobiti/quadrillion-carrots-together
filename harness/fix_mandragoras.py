@@ -85,13 +85,14 @@ def main():
     side = json.loads(runs[0].read_text(encoding="utf-8"))
     stones = placed(d)
     print(f"host holds {mine}; placed in stones: {sum(stones)} {stones}")
-    for p in side["players"].values():
+    others = [p for save in side.get("saves", [side]) for p in save["players"].values()]
+    for p in others:
         print(f"{p['name']} holds {p['mandragoras']} (rev {p['rev']})")
     if not a.apply:
         return 0
     if qc.game_pids():
         raise SystemExit("the game is running; nothing changed")
-    if max([mine] + [p["mandragoras"] for p in side["players"].values()]) > 1 or sum(stones) != 1:
+    if max([mine] + [p["mandragoras"] for p in others]) > 1 or sum(stones) != 1:
         raise SystemExit("not what was reported (one each at most, one placed): someone found or placed more; nothing changed")
     if sum(stones) < 1:
         raise SystemExit("none is placed: taking all of them back would leave nobody with one; nothing changed")
@@ -102,7 +103,7 @@ def main():
         if (bak / p.name).read_bytes() != p.read_bytes():
             raise SystemExit("the backup differs; nothing changed")
     new = d[:off] + struct.pack("<i", 0) + d[off + 4:]
-    for p in side["players"].values():
+    for p in others:
         if p["mandragoras"]:
             p["mandragoras"] = 0
             p["rev"] += REV_JUMP
