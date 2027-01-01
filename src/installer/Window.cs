@@ -15,7 +15,7 @@ internal static unsafe class Window
         Off = 0xE4DFD0, OffInk = 0x7D8274, White = 0xFFFFFF, Red = 0xB3261E, Done = 0x2E7D32; // 0xRRGGBB
     private const uint AppDone = 0x8001;
     private const string Store = "https://store.steampowered.com/app/" + Program.AppId + "/";
-    private static readonly string Origin = Program.Publisher == Program.Author ? "GitHub" : "GitHub: " + Program.Publisher;
+    private static readonly string Origin = Program.Fork == null ? "GitHub" : "GitHub: " + Program.Publisher;
     private static readonly (string Code, string Name)[] Spoken = // those of ../qcmp/lang
     [
         ("en", "English"), ("fr", "Français"), ("de", "Deutsch"), ("es", "Español"), ("it", "Italiano"), ("pt", "Português"), ("pl", "Polski"),
@@ -90,7 +90,7 @@ internal static unsafe class Window
         Add(Status, "STATIC", left, x, 412, wide, 98, normal);
         Add(Support, "BUTTON", button, x, 514, wide, 36, normal);
         Add(Unofficial, "STATIC", left, x, 556, wide, 32, tiny);
-        Add(Source, "BUTTON", button, x, 592, Origin == "GitHub" ? 80 : 220, 24, link);
+        Add(Source, "BUTTON", button, x, 592, Program.Fork == null ? 80 : 220, 24, link);
         Add(Language, "BUTTON", button, x + wide - 120, 592, 120, 24, small);
         Words();
 

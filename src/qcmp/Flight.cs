@@ -27,6 +27,13 @@ internal static unsafe partial class Sync
     /// <summary>Lying carrots another player picked up that we couldn't find yet (still in flight here).</summary>
     private static readonly List<(string manager, int pid, float until)> PendingTaken = new();
 
+    /// <summary>Another player has it. While it still flies here it can't be taken, and mustn't be sold.</summary>
+    private static void TakeOnceDown(nint manager, string name, int pid)
+    {
+        PendingTaken.Add((name, pid, Unity.RealTime + 15f));
+        if (manager != 0) FlungElsewhere.Add((manager, pid));
+    }
+
     private static void InitFlight()
     {
         _cmbInteractableOff = Il2Cpp.FieldOffset(_cmbClass, "_interactableCarrots");
@@ -104,8 +111,8 @@ internal static unsafe partial class Sync
         }
     }
 
-    /// <summary>Carrots another player dug up. Where a blast throws them at a sell point they hit it in every game: only
-    /// the one that dug them sells them.</summary>
+    /// <summary>Carrots that another game may sell, and this one may not (MaySell): another player dug them up, touched them
+    /// last or has taken them.</summary>
     private static readonly HashSet<(nint manager, int pid)> FlungElsewhere = new();
     private static nint _trySellCarrotOrig;
     public static long CarrotSales, CarrotSalesBlocked;
@@ -340,9 +347,7 @@ internal static unsafe partial class Sync
             {
                 var name = r.ReadString();
                 int pid = r.ReadInt32();
-                // Taken by the next FlightTick: one walk over the carrots for all that came in together.
-                PendingTaken.Add((name, pid, Unity.RealTime + 15f));
-                if (ManagerByName(name) is not 0 and var gone) FlungElsewhere.Add((gone, pid)); // while it still flies here it can't be sold
+                TakeOnceDown(ManagerByName(name), name, pid); // by the next FlightTick: one walk over the carrots for all that came in together
                 _nextFlightRetry = 0;
                 return true;
             }

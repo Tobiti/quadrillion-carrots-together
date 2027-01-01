@@ -563,7 +563,6 @@ def test_setup(keep: bool = False) -> bool:
 def test_setupover(keep: bool = False) -> bool:
     """QCMP-Setup.exe in scratch game folders (no game needed), over other versions of the mod, from a setup or unpacked by
     hand: older ones, and the newer one of another project that counts on its own. Then what it makes of the releases page."""
-    import io
     import os
     import setupshot
     ok, mine, zip_ = True, qc.mod_version(), qc.PACKAGE.read_bytes()
@@ -576,8 +575,7 @@ def test_setupover(keep: bool = False) -> bool:
              "QCMP/qcmp-player-id.txt": b"me"}
 
     def unpack(game: Path, version: str) -> None:
-        with zipfile.ZipFile(io.BytesIO(setupshot.stamped(zip_, version))) as z:
-            z.extractall(game)
+        setupshot.unpack(zip_, version, game)
         with open(game / "version.dll", "ab") as f:
             f.write(b"another build")
 

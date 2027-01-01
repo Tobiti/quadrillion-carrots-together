@@ -18,10 +18,10 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
 import qc
-from setupshot import CODES, Info, Setup, Startup, k, u
+import setupshot
+from setupshot import CODES, Setup, k, u
 
 for f in (u.FindWindowW, u.CreateWindowExW, u.GetActiveWindow, k.CreateFileW):
     f.restype = C.c_void_p
@@ -99,28 +99,17 @@ class Game:
         for name in [n for n in os.environ if n.startswith("QCMP_")]:
             del os.environ[name]
         os.environ.update({"QCMP_" + n: v for n, v in {"LANG": "en", **env}.items()})
-        s, info = Startup(desktop="qcnotice"), Info()
-        s.cb = C.sizeof(s)
-        cmd = C.create_unicode_buffer(subprocess.list2cmdline([sys.executable, __file__, "--game", str(self.dir), what]))
-        if not k.CreateProcessW(None, cmd, None, None, False, 0x08000000, None, None, C.byref(s), C.byref(info)):
-            raise C.WinError(C.get_last_error())
-        self.pid = int(self.said("pid"))  # not info.pid: the python.exe of a venv starts another one
+        setupshot.start([sys.executable, __file__, "--game", str(self.dir), what], "qcnotice", 0x08000000)
+        self.pid = int(self.said("pid"))  # not the one it was started with: the python.exe of a venv starts another one
         self.process = k.OpenProcess(0x100001, False, self.pid)
 
     def boxes(self) -> list:
-        found, w, pid = [], None, C.c_ulong()
-        while w := u.FindWindowExW(None, w, "#32770", None):
-            u.GetWindowThreadProcessId(w, C.byref(pid))
-            if pid.value == self.pid and u.IsWindowVisible(w):
-                found.append(w)
-        return found
+        return [w for w in setupshot.windows(self.pid, "#32770") if u.IsWindowVisible(w)]
 
     def text(self) -> str:
         """What the box says, as soon as there is one."""
         self.box = Setup.wait(lambda: next(iter(self.boxes()), None), "the box")
-        b = C.create_unicode_buffer(2048)
-        u.SendMessageW(u.GetDlgItem(self.box, 0xFFFF), 0x0D, 2048, C.addressof(b))
-        return b.value
+        return setupshot.text_of(self.box, 0xFFFF)
 
     def once(self) -> bool:
         time.sleep(1.5)
@@ -165,9 +154,7 @@ cl /nologo /O2 /MT /LD GameAssembly.c
 
 
 def main(pictures: Path | None) -> int:
-    desktop = u.CreateDesktopW("qcnotice", None, None, 0, 0x10000000, None)
-    if not desktop or not u.SetThreadDesktop(desktop):
-        raise C.WinError(C.get_last_error())
+    setupshot.enter_desktop("qcnotice")
     bad = 0
     if pictures:
         pictures.mkdir(parents=True, exist_ok=True)
@@ -179,7 +166,7 @@ def main(pictures: Path | None) -> int:
 
     def picture(g, name):
         if pictures:
-            Setup.picture(SimpleNamespace(window=g.box), pictures / f"{name}.png")
+            setupshot.picture(g.box, pictures / f"{name}.png")
 
     known = {c: {} if c == "en" else json.loads((LANG / f"{c}.json").read_text(encoding="utf-8")) for c in CODES}
     english = next(t for t in known["de"] if t.startswith(DIDNT))
@@ -201,9 +188,7 @@ def main(pictures: Path | None) -> int:
                     check("LoadLibrary(qcmp.dll) failed: 126" in (g.dir / "QCMP" / "boot.log").read_text() and g.once(), "once, and the log says why")
                     u.PostMessageW(g.box, 0x10, 0, 0)
                     check(g.said("loader") == "1" and g.running(), "closed: the game goes on")
-        own = C.create_unicode_buffer(85)
-        k.LCIDToLocaleName(k.GetUserDefaultUILanguage(), own, 85, 0)
-        own = own.value.split("-")[0]
+        own = setupshot.windows_language()
         with Game(scratch, LANG="") as g:
             check(g.text().startswith(known.get(own, {}).get(english, english)[:30]), f"in the language of this Windows, {own}")
         with Game(scratch, mod=b"MZ damaged") as g:

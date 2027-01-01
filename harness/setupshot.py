@@ -41,24 +41,60 @@ class Info(C.Structure):
     _fields_ = [("process", W.HANDLE), ("thread", W.HANDLE), ("pid", W.DWORD), ("tid", W.DWORD)]
 
 
+def enter_desktop(name: str) -> None:
+    """A desktop of its own, which nobody sees: what this thread does with windows happens there from now on."""
+    desktop = u.CreateDesktopW(name, None, None, 0, 0x10000000, None)
+    if not desktop or not u.SetThreadDesktop(desktop):
+        raise C.WinError(C.get_last_error())
+
+
+def start(cmd: list, desktop: str, flags: int = 0) -> Info:
+    s, info = Startup(desktop=desktop), Info()
+    s.cb = C.sizeof(s)
+    if not k.CreateProcessW(None, C.create_unicode_buffer(subprocess.list2cmdline(cmd)), None, None, False, flags, None, None, C.byref(s), C.byref(info)):
+        raise C.WinError(C.get_last_error())
+    return info
+
+
+def windows(pid: int, kind: str) -> list:
+    """The windows of this class that belong to the process."""
+    found, w, of = [], None, W.DWORD()
+    while w := u.FindWindowExW(None, w, kind, None):
+        u.GetWindowThreadProcessId(w, C.byref(of))
+        if of.value == pid:
+            found.append(w)
+    return found
+
+
+def text_of(window: int, item: int) -> str:
+    b = C.create_unicode_buffer(2048)
+    u.SendMessageW(u.GetDlgItem(window, item), 0x0D, 2048, C.addressof(b))
+    return b.value
+
+
+def picture(window: int, path: Path) -> None:
+    r = W.RECT()
+    u.GetClientRect(window, C.byref(r))
+    w, h, bits, head = r.right, r.bottom, C.c_void_p(), (C.c_int32 * 11)(40, r.right, -r.bottom, 1 | 32 << 16)
+    dc = g.CreateCompatibleDC(None)
+    g.SelectObject(dc, g.CreateDIBSection(None, head, 0, C.byref(bits), None, 0))
+    u.PrintWindow(window, dc, 1)
+    Image.frombuffer("RGB", (w, h), C.string_at(bits, w * h * 4), "raw", "BGRX", 0, 1).save(path)
+
+
+def windows_language() -> str:
+    code = C.create_unicode_buffer(85)
+    k.LCIDToLocaleName(k.GetUserDefaultUILanguage(), code, 85, 0)
+    return code.value.split("-")[0]
+
+
 class Setup:
     """One run of the setup; closes with the `with` block."""
 
     def __init__(self, *args: str, lang: str = "en"):
         os.environ["QCMP_LANG"] = lang
-        s, self.info = Startup(desktop="qcsetup"), Info()
-        s.cb = C.sizeof(s)
-        cmd = C.create_unicode_buffer(subprocess.list2cmdline([str(qc.SETUP), *args]))
-        if not k.CreateProcessW(None, cmd, None, None, False, 0, None, None, C.byref(s), C.byref(self.info)):
-            raise C.WinError(C.get_last_error())
-        self.window = self.wait(self._find, "its window")
-
-    def _find(self):
-        w, pid = None, W.DWORD()
-        while w := u.FindWindowExW(None, w, "QcmpSetup", None):
-            u.GetWindowThreadProcessId(w, C.byref(pid))
-            if pid.value == self.info.pid:
-                return w
+        self.info = start([str(qc.SETUP), *args], "qcsetup")
+        self.window = self.wait(lambda: windows(self.info.pid, "QcmpSetup"), "its window")[0]
 
     @staticmethod
     def wait(what, name: str, timeout: float = 20):
@@ -70,9 +106,7 @@ class Setup:
         raise TimeoutError(name)
 
     def text(self, item: int) -> str:
-        b = C.create_unicode_buffer(2048)
-        u.SendMessageW(u.GetDlgItem(self.window, item), 0x0D, 2048, C.addressof(b))
-        return b.value
+        return text_of(self.window, item)
 
     def enabled(self, item: int) -> bool:
         return bool(u.IsWindowEnabled(u.GetDlgItem(self.window, item)))
@@ -81,13 +115,7 @@ class Setup:
         u.PostMessageW(self.window, 0x111, item, 0)  # as the button tells it; BM_CLICK wants an active window
 
     def picture(self, path: Path) -> None:
-        r = W.RECT()
-        u.GetClientRect(self.window, C.byref(r))
-        w, h, bits, head = r.right, r.bottom, C.c_void_p(), (C.c_int32 * 11)(40, r.right, -r.bottom, 1 | 32 << 16)
-        dc = g.CreateCompatibleDC(None)
-        g.SelectObject(dc, g.CreateDIBSection(None, head, 0, C.byref(bits), None, 0))
-        u.PrintWindow(self.window, dc, 1)
-        Image.frombuffer("RGB", (w, h), C.string_at(bits, w * h * 4), "raw", "BGRX", 0, 1).save(path)
+        picture(self.window, path)
 
     def __enter__(self):
         return self
@@ -112,6 +140,12 @@ def stamped(zip_: bytes, version: str) -> bytes:
                 data[at:at + len(value)] = value
             new.writestr(e, bytes(data))
     return out.getvalue()
+
+
+def unpack(zip_: bytes, version: str, game: Path) -> None:
+    """As somebody does it by hand, without the setup."""
+    with zipfile.ZipFile(io.BytesIO(stamped(zip_, version))) as z:
+        z.extractall(game)
 
 
 class GitHub:
@@ -151,9 +185,7 @@ NOWHERE = "http://127.0.0.1:9/"  # nothing listens there
 
 def main(out: Path) -> int:
     out.mkdir(parents=True, exist_ok=True)
-    desktop = u.CreateDesktopW("qcsetup", None, None, 0, 0x10000000, None)
-    if not desktop or not u.SetThreadDesktop(desktop):
-        raise C.WinError(C.get_last_error())
+    enter_desktop("qcsetup")
     game = Path(tempfile.mkdtemp(prefix="qcmp-window-")) / "Quadrillion Carrots"
     game.mkdir()
     (game / "Quadrillion_Carrots.exe").write_bytes(b"")
@@ -196,13 +228,9 @@ def main(out: Path) -> int:
         s.wait(lambda: dll.stat().st_size > 1000 and s.enabled(PRIMARY), "the repair")
         check(True, "repairs a broken file")
 
-    def by_hand(version: str) -> None:
-        with zipfile.ZipFile(io.BytesIO(stamped(zip_, version))) as z:
-            z.extractall(game)
-
     nothing = GitHub(answer=(404, '{"message": "Not Found"}'))
     for other, offer in (("0.9.9", "Update to"), (newer, "Install")):  # an older one, and one of another project that counts on its own
-        by_hand(other)
+        unpack(zip_, other, game)
         with Setup(*base, f"/releases={nothing.url}/latest") as s:
             ready(s)
             check(s.text(INSTALLED) == f"Installed: {other}" and s.text(PRIMARY) == f"{offer} version {mine}", f"{other} unpacked by hand over it: offers {mine} again")
@@ -244,9 +272,7 @@ def main(out: Path) -> int:
             s.picture(out / f"6-{lang}.png")
     with Setup(*base, f"/releases={NOWHERE}", lang="") as s:  # in the language of this PC, then in the others by its list
         ready(s)
-        code = C.create_unicode_buffer(85)
-        k.LCIDToLocaleName(k.GetUserDefaultUILanguage(), code, 85, 0)
-        own = code.value.split("-")[0]
+        own = windows_language()
         own = own if own in CODES else "en"
         known = {c: {} if c == "en" else json.loads((qc.ROOT / "src" / "qcmp" / "lang" / f"{c}.json").read_text(encoding="utf-8")) for c in CODES}
         said = lambda c: all(s.text(i) == known[c].get(t, t) for i, t in ((CHANGE, "Change"), (REMOVE, "Uninstall"), (SUPPORT, "Support the creators: get the game on Steam"),

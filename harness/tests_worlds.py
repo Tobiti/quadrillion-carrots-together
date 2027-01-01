@@ -631,7 +631,7 @@ def _paid(h, c) -> dict:
             "refused_host": a["carrot_sales_blocked"], "refused_client": b["carrot_sales_blocked"], "returned": _world(c)["payments_returned"]}
 
 
-def _paid_once(h, c, what: str, was: dict, name: str, ids: list, price: float = 0) -> tuple:
+def _paid_once(h, c, what: str, was: dict, name: str, ids: list, price: float) -> tuple:
     """Those of these carrots that were sold are gone for both players, long before the carrot check looks a second time, and
     were paid once. Returns that, what has changed, the price of a carrot and the ones that are gone."""
     where = lambda: [_where(x, name, ids) for x in (h, c)]
@@ -654,7 +654,16 @@ def test_soldonce(keep: bool = False) -> bool:
     try:
         hp, h = _start_host(fresh=True)
         cp, c = _start_client()
-        both, sold = (h, c), {}
+        both, sold, price = (h, c), {}, 0.0
+
+        def settled(what: str, was: dict, name: str, ids: list, right, then: str) -> tuple:
+            """_paid_once, and right(what has changed, how many are gone). Returns what has changed and the ones that are gone."""
+            nonlocal ok, price
+            good, diff, price, gone = _paid_once(h, c, what, was, name, ids, price)
+            ok &= good & _check(right(diff, len(gone)), then)
+            sold.setdefault(name, []).extend(gone)
+            return diff, gone
+
         me = h.call("state")["player"]["pos"]
         p = min((s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"]), key=lambda s: _dist(s["pos"], me))["pos"]
         for ctl in both:
@@ -667,9 +676,7 @@ def test_soldonce(keep: bool = False) -> bool:
         was = _paid(h, c)
         _where(h, name, ids, at=grid)
         time.sleep(3)
-        good, diff, price, gone = _paid_once(h, c, "in the host's game only", was, name, ids)
-        ok &= good & _check(diff["client"] == 0 and diff["sold"] == len(gone), "and the host's game sold them")
-        sold.setdefault(name, []).extend(gone)
+        _, gone = settled("in the host's game only", was, name, ids, lambda d, n: d["client"] == 0 and d["sold"] == n, "and the host's game sold them")
         spots = [at for i, at in zip(ids, grid) if i in gone]
         _log(f"into the sell point from {[[round(a - b, 1) for a, b in zip(at, p)] for at in spots]}")
         over = lambda ids, up=0: [[x, y + up, z] for x, y, z in (spots[n % len(spots)] for n in range(len(ids)))]
@@ -679,9 +686,7 @@ def test_soldonce(keep: bool = False) -> bool:
         was = _paid(h, c)
         _where(c, name, ids, at=over(ids))
         time.sleep(3)
-        good, diff, _, gone = _paid_once(h, c, "in the client's game only", was, name, ids, price)
-        ok &= good & _check(diff["host"] == 0 and diff["sold"] == len(gone), "and the client's game sold them")
-        sold.setdefault(name, []).extend(gone)
+        settled("in the client's game only", was, name, ids, lambda d, n: d["host"] == 0 and d["sold"] == n, "and the client's game sold them")
 
         # 3. In both games, before one hears of the other. (Both count for the field's progress: that can't be taken back.)
         name, ids = _knock_out(c, both, me, 5)
@@ -691,18 +696,14 @@ def test_soldonce(keep: bool = False) -> bool:
         _at_once(h, c, lambda ctl: _where(ctl, name, ids, at=over(ids), mine=True))
         time.sleep(3 + 2 * DELAY_MS / 1000)
         _delay(h, c, 0)
-        good, diff, _, gone = _paid_once(h, c, "in both games at once", was, name, ids, price)
-        ok &= good & _check(diff["returned"] > 0, "and the client gave its coins back")
-        sold.setdefault(name, []).extend(gone)
+        settled("in both games at once", was, name, ids, lambda d, n: d["returned"] > 0, "and the client gave its coins back")
 
         # 4. The client sells them while the host's are still in the air, on their way to the same place.
         name, ids = _knock_out(c, both, me, 5)
         was = _paid(h, c)
         _at_once(h, c, lambda ctl: _where(ctl, name, ids, at=over(ids, 8 if ctl is h else 0), mine=True))
         time.sleep(4)
-        good, diff, _, gone = _paid_once(h, c, "while the host's still fly", was, name, ids, price)
-        ok &= good & _check(diff["host"] == 0 and diff["sold"] == len(gone), f"and the host's game sold none, refused {diff['refused_host']}")
-        sold.setdefault(name, []).extend(gone)
+        settled("while the host's still fly", was, name, ids, lambda d, n: d["host"] == 0 and d["sold"] == n, "and the host's game sold none")
 
         # 5. Out of the world: the game pays for those, too. In both games: the host's, as the host knocked them out.
         plane = h.call("loose", name=name, ids=[])["plane"]
@@ -711,9 +712,7 @@ def test_soldonce(keep: bool = False) -> bool:
         was = _paid(h, c)
         _at_once(h, c, lambda ctl: _where(ctl, name, ids, at=out(ids)))
         time.sleep(3)
-        good, diff, _, gone = _paid_once(h, c, "out of the world in both games", was, name, ids, price)
-        ok &= good & _check(diff["client"] == 0 and diff["refused_client"] == len(ids) == len(gone), "and the host's game was paid for all of them")
-        sold.setdefault(name, []).extend(gone)
+        settled("out of the world in both games", was, name, ids, lambda d, n: d["client"] == 0 and d["refused_client"] == len(ids) == n, "and the host's game was paid for all of them")
         # Only for the one who didn't knock them out: the client gets them back, the host is paid for them in the end.
         theirs, mine = _knock_out(h, both, me, 3), _knock_out(c, both, me, 3)
         was = _paid(h, c)
@@ -723,9 +722,7 @@ def test_soldonce(keep: bool = False) -> bool:
         a, b = _where(c, *theirs), _where(h, *mine)
         ok &= _check(set(a) == set(b) == {"below"}, f"they wait under the world: {a} {b}")
         time.sleep(12)
-        good, diff, _, gone = _paid_once(h, c, "out of the world in the host's game only", was, *mine, price)
-        ok &= good & _check(len(gone) == len(mine[1]), "all of them are sold")
-        sold.setdefault(mine[0], []).extend(gone)
+        settled("out of the world in the host's game only", was, *mine, lambda d, n: n == len(mine[1]), "all of them are sold")
         ok &= _check(bool(_wait(lambda: set(_where(c, *theirs)) == {"lying"}, 40)), f"out of the client's only: they lie there again: {_where(c, *theirs)}")
         ok &= _check(set(_where(h, *theirs)) == {"lying"}, "as in the host's game")
 
@@ -751,8 +748,7 @@ def test_soldonce(keep: bool = False) -> bool:
             time.sleep(0.3)
         c.wait_for(_joined, "client in the host's world", timeout=90)
         time.sleep(6)
-        good, diff, _, gone = _paid_once(h, c, "while a friend joins", was, name, ids, price)
-        ok &= good & _check(diff["client"] == 0 and diff["sold"] == len(gone), "and the friend's game sold none")
+        diff, _ = settled("while a friend joins", was, name, ids, lambda d, n: d["client"] == 0 and d["sold"] == n, "and the friend's game sold none")
         ok &= _check(diff["refused_client"] > 0, f"though they got to the sell point there as well ({diff['refused_client']} times)")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e!r}")

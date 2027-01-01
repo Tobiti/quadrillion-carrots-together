@@ -45,9 +45,10 @@ internal static unsafe class Program
     /// <summary>OWNER/NAME on GitHub of the project that made this setup, from the REPOSITORY file. Newer versions come only from there.</summary>
     public static string Repository => Encoding.UTF8.GetString(Resource("REPOSITORY")).Trim();
 
-    /// <summary>The mod's author, and who changed it if this setup is a fork's.</summary>
-    public static string Publisher => Repository.Split('/')[0] is var owner && owner == Author ? Author : $"{Author}, fork by {owner}";
-    public const string Author = "ImRyuma";
+    /// <summary>Who changed the mod, if this setup is a fork's.</summary>
+    public static string? Fork => Repository.Split('/')[0] is var owner && owner != Author ? owner : null;
+    public static string Publisher => Fork is { } owner ? $"{Author}, fork by {owner}" : Author;
+    private const string Author = "ImRyuma";
 
     [STAThread]
     private static int Main(string[] args)
@@ -203,10 +204,8 @@ internal static unsafe class Program
         {
             var path = Path.Combine(dir, rel);
             // version.dll is a name other mods use as well: only what's in the file says whose it is now. The QCMP folder is ours.
-            bool ours = rel != "version.dll" || LooksLikeOurProxy(path);
-            if (File.Exists(path) && !ours)
+            if (rel == "version.dll" && File.Exists(path) && !LooksLikeOurProxy(path))
             {
-                if (File.ReadAllBytes(path).AsSpan().SequenceEqual(data)) { m.Created.Add(rel); return; }
                 var bak = rel + ".qcmp-backup";
                 for (int i = 2; File.Exists(Path.Combine(dir, bak)); i++) bak = $"{rel}.qcmp-backup{i}";
                 File.Copy(path, Path.Combine(dir, bak));

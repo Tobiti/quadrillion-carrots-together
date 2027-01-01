@@ -270,14 +270,14 @@ internal static unsafe partial class Sync
         if (manager == 0) { Log.Warn($"carrot {pid}: no manager '{managerName}'"); return; }
         if (IsCollected(manager, pid))
         {
-            if (origin < MyId || how == DugPicked) FlungElsewhere.Add((manager, pid)); // both dug it up at once: theirs is the one to be sold
+            if (origin < MyId) FlungElsewhere.Add((manager, pid)); // both dug it up at once: theirs is the one to be sold
             // Already out of the ground here: we dug it too, or our replay of the sender's blast launched it. If the
             // sender's blast picked it up straight away, the copy our replay launched must not land and lie here
             // (those pickups reach us as CarrotDug, not CarrotTaken): take it like a CarrotTaken.
             if (how == DugPicked)
             {
                 if (RemoveFromChunks(manager, pid)) LyingTakenRemotely++;
-                else PendingTaken.Add((managerName, pid, Unity.RealTime + 15f));
+                else TakeOnceDown(manager, managerName, pid);
             }
             return;
         }

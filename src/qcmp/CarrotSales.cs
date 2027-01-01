@@ -93,9 +93,11 @@ internal static unsafe partial class Sync
             int pid = *(int*)(c + _dynPidOff);
             if (pid is < 0 and > Guard.FirstLoot || MaySell(manager, pid)) { (sells ??= []).Add(pid); continue; }
             var pose = PoseOf(c);
+            bool taken = !Moves(c); // the game pays for those as well
             Il2Cpp.Invoke(_removeDynamic, manager, c);
-            RestoreLying(manager, pid, pose);
             CarrotSalesBlocked++;
+            if (taken) continue;
+            RestoreLying(manager, pid, pose);
             if (pid < 0) continue; // the boss's: the host tells where it is, or that it's gone
             var key = (ManagerName(manager), pid);
             Followed.Remove(key);

@@ -1,7 +1,7 @@
 namespace Qcmp;
 
 /// <summary>
-/// Two players who buy, open or feed the same thing at the same moment. Every game acts at once and tells the others
+/// Two players who buy, open, feed or sell the same thing at the same moment. Every game acts at once and tells the others
 /// afterwards, so until the message is there both were first: both pay, but the thing is there only once (or both get
 /// what is in it). Each then receives the very event it sent itself. The player with the lower number was first (the host
 /// is 0); the other one takes back what it paid or got. The events are the same as always, so this also works in a game
@@ -56,7 +56,8 @@ internal static unsafe partial class Sync
     /// <summary>An event of another player, before it is applied: did this player do the same?</summary>
     private static void CheckTwice(byte origin, byte[] payload)
     {
-        if (Deeds.Count == 0 || _net == null || origin >= _net.MyId) return;
+        if (Deeds.Count == 0 || _net == null || origin >= _net.MyId
+            || (Ev)payload[0] is Ev.CarrotDug or Ev.CoinsDelta or Ev.FieldCollect or EvCarrotMoved) return; // most of what comes in, and never a deed
         foreach (var d in Deeds)
             if (!d.Lost && d.Event.AsSpan().SequenceEqual(payload)) { d.Lost = true; return; }
     }

@@ -35,7 +35,7 @@ internal static class Lang
         Revision++;
     }
 
-    /// <summary>Where there is no game to ask (the setup, and the message for a build the mod doesn't know).</summary>
+    /// <summary>Where there is no game to ask (the setup, and the messages that the mod didn't start).</summary>
     public static unsafe void UseWindows()
     {
         var name = stackalloc char[85];
