@@ -448,5 +448,14 @@
  "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "System Windows nie uruchomił aktualizacji. Zamknij grę i użyj najnowszego pliku QCMP-Setup.exe z {0}.",
  "Couldn't reach GitHub. Check your internet connection and try again.": "Brak połączenia z GitHubem. Sprawdź połączenie z internetem i spróbuj ponownie.",
  "You have the newest version ({0}). If a friend has another one, they have to update.": "Masz najnowszą wersję ({0}). Jeśli znajomy ma inną, musi zaktualizować swoją.",
- "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "Nie udało się zrobić kopii zapasowej twojego świata ({0}) Możesz grać dalej: gra zapisuje go jak zawsze."
+ "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "Nie udało się zrobić kopii zapasowej twojego świata ({0}) Możesz grać dalej: gra zapisuje go jak zawsze.",
+ "Missing in this version of the multiplayer mod since the game's last update: {0}": "Od ostatniej aktualizacji gry w tej wersji moda gry wieloosobowej brakuje: {0}",
+ "The host's multiplayer mod can do this, yours can't: {0}": "Mod gry wieloosobowej hosta to potrafi, a twój nie: {0}",
+ "Your multiplayer mod can do this, the host's can't: {0}": "Twój mod gry wieloosobowej to potrafi, a mod hosta nie: {0}",
+ "You and the host need the same version of the game and of the multiplayer mod.": "Ty i host potrzebujecie tej samej wersji gry i moda gry wieloosobowej.",
+ "The boss (it rests while friends are here)": "Boss (odpoczywa, dopóki są tu znajomi)",
+ "Shared elevators": "Wspólne windy",
+ "Shared propellers": "Wspólne śmigła",
+ "The shared beacon": "Wspólny nadajnik",
+ "Skipping the intro": "Pomijanie intra"
 }

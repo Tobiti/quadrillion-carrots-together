@@ -28,7 +28,7 @@ internal static unsafe partial class Sync
     private static int _wsMandragorasOff, _wsMandragoraSpawnsOff, _mandraAnimatorOff, _mandraAgentOff, _mandraCollectedOff;
     private static nint _screamerOrig, _creatureAudioPlay;
     private static int _mandraWakeSoundOff, _mandraDiscoveredOff;
-    private static nint _setBool, _mandraParams;
+    private static nint _setBool, _setFloat, _mandraParams;
     private static int _animSleep, _animSpeed, _animDead; // kept: the animator's own settings
     private static bool _dugUpElsewhere;                                // kept: true within one call. Host: the creature being hit wakes up because of another player
     private static readonly Dictionary<string, float> _dugUpHere = new(); // client: when the player here woke it up. kept: each only counts for seconds (DugUpHere)
@@ -48,7 +48,9 @@ internal static unsafe partial class Sync
         _creatureAudioPlay = Il2Cpp.Method(Il2Cpp.Class("UnityEngine.AudioModule", "UnityEngine", "AudioSource"), "Play", 0);
         _screamerOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "MandragoraScreamer"), "Play", 1),
             (nint)(delegate* unmanaged<nint, nint, nint, void>)&ScreamerHook, "MandragoraScreamer.Play");
-        _setBool = Il2Cpp.Method(Il2Cpp.Class("UnityEngine.AnimationModule", "UnityEngine", "Animator"), "SetBool", "System.Int32", "System.Boolean");
+        var animator = Il2Cpp.Class("UnityEngine.AnimationModule", "UnityEngine", "Animator");
+        _setBool = Il2Cpp.Method(animator, "SetBool", "System.Int32", "System.Boolean");
+        _setFloat = Il2Cpp.Method(animator, "SetFloat", "System.Int32", "System.Single");
         _mandraParams = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots.AI", "MandragoraAnimations");
         _spawnMandragora = Il2Cpp.Method(_worldServiceClass, "SpawnMandragora", 3);
         _closestSpawnArea = Il2Cpp.Method(_worldServiceClass, "GetClosestSpawnArea", 1);

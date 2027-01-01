@@ -448,5 +448,14 @@
  "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows n'a pas lancé la mise à jour. Fermez le jeu et utilisez le dernier QCMP-Setup.exe de {0}.",
  "Couldn't reach GitHub. Check your internet connection and try again.": "GitHub est injoignable. Vérifiez votre connexion internet et réessayez.",
  "You have the newest version ({0}). If a friend has another one, they have to update.": "Vous avez la dernière version ({0}). Si un ami en a une autre, c'est à lui de mettre à jour.",
- "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "Impossible de faire une copie de sauvegarde de votre monde ({0}) Vous pouvez continuer à jouer : le jeu l'enregistre comme toujours."
+ "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "Impossible de faire une copie de sauvegarde de votre monde ({0}) Vous pouvez continuer à jouer : le jeu l'enregistre comme toujours.",
+ "Missing in this version of the multiplayer mod since the game's last update: {0}": "Absent de cette version du mod multijoueur depuis la dernière mise à jour du jeu : {0}",
+ "The host's multiplayer mod can do this, yours can't: {0}": "Le mod multijoueur de l'hôte en est capable, pas le vôtre : {0}",
+ "Your multiplayer mod can do this, the host's can't: {0}": "Votre mod multijoueur en est capable, pas celui de l'hôte : {0}",
+ "You and the host need the same version of the game and of the multiplayer mod.": "Il vous faut, à vous et à l'hôte, la même version du jeu et du mod multijoueur.",
+ "The boss (it rests while friends are here)": "Le boss (il se repose tant que des amis sont là)",
+ "Shared elevators": "Ascenseurs partagés",
+ "Shared propellers": "Hélices partagées",
+ "The shared beacon": "La balise partagée",
+ "Skipping the intro": "Passer l'introduction"
 }

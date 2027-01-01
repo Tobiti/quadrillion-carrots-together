@@ -19,7 +19,6 @@ internal static unsafe partial class Sync
     private static nint _beaconClass, _beaconPlaceOrig, _beaconSpawn, _beaconTryPlace, _beaconFeedback, _beaconGetIsPlaced,
         _beaconGetPosition, _placeMethod;
     private static int _beaconRobotsOff;
-    private static bool _beaconInit;
     public static int BeaconsSent, BeaconsApplied, BeaconsFailed;
     /// <summary>Client: where this player placed it and the host hasn't said yet that it heard of that.</summary>
     private static readonly Queue<Vec3> BeaconUnheard = new();
@@ -38,7 +37,6 @@ internal static unsafe partial class Sync
         _placeMethod = Il2Cpp.Method(_beaconClass, "Place", 3);
         _beaconPlaceOrig = Hooks.Install(_placeMethod,
             (nint)(delegate* unmanaged<nint, Vec3*, nint, byte, nint, void>)&BeaconPlaceHook, "Beacon.Place");
-        _beaconInit = true;
     }
 
     private static nint LocalBeacon()
@@ -92,7 +90,6 @@ internal static unsafe partial class Sync
             return true; // ours stands there already, or comes after this one
         }
         var pos = place;
-        if (!_beaconInit) return true;
         var beacon = LocalBeacon();
         if (beacon == 0) { Log.Warn("beacon: no Beacon tool here to place"); BeaconsFailed++; return true; }
         // TryPlace finds the zone for the spot and calls Place, which the hook above turns into the right thing here.
@@ -114,7 +111,7 @@ internal static unsafe partial class Sync
     private static void WriteBeacon(Utf8JsonWriter w)
     {
         w.WriteStartObject("beacon");
-        var b = _beaconInit ? LocalBeacon() : 0;
+        var b = Groups.Beacon.Off ? 0 : LocalBeacon();
         w.WriteBoolean("found", b != 0);
         if (b != 0)
         {

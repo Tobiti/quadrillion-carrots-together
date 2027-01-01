@@ -13,10 +13,10 @@ internal static unsafe partial class Sync
 {
 
     private static nint _raftClass, _raftRelease, _raftReleaseOrig, _bridgeClass, _bridgePop, _bridgePopOrig, _targetClass, _targetShatter,
-        _targetShatterOrig, _wildClass, _wildDie, _wildDieOrig, _wildExplode, _wildExplodeOrig, _wildWake, _wildWakeOrig, _activateWild;
+        _targetShatterOrig, _wildClass, _wildDie, _wildDieOrig, _wildExplode, _wildExplodeOrig, _wildWake, _wildWakeOrig, _activateWild, _chaseOrig;
     private static int _raftReleasedOff, _bridgeLeftOff, _bridgeRightOff, _bridgePoppedOff, _targetShatteredOff, _wildExplodedOff,
         _wildHealthOff, _wildByBossOff, _wsWildSpawnsOff, _wildSaveRemovedOff, _wildArmedOff, _wildArmedTimeOff, _wildMaxChaseOff,
-        _wildAgentOff, _wildSavePosOff;
+        _wildAgentOff, _wildSavePosOff, _wildRobotOff;
 
     /// <summary>The fields' exploding carrots another player woke, by pointer: whom they run at. Kept alive while listed.</summary>
     private static readonly Dictionary<nint, (nint Handle, byte Target)> WildChases = [];
@@ -51,6 +51,7 @@ internal static unsafe partial class Sync
         _wildArmedTimeOff = Il2Cpp.FieldOffset(_wildClass, "_armedTime");
         _wildMaxChaseOff = Il2Cpp.FieldOffset(_wildClass, "_maxChaseDuration");
         _wildAgentOff = Il2Cpp.FieldOffset(_wildClass, "_agent");
+        _wildRobotOff = Il2Cpp.FieldOffset(_wildClass, "_targetRobot");
         _wildSavePosOff = Il2Cpp.FieldOffset(Il2Cpp.Class(asm, ns, "ExplosiveCarrotSave"), "Position");
         _activateWild = Il2Cpp.Method(_worldServiceClass, "ActivateExplosiveCarrot", 1);
         _wildWake = Il2Cpp.Method(_wildClass, "WakeUp", 0);
@@ -59,6 +60,7 @@ internal static unsafe partial class Sync
         _wildDieOrig = Hooks.Install(_wildDie, (nint)(delegate* unmanaged<nint, nint, void>)&WildDieHook, "ExplosiveCarrot killed");
         _wildExplode = Il2Cpp.Method(_wildClass, "Explode", 0);
         _wildExplodeOrig = Hooks.Install(_wildExplode, (nint)(delegate* unmanaged<nint, nint, void>)&WildExplodeHook, "ExplosiveCarrot explodes");
+        _chaseOrig = Hooks.Install(Il2Cpp.Method(_wildClass, "GetChaseTarget", 0), (nint)(delegate* unmanaged<MaybeVec3*, nint, nint, MaybeVec3*>)&ChaseHook, "ExplosiveCarrot chase target");
     }
 
     [UnmanagedCallersOnly]
@@ -118,6 +120,13 @@ internal static unsafe partial class Sync
         if (WildChases.Count > 0 && WildChases.TryGetValue(carrot, out var c))
             foreach (var (id, at) in OtherPlayers()) if (id == c.Target) return at;
         return null;
+    }
+
+    [UnmanagedCallersOnly]
+    private static MaybeVec3* ChaseHook(MaybeVec3* ret, nint self, nint method)
+    {
+        if (*(nint*)(self + _wildRobotOff) == 0 && (BossCarrotRunsAt(self) ?? WildRunsAt(self)) is { } there) { *ret = MaybeVec3.Of(there); return ret; }
+        return ((delegate* unmanaged<MaybeVec3*, nint, nint, MaybeVec3*>)_chaseOrig)(ret, self, method);
     }
 
     private static void MoveWild(nint carrot, Vec3 to)

@@ -60,6 +60,8 @@ and takes out what isn't so any more.
   robots, then what is missing (`Pulled` - sold - pending sales - `GetCarrotCargoByField` - lying), then dead mandragoras. The
   others' carrots are added to that cargo. A carrot that is planted again can't be told by the carrot check, so the host drops
   everyone (`HostWorldChanged`) and they load the world again; the revision of what they had is raised, so that copy counts.
+- The boss rests by having its component turned off: `BossEncounter` has an OnDisable (it ends the fight) and no OnEnable, and `CanTakeDamage` asks
+  `isActiveAndEnabled` (read in its code).
 
 ## Carrots: how the game keeps them
 - `CarrotBitSet._chunks` is a `Dictionary<int, Chunk>` with `Chunk { ulong[] Words; bool Shared }`.
@@ -179,6 +181,9 @@ and takes out what isn't so any more.
   some other method, and a hook on that one reads registers that hold something else. `initcheck` looks up every row, and compares every hook with
   what Windows' calling convention makes of the real method.
 - The lookup asks names.txt before it takes the name as it is: `GetName` of a chest is `bca`, and the `GetName` that it also has is Unity's.
+- A part of the mod that may be missing (Groups.cs) must not lend anything: what its Init looks up is 0 for everyone else when it is off.
+  `harness/forgetcheck.py` finds that. `Groups.Start` only works between `Hooks.Collect` and `GoLive`: without Collect every part counts as off.
+- `QCMP_SPOIL=Class.name=other,...` has the mod look for another method or field, as after an update. It needs the class, because several have an `Open`.
 
 ## Reading the game's memory
 - il2cpp's image only lists generic classes as such (`ToolUpgrade<T>`). Those that code was made for (`ToolUpgrade<float>`) are only found as

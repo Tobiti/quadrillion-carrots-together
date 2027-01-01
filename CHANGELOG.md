@@ -7,6 +7,9 @@
 - A friend whose connection is gone for up to two minutes plays on in the same world when it is back: no main menu, nothing is
   loaded, and what each side did meanwhile then arrives at the other. Before, after 15 seconds the world was loaded again, and what
   the friend had done was undone. `hold` in qcmp.ini sets how many seconds, 0 turns it off.
+- If a version of the mod for a new version of the game can't do one thing yet, the rest still works. That can be the boss, elevators,
+  propellers or the beacon. The Multiplayer screen says what is missing. Without the shared boss it rests while friends are in the game.
+  You play together with everyone whose mod can do the same; others are turned away and told what differs.
 
 ## 1.0.2.4 (2027-01-01)
 

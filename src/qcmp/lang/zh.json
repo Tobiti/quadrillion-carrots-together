@@ -448,5 +448,14 @@
  "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows 未能启动更新。请关闭游戏，并使用 {0} 上最新的 QCMP-Setup.exe。",
  "Couldn't reach GitHub. Check your internet connection and try again.": "无法连接 GitHub。请检查网络连接后重试。",
  "You have the newest version ({0}). If a friend has another one, they have to update.": "你已是最新版本（{0}）。如果好友的版本不同，需要对方更新。",
- "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "无法为你的世界制作备份副本（{0}）。你可以继续玩：游戏会照常保存它。"
+ "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "无法为你的世界制作备份副本（{0}）。你可以继续玩：游戏会照常保存它。",
+ "Missing in this version of the multiplayer mod since the game's last update: {0}": "自游戏上次更新以来，此版本的多人游戏模组缺少：{0}",
+ "The host's multiplayer mod can do this, yours can't: {0}": "房主的多人游戏模组支持，而你的不支持：{0}",
+ "Your multiplayer mod can do this, the host's can't: {0}": "你的多人游戏模组支持，而房主的不支持：{0}",
+ "You and the host need the same version of the game and of the multiplayer mod.": "你和房主需要相同版本的游戏和多人游戏模组。",
+ "The boss (it rests while friends are here)": "首领（有好友在时会休息）",
+ "Shared elevators": "共享电梯",
+ "Shared propellers": "共享螺旋桨",
+ "The shared beacon": "共享信标",
+ "Skipping the intro": "跳过开场动画"
 }

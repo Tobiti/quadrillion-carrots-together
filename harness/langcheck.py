@@ -63,6 +63,7 @@ def texts() -> list[str]:
     config = get("Config.cs")
     names += re.findall(r'new\("\w+", ' + LITERAL, config) + re.findall(r'^\s+\("(\w+)", (?:\[|Defaults)', config, re.M)
     names += re.findall(r"new\(" + LITERAL, get("Wardrobe.cs"))
+    names += re.findall(r'new\("\w+", ' + LITERAL, get("Groups.cs"))
     names += re.findall(r"\(Emote\.\w+, " + LITERAL, get("Emotes.cs"))
     look = re.sub(r"//.*", "", get("Look.cs"))
     names += [s for s in re.findall(LITERAL, look) if re.match(r"[A-Z]", s) and not re.fullmatch(r"[A-Z]+", s)]

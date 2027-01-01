@@ -448,5 +448,14 @@
  "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows no ha iniciado la actualización. Cierra el juego y usa el QCMP-Setup.exe más reciente de {0}.",
  "Couldn't reach GitHub. Check your internet connection and try again.": "No se pudo conectar con GitHub. Comprueba tu conexión a internet e inténtalo de nuevo.",
  "You have the newest version ({0}). If a friend has another one, they have to update.": "Tienes la versión más reciente ({0}). Si un amigo tiene otra, tiene que actualizar.",
- "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "No se pudo hacer una copia de seguridad de tu mundo ({0}) Puedes seguir jugando: el juego lo guarda como siempre."
+ "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "No se pudo hacer una copia de seguridad de tu mundo ({0}) Puedes seguir jugando: el juego lo guarda como siempre.",
+ "Missing in this version of the multiplayer mod since the game's last update: {0}": "Falta en esta versión del mod multijugador desde la última actualización del juego: {0}",
+ "The host's multiplayer mod can do this, yours can't: {0}": "El mod multijugador del anfitrión puede con esto y el tuyo no: {0}",
+ "Your multiplayer mod can do this, the host's can't: {0}": "Tu mod multijugador puede con esto y el del anfitrión no: {0}",
+ "You and the host need the same version of the game and of the multiplayer mod.": "Tú y el anfitrión necesitáis la misma versión del juego y del mod multijugador.",
+ "The boss (it rests while friends are here)": "El jefe (descansa mientras haya amigos aquí)",
+ "Shared elevators": "Ascensores compartidos",
+ "Shared propellers": "Hélices compartidas",
+ "The shared beacon": "La baliza compartida",
+ "Skipping the intro": "Saltar la introducción"
 }

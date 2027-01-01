@@ -233,11 +233,7 @@ public static unsafe class Mod
             Sync.Init();
 
             if (_cfg.ControlPort > 0) _control = new Control(_cfg.ControlPort, HandleCommand);
-            if (_cfg.SkipIntro)
-            {
-                try { Intro.Init(); }
-                catch (Exception e) { Log.Error("the intro can't be skipped", e); }
-            }
+            if (_cfg.SkipIntro) Groups.Start(Groups.Intro, Intro.Init);
             if (_cfg.Role != "off")
             {
                 Tweaks.Init(_cfg, Path.Combine(_modDir, "qcmp.ini"));
@@ -245,19 +241,13 @@ public static unsafe class Mod
                 Emotes.OpenKey = _cfg.EmoteKey;
                 Emotes.OpenButton = _cfg.EmoteButton;
                 Session.Init(_cfg, _modDir);
-                try
-                {
-                    // Quitting from the game's menu: say goodbye so the others don't wait for a timeout.
-                    _quitOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Class("UnityEngine.CoreModule", "UnityEngine", "Application"), "Quit", 0),
-                        (nint)(delegate* unmanaged<nint, void>)&QuitHook, "Application.Quit");
-                }
-                catch (Exception e) { Log.Error("Application.Quit hook", e); }
+                // Quitting from the game's menu: say goodbye so the others don't wait for a timeout.
+                Groups.Start(Groups.Goodbye, () => _quitOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Class("UnityEngine.CoreModule", "UnityEngine", "Application"), "Quit", 0),
+                    (nint)(delegate* unmanaged<nint, void>)&QuitHook, "Application.Quit"));
                 if (Session.SaveRedirect.Length > 0) Log.Info($"saves redirected: {_persistentPath} -> {Session.SaveRedirect}");
                 Updates.Init(Repository, Version, Path.GetDirectoryName(_modDir)!);
-                try { Menu.Init(); }
-                catch (Exception e) when (!Session.SteamMode) { Log.Error("multiplayer panel unavailable", e); } // with Steam there is no playing together without it
-                try { OwnBody.Init(); }
-                catch (Exception e) { Log.Error("own body unavailable", e); }
+                if (Session.SteamMode) Menu.Init(); else Groups.Start(Groups.Menu, Menu.Init);
+                if (!Groups.Start(Groups.OwnBody, OwnBody.Init)) Tweaks.Problem[Option.OwnBody] = Groups.OwnBody.Problem;
             }
             else Session.InitSavesOnly(_cfg);
             if (!Hooks.GoLive()) throw new InvalidOperationException("not all hooks went live");
@@ -645,6 +635,9 @@ public static unsafe class Mod
                 }
                 OwnBody.WriteState(w);
                 Tweaks.WriteState(w);
+                w.WriteStartObject("off"); // parts of the mod that are missing, and why
+                foreach (var g in Groups.All) if (g.Off) w.WriteString(g.Key, g.Problem);
+                w.WriteEndObject();
                 Mods.WriteState(w);
                 Content.WriteState(w);
                 if (LivePlayer() != 0) Sync.WriteState(w);

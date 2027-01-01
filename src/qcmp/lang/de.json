@@ -448,5 +448,14 @@
  "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows hat das Update nicht gestartet. Schließe das Spiel und nimm die neueste QCMP-Setup.exe von {0}.",
  "Couldn't reach GitHub. Check your internet connection and try again.": "GitHub ist nicht erreichbar. Prüfe deine Internetverbindung und versuche es erneut.",
  "You have the newest version ({0}). If a friend has another one, they have to update.": "Du hast die neueste Version ({0}). Hat ein Freund eine andere, muss dort aktualisiert werden.",
- "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "Von deiner Welt konnte keine Sicherungskopie gemacht werden ({0}) Du kannst weiterspielen: Das Spiel speichert sie wie immer."
+ "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "Von deiner Welt konnte keine Sicherungskopie gemacht werden ({0}) Du kannst weiterspielen: Das Spiel speichert sie wie immer.",
+ "Missing in this version of the multiplayer mod since the game's last update: {0}": "Das fehlt in dieser Version der Mehrspieler-Mod seit dem letzten Update des Spiels: {0}",
+ "The host's multiplayer mod can do this, yours can't: {0}": "Die Mehrspieler-Mod des Hosts kann das, deine nicht: {0}",
+ "Your multiplayer mod can do this, the host's can't: {0}": "Deine Mehrspieler-Mod kann das, die des Hosts nicht: {0}",
+ "You and the host need the same version of the game and of the multiplayer mod.": "Du und der Host braucht dieselbe Version des Spiels und der Mehrspieler-Mod.",
+ "The boss (it rests while friends are here)": "Der Boss (er ruht, solange Freunde da sind)",
+ "Shared elevators": "Gemeinsame Aufzüge",
+ "Shared propellers": "Gemeinsame Propeller",
+ "The shared beacon": "Das gemeinsame Peilsignal",
+ "Skipping the intro": "Intro überspringen"
 }

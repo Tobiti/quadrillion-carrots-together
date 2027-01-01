@@ -27,14 +27,14 @@ internal static unsafe partial class Sync
         _bossRewardOrig, _bossAnimate, _bossAnimateOrig, _bossFightOrig, _bossRecoverOrig, _bossHealWalkOrig, _bossJumpDownOrig,
         _bossImpact, _bossImpactOrig, _bossSummonFx, _bossSummonFxOrig, _bossThrowFx, _bossThrowFxOrig, _bossVoice, _bossVoiceOrig, _bossIdleVoice,
         _bossWave, _bossWaveOrig, _bossRing, _bossRingOrig, _bossMusic, _bossStop, _bossRoarStep, _bossBeginPhase, _bossBeginRoar, _bossStun, _bossDefeat,
-        _bossChains, _bossHide, _bossPoofSound, _bossPushOut, _bossBlocker, _bossCanBeHit, _bossSimpleHit, _playVfx, _robotBlastOrig, _hudBossOrig,
-        _throwCarrotOrig, _throwCarrot, _summonCarrotOrig, _summonCarrot, _chaseOrig, _fieldRemovePulled, _fieldBegun,
-        _removePulledOrig, _setFloatOrig, _setFloatDampOrig, _setFloat, _instantiateAt, _particlesPlay, _particlesStop,
+        _bossChains, _bossHide, _bossPoofSound, _bossPushOut, _bossBlocker, _bossCanBeHit, _bossSimpleHit, _playVfx, _hudBossOrig,
+        _throwCarrotOrig, _throwCarrot, _summonCarrotOrig, _summonCarrot, _fieldRemovePulled, _fieldBegun,
+        _removePulledOrig, _setFloatOrig, _setFloatDampOrig, _instantiateAt, _particlesPlay, _particlesStop,
         _bossCanWalk, _bossEndFight, _bossLand;
     private static int _bossPhaseOff, _bossHealthOff, _bossMaxHealthOff, _bossDefenseOff, _bossMaxHitOff, _bossHomeOff, _bossRadiusOff, _bossFieldOff,
         _bossAnimatorOff, _bossAgentOff, _bossAudioOff, _bossStompOff, _bossJumpOff, _bossThrowOff, _bossHealingOff, _bossSummonOff, _bossStepOff,
         _bossChainsOff, _bossRewardedOff, _bossDefeatPosOff, _bossPoofOff, _bossHealFxOff, _stompRingOff, _jumpRingOff, _jumpFlyingOff, _throwPrefabOff,
-        _summonPrefabOff, _healPullOff, _healPointOff, _wildRobotOff, _toolBossDamageOff, _wsActiveBossOff, _wsRespawnOff, _bossFightOff;
+        _summonPrefabOff, _healPullOff, _healPointOff, _toolBossDamageOff, _wsActiveBossOff, _wsRespawnOff, _bossFightOff;
     private static int[] _bossVoiceOffs = []; // kept: offsets
 
     // Host: who the boss is after. Client: what the host last said about it.
@@ -60,7 +60,7 @@ internal static unsafe partial class Sync
     private static void InitBoss()
     {
         const string asm = "Assembly-CSharp", ns = "QuadrillionCarrots", ai = "QuadrillionCarrots.AI";
-        var k = _bossClass = Il2Cpp.Class(asm, ai, "BossEncounter");
+        var k = _bossClass;
         _bossPhaseOff = Il2Cpp.FieldOffset(k, "<CurrentPhase>k__BackingField");
         _bossHealthOff = Il2Cpp.FieldOffset(k, "<Health>k__BackingField");
         _bossMaxHealthOff = Il2Cpp.FieldOffset(k, "_maxHealth");
@@ -92,7 +92,6 @@ internal static unsafe partial class Sync
         var healing = Il2Cpp.Class(asm, ai, "BossCarrotHealing");
         _healPullOff = Il2Cpp.FieldOffset(healing, "_pullVfx");
         _healPointOff = Il2Cpp.FieldOffset(healing, "_absorbPoint");
-        _wildRobotOff = Il2Cpp.FieldOffset(_wildClass, "_targetRobot");
         _toolBossDamageOff = Il2Cpp.FieldOffset(Il2Cpp.Class(asm, ns, "ToolStats"), "BossDamage");
         _wsActiveBossOff = Il2Cpp.FieldOffset(_worldServiceClass, "<ActiveBoss>k__BackingField");
         _wsRespawnOff = Il2Cpp.FieldOffset(_worldServiceClass, "_respawnCancellation");
@@ -163,15 +162,12 @@ internal static unsafe partial class Sync
             (nint)(delegate* unmanaged<nint, Vec3*, Vec3*, float, float, int, nint, void>)&ThrowCarrotHook, "ExplosiveCarrot thrown");
         _summonCarrot = Il2Cpp.Method(_wildClass, "Summon", 2);
         _summonCarrotOrig = Hooks.Install(_summonCarrot, (nint)(delegate* unmanaged<nint, float, nint, nint, void>)&SummonCarrotHook, "ExplosiveCarrot summoned");
-        _chaseOrig = Hooks.Install(Il2Cpp.Method(_wildClass, "GetChaseTarget", 0), (nint)(delegate* unmanaged<MaybeVec3*, nint, nint, MaybeVec3*>)&ChaseHook, "ExplosiveCarrot chase target");
         _fieldRemovePulled = Il2Cpp.Method(_fieldClass, "RemovePulled", 1);
         _removePulledOrig = Hooks.Install(_fieldRemovePulled, (nint)(delegate* unmanaged<nint, int, nint, void>)&RemovePulledHook, "Field.RemovePulled");
         _fieldBegun = Il2Cpp.Method(_fieldClass, "RecordDamage", 0); // its carrots have started to come out
-        _robotBlastOrig = Hooks.Install(Il2Cpp.Method(_robotClass, "KnockAway", 1), (nint)(delegate* unmanaged<nint, Vec3*, nint, void>)&RobotBlastHook, "Robot knocked away");
         _hudBossOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Class(asm, "QuadrillionCarrots.UI", "HUDScreen"), "UpdateBossHealth", 0),
             (nint)(delegate* unmanaged<nint, nint, void>)&HudBossHook, "HUDScreen boss health");
         var animator = Il2Cpp.Class("UnityEngine.AnimationModule", "UnityEngine", "Animator");
-        _setFloat = Il2Cpp.Method(animator, "SetFloat", "System.Int32", "System.Single");
         _setFloatOrig = Hooks.Install(_setFloat, (nint)(delegate* unmanaged<nint, int, float, nint, void>)&SetFloatHook, "Animator.SetFloat");
         _setFloatDampOrig = Hooks.Install(Il2Cpp.Method(animator, "SetFloat", "System.Int32", "System.Single", "System.Single", "System.Single"),
             (nint)(delegate* unmanaged<nint, int, float, float, float, nint, void>)&SetFloatDampHook, "Animator.SetFloat (damped)");
@@ -223,6 +219,7 @@ internal static unsafe partial class Sync
     /// <summary>Alone again: the boss is this game's own.</summary>
     private static void ReleaseBoss()
     {
+        if (Groups.Boss.Off) { HoldBoss(); return; }
         foreach (var c in BossCarrots.Values) Il2Cpp.Free(c.Handle);
         BossCarrots.Clear();
         if (_bossFollowed && Boss() is not 0 and var boss)
@@ -253,7 +250,7 @@ internal static unsafe partial class Sync
         BossParams.Clear();
         BossParamsShown.Clear();
         _bossAnim = 0;
-        _bossFollowed = _bossAirborne = false;
+        _bossFollowed = _bossAirborne = _bossRests = false;
         _bossLook = null;
         _hitSum = 0;
         _nextBossLook = 0;
@@ -399,7 +396,7 @@ internal static unsafe partial class Sync
     /// Carrots pulled from the ground there go another way (CarrotDug).</summary>
     private static void BossFieldCount(nint field, int amount)
     {
-        if (_net is not { IsHost: true } || _applyingRemote || Boss() is not (not 0 and var boss) || *(nint*)(boss + _bossFieldOff) != field) return;
+        if (Groups.Boss.Off || _net is not { IsHost: true } || _applyingRemote || Boss() is not (not 0 and var boss) || *(nint*)(boss + _bossFieldOff) != field) return;
         int id = *(int*)(field + _fieldIdOff);
         SendWorld(Ev.BossField, w => { w.Write(id); w.Write(amount); });
     }
@@ -538,13 +535,6 @@ internal static unsafe partial class Sync
         catch (Exception e) { LogOnceSync("boss shock wave", e); }
     }
 
-    /// <summary>A robot the host runs goes where the host says, whatever hits it here.</summary>
-    [UnmanagedCallersOnly]
-    private static void RobotBlastHook(nint self, Vec3* force, nint method)
-    {
-        if (!IsPuppet(self)) ((delegate* unmanaged<nint, Vec3*, nint, void>)_robotBlastOrig)(self, force, method);
-    }
-
     [UnmanagedCallersOnly]
     private static byte BossAnimateHook(nint self, int state, float fade, nint method)
     {
@@ -614,18 +604,16 @@ internal static unsafe partial class Sync
         return id;
     }
 
-    [UnmanagedCallersOnly]
-    private static MaybeVec3* ChaseHook(MaybeVec3* ret, nint self, nint method)
+    /// <summary>As WildRunsAt, for those the boss called up.</summary>
+    private static Vec3? BossCarrotRunsAt(nint carrot)
     {
-        if (BossCarrots.Count > 0 && _net != null && *(nint*)(self + _wildRobotOff) == 0)
+        if (BossCarrots.Count > 0 && _net != null)
             foreach (var c in BossCarrots.Values)
             {
-                if (c.Ptr != self || c.Target == _net.MyId) continue;
-                foreach (var (id, at) in OtherPlayers())
-                    if (id == c.Target) { *ret = MaybeVec3.Of(at); return ret; }
+                if (c.Ptr != carrot || c.Target == _net.MyId) continue;
+                foreach (var (id, at) in OtherPlayers()) if (id == c.Target) return at;
             }
-        if (*(nint*)(self + _wildRobotOff) == 0 && WildRunsAt(self) is { } there) { *ret = MaybeVec3.Of(there); return ret; }
-        return ((delegate* unmanaged<MaybeVec3*, nint, nint, MaybeVec3*>)_chaseOrig)(ret, self, method);
+        return null;
     }
 
     /// <summary>One of the boss's carrots was killed or went off here: it does for everyone (the first to say so wins).</summary>
@@ -680,6 +668,20 @@ internal static unsafe partial class Sync
 
     // ---------------------------------------------------------------- once a frame
 
+    private static bool _bossRests;
+
+    /// <summary>Instead of BossTick when this part of the mod is off (Groups.cs). While others are here nobody fights the boss, or each
+    /// game would have a fight of its own, with its own boxes at the end. Turned off, the boss breaks off its fight, stands where it
+    /// is and takes no damage: the game does that by itself. This must not need anything that only InitBoss finds.</summary>
+    private static void HoldBoss()
+    {
+        bool rest = _net is { IsHost: true, Peers.Count: > 0 } || BossIsRemote;
+        if (rest == _bossRests || Boss() is not (not 0 and var boss)) return;
+        byte on = rest ? (byte)0 : (byte)1;
+        Il2Cpp.Invoke(_behaviourSetEnabled, boss, (nint)(&on));
+        _bossRests = rest;
+        Log.Info($"boss: {(rest ? "rests while others are here" : "awake again")}");
+    }
 
     private static void BossTick(float dt)
     {
