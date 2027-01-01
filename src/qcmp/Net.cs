@@ -439,6 +439,9 @@ internal sealed class Net : IDisposable
         p.LastHeardMs = NowMs;
     }
 
+    /// <summary>Host: this player is in the game, and not away.</summary>
+    public bool Here(byte id) => Peers.TryGetValue(id, out var p) && !p.Away;
+
     /// <summary>Host: what comes from this player may still be from a while ago, all at once.</summary>
     public bool JustBack(byte id) => Peers.TryGetValue(id, out var p) && NowMs - p.BackMs < 10_000;
 

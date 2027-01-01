@@ -64,7 +64,7 @@ internal static unsafe partial class Sync
         if (Probe) try { P($"SaveDugUpCarrot pid={pid} field={fieldId} new={!before}"); } catch { }
         try
         {
-            if (pid >= 0 && _net != null) { if (_applyingRemote) FlungElsewhere.Add((self, pid)); else FlungElsewhere.Remove((self, pid)); }
+            if (pid >= 0 && _net != null) { if (_applyingRemote) FlungElsewhere[(self, pid)] = _remoteBy; else FlungElsewhere.Remove((self, pid)); }
             // Already dug up: this game takes it off the ground (picks it up, rakes it, sells it...).
             if (before && pid >= 0 && _net != null && !_applyingRemote && _loadingDepth == 0)
                 FollowCarrot(ManagerName(self), pid, _blasting ? Follow.Blast : Follow.Moved, fieldId);
@@ -276,7 +276,7 @@ internal static unsafe partial class Sync
         if (IsCollected(manager, pid))
         {
             // Already out of the ground here: we dug it too, or our replay of the sender's blast launched it.
-            if (origin < MyId) FlungElsewhere.Add((manager, pid)); // both dug it up at once: theirs is the one to be sold
+            if (origin < MyId) FlungElsewhere[(manager, pid)] = origin; // both dug it up at once: theirs is the one to be sold
             return;
         }
         var (chunk, index) = FindCarrot(manager, pid);
