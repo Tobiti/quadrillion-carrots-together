@@ -113,7 +113,7 @@ internal static unsafe partial class Sync
         _fieldWatch.Clear(); // nobody looked since the last session
         ForgetLootSession();
         net.OnEvent = OnEvent;
-        net.ShouldRelay = p => !NotRelayed(p) && (Ev)p[0] is not (Ev.Tweaks or Ev.Emotes or Ev.Mods); // these only ever come from the host itself
+        net.ShouldRelay = p => Messages.Event(p[0]) is { Way: Way.Everyone };
         net.OnStream = OnStream;
         net.OnReconnected = OnHostReconnected;
         Emotes.Start(net);

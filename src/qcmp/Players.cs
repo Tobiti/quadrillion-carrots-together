@@ -177,14 +177,6 @@ internal static unsafe partial class Sync
         _playSecondsOff = Il2Cpp.FieldOffset(Il2Cpp.Class(asm, ns, "StatisticsSave"), "TotalPlaySeconds");
     }
 
-    private static bool NotRelayed(byte[] payload) => payload.Length > 0 && (payload[0] == (byte)Ev.InvReport || payload[0] == (byte)Ev.WorldRequest || payload[0] == (byte)Ev.ElevatorCall
-        || payload[0] == (byte)Ev.PropTakeAsk || payload[0] == (byte)Ev.PropInstallAsk
-        // Only the host sends these, so one from a client is never passed on to the others.
-        || payload[0] == (byte)Ev.InvAssign || payload[0] is (byte)Ev.WorldSnapshot or (byte)Ev.WorldChunk or (byte)Ev.WorldDone or (byte)Ev.WorldPad
-        || payload[0] == (byte)Ev.CarrotAsk || payload[0] == (byte)Ev.CarrotWant || payload[0] == (byte)Ev.BossHit
-        // The host decides about these and tells the others itself.
-        || payload[0] is (byte)Ev.LootShare or (byte)Ev.LootAsk or (byte)Ev.LootTaken or (byte)Ev.LootMoved);
-
     // ---------------------------------------------------------------- game inventory <-> PlayerInv
 
     private static PlayerInv? CaptureInv()

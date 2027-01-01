@@ -221,6 +221,8 @@ var ids = Enum.GetValues<Ev>().Select(e => (byte)e).ToHashSet();
 var missing = ids.Where(i => events.All(m => m.Kind != i)).Order().ToList();
 var gone = events.Select(m => m.Kind).Distinct().Where(i => !ids.Contains(i)).Order().ToList();
 Check(missing.Count == 0 && gone.Count == 0, $"all {ids.Count} events in the code are checked here{(missing.Count > 0 ? ", but not " + string.Join(", ", missing) : "")}{(gone.Count > 0 ? "; no longer there: " + string.Join(", ", gone) : "")}");
+foreach (var (what, numbers, lines) in new[] { ("event", ids, Messages.Events), ("stream", Enum.GetValues<StreamKind>().Select(s => (byte)s).ToHashSet(), Messages.Streams) })
+    Check(lines.Select(m => m.Number).Order().SequenceEqual(numbers.Order()), $"every {what} has one line in the table of messages");
 Check(Enum.GetValues<StreamKind>().Select(s => (byte)s).ToHashSet().SetEquals(streams.Select(m => m.Kind)), $"all {streams.Length} streams in the code are checked here");
 
 // ---------------------------------------------------------------- worlds
