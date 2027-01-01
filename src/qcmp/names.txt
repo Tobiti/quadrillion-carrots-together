@@ -1252,6 +1252,7 @@ m UnityEngine.InputSystem.Gamepad get_current get_current UnityEngine.InputSyste
 m UnityEngine.InputSystem.InputAction IsPressed IsPressed System.Boolean()
 m UnityEngine.InputSystem.InputActionAsset ToJson ToJson System.String()
 m UnityEngine.InputSystem.InputActionMap Disable Disable System.Void()
+m UnityEngine.InputSystem.InputActionMap Enable Enable System.Void()
 m UnityEngine.InputSystem.InputActionMap get_enabled get_enabled System.Boolean()
 m UnityEngine.InputSystem.InputActionReference get_action get_action UnityEngine.InputSystem.InputAction()
 m UnityEngine.InputSystem.InputControl EvaluateMagnitude EvaluateMagnitude System.Single()
