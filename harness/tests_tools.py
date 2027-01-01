@@ -47,10 +47,19 @@ def _patches(h):
 
 
 def _stand_at(ctl, tool: int, at: list, home: list, aside: float = 0) -> None:
-    """The player stands before the carrots with the tool in hand: between them and home, or so many degrees further round."""
+    """The player stands before the carrots with the tool in hand and sees them: between them and home, or so many degrees further round. If
+    there is a rock, somewhere else around them."""
     ctl.call("equip", tool=tool)
     far, turn = TOOLS[tool].stand, math.atan2(home[0] - at[0], home[2] - at[2]) + math.radians(aside)
-    ctl.call("teleport", pos=[at[0] + math.sin(turn) * far, at[1] + 1 + far / 4, at[2] + math.cos(turn) * far])
+    for more in (0, 60, -60, 120, -120, 180):
+        way = turn + math.radians(more)
+        ctl.call("teleport", pos=[at[0] + math.sin(way) * far, at[1] + 1 + far / 4, at[2] + math.cos(way) * far])
+        time.sleep(1)
+        Pad(ctl).look_at(at)
+        time.sleep(0.15)
+        aim = ctl.call("ping_state")["aim"]
+        if aim and math.dist(aim, at) < max(2.5, far / 2):
+            return
 
 
 def _did(ctl, tool: int) -> int:
