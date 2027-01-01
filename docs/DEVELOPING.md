@@ -1,7 +1,8 @@
 # Building and testing
 
 Building needs Windows, Python 3.10+, the [.NET 10 SDK](https://dotnet.microsoft.com/download) (on PATH, or
-unpacked in `tools/dotnet`) and Visual Studio or the Build Tools with the "Desktop development with C++" workload.
+unpacked in `tools/dotnet`; `global.json` keeps a newer one from being used) and Visual Studio or the Build Tools with the "Desktop
+development with C++" workload. The tests and some of the checks also need Pillow (`python -m pip install pillow`).
 The game is expected in Steam's default folder; set `QC_GAME_DIR` if it's elsewhere.
 
 How it works: `version.dll` (src/proxy, C) is a proxy the game loads from its own folder. It loads `QCMP\qcmp.dll`
@@ -18,8 +19,9 @@ names, when that has a higher version. `harness/` drives two copies of the game 
    `python harness/qc.py package` makes `build/QCMP-mod.zip` for players. Deploying over a settings file from
    before Steam multiplayer (it had `role = off`) upgrades it and keeps the old one as `qcmp.ini.old`.
 4. Releasing: change `VERSION` (MAJOR.MINOR.PATCH, in a fork a fourth number: see below), add a `CHANGELOG.md` entry, build, test, package, commit and
-   tag `v<version>`. Pushing the tag to GitHub builds the setup and the zip there and publishes them as a Release
-   with that version's changelog (`.github/workflows/release.yml`). The mod, the setup and Windows' Installed apps all take the version from that file. Bump
+   tag `v<version>`. Pushing the tag to GitHub builds the setup and the zip there, runs every check that needs no game, and only if
+   none fails publishes those very files as a Release with that version's changelog (`.github/workflows/release.yml`; the workflow is
+   taken from the commit with the tag, so an older commit has an older one). The mod, the setup and Windows' Installed apps all take the version from that file. Bump
    `Net.ProtocolVersion` whenever the network messages change: a host then turns away other versions and tells them
    which one it has. A fork that changes them needs numbers far from everyone else's (this one counts from 101), or its games and
    the others' take each other for the same version. The first number of `Hello`, all of `Reject` and the lobby's `qcmp`, `proto`
@@ -55,6 +57,13 @@ One text is in `version.dll` too, for when `qcmp.dll` can't be loaded: after cha
 writes it to `src/proxy/notice.h`.
 
 ## Testing
+
+`python harness/checks.py` builds the mod and the setup and runs every check that needs no game, side by side, in one to two minutes;
+`python harness/checks.py langcheck guardcheck` only those and what they need. It shows nothing on the screen. What each one said is in
+`runs/checks`. What can't be checked on a PC isn't passed over: the summary says `skipped` and why. GitHub runs the same for every push and
+every pull request (`.github/workflows/checks.yml`), without the game and without Steam; the summary is on the page of the run, the
+rest in its `checks-output`. A new check that needs no game goes into `JOBS` in harness/checks.py. Each one is described further down.
+The workflows name the actions they use by commit, with the version behind it: to update one, change both.
 
 `python harness/qc.py test steam` checks the Multiplayer screen and Steam lobby hosting with one copy (joining
 needs a second Steam account, so that part is tested with a friend). `python harness/qc.py test all` launches two copies of the game side by side and checks presence, the
