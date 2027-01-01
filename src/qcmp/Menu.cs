@@ -244,15 +244,16 @@ internal static unsafe partial class Menu
                     : Tr("Host this world and invite your Steam friends.");
                 items.Add((Tr("Host a game"), () => _view = View.HostChoice));
                 if (inMenu) items.Add((Tr("Join by IP address"), () => _view = View.Join));
-                foreach (var (_, name, lobby) in Session.Friends)
-                    items.Add((Trf($"Join {name}"), () => Session.Join(lobby, name)));
+                foreach (var (friend, name, lobby) in Session.Friends)
+                    items.Add((Trf($"Join {name}"), () => Session.Join(lobby, name, friend)));
                 break;
             case Session.Phase.CreatingLobby:
                 status = Tr("Creating a Steam lobby...");
                 break;
             case Session.Phase.Hosting:
                 status = ErrorLine + Trf($"Hosting. {Players(net!)}") + (inMenu ? "\n" + Tr("Start or continue a game: friends join your world.") : "");
-                items.Add((Tr("Invite friends"), Session.Invite));
+                if (Session.Findable) items.Add((Tr("Invite friends"), Session.Invite));
+                else status += "\n" + Tr("Steam can't be reached right now: nobody new finds this game until it is back, and everyone in it plays on. If Steam was closed, friends can only join again once you have restarted the game.");
                 items.Add((Tr("Stop hosting"), Session.Leave));
                 break;
             case Session.Phase.JoiningLobby:

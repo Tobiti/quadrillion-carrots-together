@@ -294,7 +294,7 @@ def say_heard(pid: int) -> None:
         pass  # it hangs or is gone already
 
 
-CANT_COME = {"LooseKeyTaken"}  # this version of the game has no loose keys
+CANT_COME = {"LooseKeyTaken", "Lobby"}  # this version of the game has no loose keys; only games that play over Steam say it, with two accounts
 
 
 def never_came(log: str) -> list[str]:

@@ -51,6 +51,7 @@ internal sealed class Peer
     public string? PlayerId;          // whose inventory is its own (Players.cs)
     public readonly Dictionary<string, byte[]> Shared = []; // what it was told the others have (CarryOn.cs)
     public bool SharesLoot;           // host side: it asked for the boss's shared carrots (Loot.cs)
+    public ulong ToldLobby;           // host side: the Steam lobby it was told that this game is in (Session.cs)
     public Bundle Bundle = new();     // host side: what goes to it at the end of this frame (Net._toHost is the client's)
 }
 
@@ -553,8 +554,6 @@ internal sealed class Net : IDisposable
         foreach (var p in Peers.Values) if (p.EndPoint == ep) return p;
         return null;
     }
-
-    public bool Has(ulong ep) => PeerAt(ep) != null;
 
     /// <summary>Host: a place that is kept goes to someone else only if there is no other, and first that of whoever is away longest.</summary>
     private byte? FreeId()

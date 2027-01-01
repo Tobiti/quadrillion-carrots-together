@@ -184,6 +184,9 @@ It also finds what only a part of the mod looks up that may be missing (`Groups.
 `dotnet run -c Release --project harness/linkcheck` checks the connection without the game: events over a network that loses and
 reorders packets, how late they are, who knows whom after joining, that the poses of boxes, robots and creatures come out as they
 went in, what a host's frame costs with many friends, and that the carrot check puts right what is wrong and nothing else.
+`dotnet run -c Release --project harness/lobbycheck` checks who is in which Steam lobby (`Lobby.cs`) with a made-up Steam that drops out,
+answers late, never or with an error, and comes back: the host makes one lobby anew and not two, the friends come along, nobody is left in one
+that isn't wanted any more, and no game that runs is ended by it. What the real Steam does with one account is in `test steam`.
 `dotnet run -c Release --project harness/guardcheck [World.bin ...]` checks what the mod lets through from other PCs, without the
 game. All events and streams stand in one table, `Messages.cs`: who may say it, whether the host passes it on, what happens to it while
 the world is loading, what is done if two players do it at once, which file applies it, and what it is made of. A new one needs its number

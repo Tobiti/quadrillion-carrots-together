@@ -24,7 +24,7 @@ internal enum Ev : byte
     Explosion = 73, PropTakeAsk = 74, PropTaken = 75, PropPlaced = 76, PropInstallAsk = 77, PropInstalled = 78, PropRefused = 79,
     BeaconPlaced = 80, CarrotMoved = 81, CarrotAsk = 82, CarrotBlock = 83, CarrotWant = 84, CarrotRestore = 85, WildCarrotWoke = 86,
     LootShare = 87, LootAsk = 88, LootTaken = 89, Tweaks = 90, Emotes = 91, Mods = 92, LootMoved = 93,
-    CarrotLate = 94, CarrotUnsold = 95, CarrotNews = 96, InvShare = 97,
+    CarrotLate = 94, CarrotUnsold = 95, CarrotNews = 96, InvShare = 97, Lobby = 102,
 }
 
 /// <summary>The streams: what goes on all the time, where the newest counts and one that gets lost doesn't matter.</summary>
@@ -89,7 +89,7 @@ internal enum Twice : byte
 /// <summary>Who applies it: the file of that name, and no other.</summary>
 internal enum By : byte
 {
-    Sync, Join, Players, Chat, Tweaks, EmoteNode, ModsTalk, CarrotCheck,
+    Sync, Session, Join, Players, Chat, Tweaks, EmoteNode, ModsTalk, CarrotCheck,
     World, Interactables, Creatures, Boss, Taken, Flight, Loot, Boxes, Robots, Elevators, Propellers, Beacons, Expansion, Objectives, Wallet,
 }
 
@@ -242,6 +242,7 @@ internal static class Messages
         new(Ev.PropRefused, FromHost, Hold, CatchUp, No, By.Propellers, [I32, U8, U8]),
 
         // between the players, and the mods
+        new(Ev.Lobby, FromHost, Now, CatchUp, No, By.Session, [I32, I32]), // the two halves of the Steam lobby's number
         new(Ev.Chat, Everyone, Now, CatchUp, No, By.Chat, [Text]),
         new(Ev.Tweaks, ViaHost, Now, CatchUp, No, By.Tweaks, [Rest]),
         new(Ev.Emotes, ViaHost, Now, CatchUp, No, By.EmoteNode, [Rest]),

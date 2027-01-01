@@ -962,7 +962,7 @@ def _click_or_press(proc, ctl, label: str, phase: str, check) -> dict:
 
 def test_steam(keep: bool = False) -> bool:
     """One copy in Steam mode: the Multiplayer panel shows on the main and pause menus, hosting creates a Steam
-    lobby (with our lobby data and the relay network up), invites open, and stopping cleans up.
+    lobby (with our lobby data and the relay network up), a new one when that one is lost, invites open, and stopping cleans up.
     A second copy can't join: it's the same Steam account, so the real join needs a friend."""
     tag = "steam"
     run = qc.RUNS / tag
@@ -1002,7 +1002,8 @@ def test_steam(keep: bool = False) -> bool:
         mp = s["mp"]
         _log(f"hosting: lobby={mp['lobby']} members={mp.get('lobby_members')} relay={mp['relay_status']} "
              f"callbacks={mp['steam_callbacks']}")
-        check(mp["lobby"] != "0" and mp.get("lobby_qcmp") == "1", "Steam lobby created with qcmp=1 lobby data")
+        data = mp.get("lobby_data") or {}
+        check(mp["lobby"] != "0" and mp.get("lobby_in") and data.get("qcmp") == "1" and data.get("host_id") == mp["my_steam_id"], f"Steam lobby created with its data: {sorted(data)}")
         check(mp.get("lobby_members") == 1, "we are the only lobby member")
         check(mp["steam_callbacks"] > 0, "our dispatch hook sees Steam callbacks")
         check("Invite friends" in mp["panel_buttons"] and "Stop hosting" in mp["panel_buttons"], "panel switches to Invite / Stop")
@@ -1020,6 +1021,16 @@ def test_steam(keep: bool = False) -> bool:
         check("Invite friends" in s["mp"]["panel_buttons"], "pause menu shows the panel while hosting")
         time.sleep(1)
         winshot.capture_png(win, str(run / "pause.png"))
+
+        # Steam has the host out of its lobby and doesn't say so, as it can be after its connection broke. Nobody else was in it, so it is
+        # gone: the real Steam refuses to let the host in again, and there has to be a new one, in which a friend would find the same.
+        first = s["mp"]
+        h.call("mp_lose_lobby")
+        s = h.wait_for(lambda s: not s["mp"]["lobby_in"] and "Invite friends" not in s["mp"]["panel_buttons"], "the loss of the lobby noticed", timeout=25)
+        check("Steam can't be reached" in s["mp"]["panel_status"] and not s["mp"]["error"], "only the Multiplayer screen says so")
+        s = h.wait_for(lambda s: s["mp"]["lobby_in"] and "Invite friends" in s["mp"]["panel_buttons"], "another lobby", timeout=70)
+        check(s["mp"]["lobby"] != first["lobby"] and s["mp"]["lobby_data"] == data and s["mp"]["lobby_members"] == 1, "a new lobby with the same data, and we are in it")
+        check(s["mp"]["phase"] == "Hosting" and s["net"]["role"] == "host" and "Stop hosting" in s["mp"]["panel_buttons"], "hosting went on all the time")
         h.call("mp_press", label="Invite friends")  # opens the Steam overlay (only visible when launched by Steam)
 
         s = _click_or_press(p, h, "Stop hosting", "Idle", check)
