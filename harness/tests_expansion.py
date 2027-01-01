@@ -321,7 +321,6 @@ def test_trio(keep: bool = False) -> bool:
                 check(not diff, f"{what} the same for all three after the {tag}'s turn {diff[:600]}")
 
         # The boss's carrots for everyone: whoever hits it, all three see them; whoever picks some up, they go for the two others.
-        h.call("tweaks", set={"boss_carrots": 1})
         home = h.call("boss")["home"]
         for (_, ctl), x in zip(players, (14, -14, 20)):
             ctl.call("teleport", pos=[home[0] + x, home[1] + 2, home[2]])
@@ -515,8 +514,8 @@ def _landed(*ctls) -> list[dict]:
 
 
 def test_bossloot(keep: bool = False) -> bool:
-    """The host's boss_carrots: off, each player's hits knock out carrots of their own; on, everyone sees the same ones, and
-    each can be picked up once."""
+    """Whoever hits the boss, everyone sees the same carrots fall, and each can be picked up once. What a player on 1.0.2 hits
+    still falls for them alone."""
     ok = True
 
     def check(good, what):
@@ -526,6 +525,7 @@ def test_bossloot(keep: bool = False) -> bool:
 
     hp, cp, h, c = start_pair()
     carried = lambda ctl: ctl.call("state")["world"]["carrots"]
+    loose_own = lambda ctl: sum(_loot(ctl)[k] for k in ("own", "own_flying"))
 
     def hits(ctl):
         """Knocks carrots out of the boss. Returns how many its field counts for it."""
@@ -550,27 +550,14 @@ def test_bossloot(keep: bool = False) -> bool:
         time.sleep(1.5)
         h.call("boss_wake")
 
-        # Off, as it always was.
-        for who, other, tag in ((c, h, "client"), (h, c, "host")):
-            mine, theirs = (sum(_loot(ctl)[k] for k in ("own", "own_flying")) for ctl in (who, other))
-            hits(who)
-            time.sleep(2)
-            mine2, theirs2 = (sum(_loot(ctl)[k] for k in ("own", "own_flying")) for ctl in (who, other))
-            check(mine2 > mine and theirs2 <= theirs, f"off, the {tag} hits: {mine} -> {mine2} loose carrots there, {theirs} -> {theirs2} for the other")
-        x, y = _loot(h), _loot(c)
-        check(not x["shared"] and not y["shared"] and not x["sharers"] and not y["host_shares"], "off: none is shared")
-
-        # On, while they play.
-        h.call("tweaks", set={"boss_carrots": 1})
-        check(tests._wait(lambda: _loot(h)["sharers"] == 1 and _loot(c)["host_shares"], 5, 0.2), "on: the client asks for them")
-        own = _loot(c)["own"]
+        check(tests._wait(lambda: _loot(h)["sharers"] == 1 and _loot(c)["host_shares"], 5, 0.2), "the client asks for them")
         for who, tag in ((c, "client"), (h, "host")):
             before = _pids(h)
             pulled = hits(who)
             time.sleep(1.5)
             a, b = (_pids(ctl) - before for ctl in (h, c))
-            check(a and len(a ^ b) <= len(a) // 10, f"on, the {tag} hits: {len(a)} new ones on the host, {len(b)} on the client (field: {pulled})")
-        check(_loot(c)["own"] <= own, "on: none fell for the client alone")
+            check(a and len(a ^ b) <= len(a) // 10, f"the {tag} hits: {len(a)} new ones on the host, {len(b)} on the client (field: {pulled})")
+        check(not any(loose_own(ctl) for ctl in (h, c)), "none fell for one of them alone")
 
         # Out of the arena: the boss calms down and nobody hits it.
         for ctl, side in ((h, 1), (c, -1)):
@@ -621,18 +608,17 @@ def test_bossloot(keep: bool = False) -> bool:
         x, y = _loot(h), _loot(c)
         check(x["known"] == len(x["shared"]) and y["known"] == len(y["shared"]), f"every one is looked after: {x['known']} and {y['known']}")
 
-        # Off again: those that are there stay for everyone.
-        h.call("tweaks", set={"boss_carrots": 0})
-        pick = sorted(_landed(h, c)[0])[:2]
-        c.call("loot_take", pids=pick, timeout_ms=15000)
-        check(_gone(pick, h), "off again: one the client picks up still goes for the host")
+        # A player on 1.0.2 never asks for them: what they hit falls in their own game.
+        h.call("loot", forget=True, timeout_ms=15000)
+        for ctl, side in ((h, 1), (c, -1)):
+            ctl.call("teleport", pos=[home[0] + side * 14, home[1] + 2, home[2]])
+        before = _pids(h)
+        hits(c)
+        time.sleep(1)
+        check(loose_own(c) and not loose_own(h) and not _pids(h) - before, f"a client on 1.0.2 hits: {loose_own(c)} for them alone, {len(_pids(h) - before)} new ones on the host")
     except Exception as e:  # noqa: BLE001
         check(False, repr(e))
     finally:
-        try:
-            h.call("tweaks", set={"boss_carrots": 0})
-        except Exception:  # noqa: BLE001
-            pass
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")
@@ -641,7 +627,7 @@ def test_bossloot(keep: bool = False) -> bool:
 
 def test_bossjoin(keep: bool = False) -> bool:
     """A player joins in the middle of the boss's fight, then leaves: their boss follows the host's, then goes on alone.
-    With the host's boss_carrots on they get the carrots that lie there, each once."""
+    They get its carrots that lie there, each once."""
     ok = True
 
     def fail(why):
@@ -657,7 +643,6 @@ def test_bossjoin(keep: bool = False) -> bool:
         h.call("teleport", pos=[home[0] + 14, home[1] + 2, home[2]])
         time.sleep(1.5)
         h.call("boss_wake")
-        h.call("tweaks", set={"boss_carrots": 1})
         tests._wait(lambda: h.call("boss")["phase"] == "Fighting", 40)
         for _ in range(4):
             h.call("boss_hit", damage=150)
@@ -700,20 +685,6 @@ def test_bossjoin(keep: bool = False) -> bool:
         if not _gone(pick, h) or h.call("state")["world"]["carrots"] != n:
             fail("what the joiner picks up is still there for the host")
 
-        # What fell before the host shared them may lie in the joiner's world as well: it stays the host's own.
-        h.call("tweaks", set={"boss_carrots": 0})
-        tests._wait(lambda: h.call("boss")["phase"] == "Fighting", 40)
-        h.call("boss_hit", damage=150)
-        time.sleep(2)
-        before = _pids(h)
-        h.call("tweaks", set={"boss_carrots": 1})
-        time.sleep(1)
-        x = _loot(h)
-        new = {s["pid"] for s in x["shared"]} - before
-        _log(f"shared again: {x['own'] + x['own_flying']} from in between stay the host's own, {len(new)} new shared ones")
-        if not x["own"] + x["own_flying"] or new:
-            fail("what lay there before the option was on is shared, though the joiner may have it already")
-
         def look(b):
             return (f"{b['phase']}, {_dist(b['pos'][::2], home[::2]):.1f} m from home, {b['pos'][1] - home[1]:.1f} m above it, "
                     f"agent {b['agent']}, on the ground {b['on_ground']}, fights {b['fighting']}")
@@ -734,10 +705,6 @@ def test_bossjoin(keep: bool = False) -> bool:
         c.call("teleport", pos=[home[0] + 250, home[1] + 40, home[2]])
         time.sleep(3)
         leave("in mid-jump, far away", lambda b: b["flying"] and b["pos"][1] > home[1] + 8, lambda b: b["phase"] == "Waiting")
-        y = _loot(h)
-        _log(f"the joiner left: {y['own'] + y['own_flying']} are still the host's own, {len(y['shared']) - len(x['shared'])} more for everyone")
-        if y["own"] + y["own_flying"] or len(y["shared"]) <= len(x["shared"]):
-            fail("what stayed the host's own isn't for those who join later, though nobody has copies any more")
         if h.call("boss")["scale"] != 1:
             fail("the host's boss still counts the player who left")
         c.call("teleport", pos=[home[0] - 14, home[1] + 2, home[2]])

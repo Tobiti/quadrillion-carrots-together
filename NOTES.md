@@ -33,8 +33,7 @@ is game-derived and stays out of the repository.
   A wild carrot that wakes is told too (whom it runs at, from where); each game runs the chase, that player's game says when it goes off.
 - Boss (Boss.cs): the host runs it (same position trick, another target every 8 s); clients follow phase, pose, animation
   and health, and send their hits. Health stays in the game's own units: hits are divided by 1.5^(players-1) (players: the host's boss_players at most), so the save
-  and the health bar need no change. Carrots knocked out have no save id, so they exist only in the hitter's game, unless the
-  host's `boss_carrots` is on. A client's boss has the phase of a fight but not the coroutine the game runs it with. Who leaves
+  and the health bar need no change. Carrots knocked out have no save id (next point). A client's boss has the phase of a fight but not the coroutine the game runs it with. Who leaves
   gets both sorted by the game itself: out of a jump to the ground (`BossShockwaveAttack.dth`), then on its way home (`drg`),
   from where `Update` starts a new fight if the player is near. Left in Fighting without one it stands still for good.
 - Shared boss carrots (Loot.cs, events 87-89 and 93): every spill (`SpawnPhysicalCarrots`) runs in the host's game, and the
@@ -42,9 +41,8 @@ is game-derived and stays out of the repository.
   CarrotManagerBurst read, build 27552034), keeps it from the air to the chunk and back, and saves loose carrots without it.
   So a joiner empties `DroppedCarrots` and `PendingDrops` of the world it got and asks for the list. Each game compares five times a
   second which of the ids it still has; gone = picked up here, the host grants or refuses it, a refused one leaves the inventory
-  again. The options packet (90) says at its end whether the host shares; 1.0.2 doesn't read that and never asks, so its hits
-  still go through `EvBossLoot`. Turned on in the middle of a game, what lies there stays the host's own (id -999) if
-  someone is in the world, who may have a copy from joining.
+  again. The options packet (90) says at its end that the host shares (1.0.2.1 had a setting for it); 1.0.2 doesn't read that and
+  never asks, so its hits still go through `EvBossLoot`.
 - Lever for lost carrots (Lever.cs): `WorldService.ReplantLostCarrots` plants what lies around, then the cargo of boxes and
   robots, then what is missing (`Pulled` - sold - pending sales - `GetCarrotCargoByField` - lying), then dead mandragoras. The
   others' carrots are added to that cargo. A carrot that is planted again can't be told by the carrot check, so the host drops

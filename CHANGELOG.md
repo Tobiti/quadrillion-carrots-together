@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2.2 (2027-01-01)
+
+Plays together with 1.0.2 and 1.0.2.1.
+
+- The carrots knocked out of the boss are now always there for everyone, and each can be picked up once. The setting
+  `boss_carrots` is gone; the line can stay in qcmp.ini and does nothing.
+
 ## 1.0.2.1 (2026-12-31)
 
 Plays together with 1.0.2, but everyone needs it to have all of this. Made in the fork Tobiti/quadrillion-carrots-together;
