@@ -119,7 +119,7 @@ def test_worlds(keep: bool = False) -> bool:
         # 2. Something is dug, then the host starts a new world while the friend is in the old one.
         at = h.call("state")["player"]["pos"]
         c.call("dig", pos=[at[0], at[1], at[2] + 6.0], radius=2.5)
-        time.sleep(3)
+        _all_landed(h, c)
         ok &= _check(_dug(h) > 0, f"dug in the first world: {_dug(h)}")
         _to_menu(h, "host")
         ok &= _check(_joined(c.call("state")), "the friend plays on while the host is at its menu")
@@ -437,7 +437,7 @@ def test_handover(keep: bool = False) -> bool:
         time.sleep(1.5)
         a, b = h.call("robot_carry", id=rid), c.call("robot_carry", id=rid)
         _log(f"both lift it: host {a}, client {b}")
-        time.sleep(2)
+        _wait(lambda: _robots(h)[0][rid]["carried"] and not _robots(c)[0][rid]["carried"], 5)
         hr, cr = _robots(h)[0][rid], _robots(c)[0][rid]
         ok &= _check(hr["carried"] and not cr["carried"], f"only the host has it (host {hr['carried']}, client {cr['carried']})")
         h.call("teleport", pos=[hr["pos"][0] + 6, hr["pos"][1] + 0.5, hr["pos"][2]])
@@ -558,7 +558,7 @@ def test_alone(keep: bool = False) -> bool:
             for dx, dz in ((3, 0), (-3, 0), (0, 3), (0, -3)):
                 h.call("dig", pos=[s["pos"][0] + dx, s["pos"][1] - 0.3, s["pos"][2] + dz], radius=2.0, impulse=6)
                 time.sleep(1)
-            time.sleep(8)
+            _all_landed(h, c)
             a, b = _robots(h)[1], _robots(c)[1]
             _log(f"thrown at the sell point: sold by the host {a['carrot_sales']}, by the client {b['carrot_sales']}, refused there {b['carrot_sales_blocked']}")
             ok &= _check(a["carrot_sales"] > 0 and b["carrot_sales_blocked"] > 0, "carrots landed on it on both sides")

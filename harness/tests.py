@@ -333,6 +333,7 @@ def _carrots_converge(h, c, what: str, timeout: float = 10.0) -> bool:
 def test_carrots(keep: bool = False) -> bool:
     """Carrots dug up in one world disappear from the other; pulled counters match."""
     import math
+    from tests_worlds import _all_landed
     global NEAR
     ok = True
     hp, cp, h, c = start_pair()
@@ -352,7 +353,7 @@ def test_carrots(keep: bool = False) -> bool:
             ctl.call("dig", pos=spot, radius=2.0)
             _log(f"{who} dug at {[round(v, 1) for v in spot]}")
             _log(f"  {who} now: {[(m['name'], m['collected']) for m in ctl.call('carrots')['managers']]}")
-            time.sleep(3)  # carrots fly before they count as dug up
+            _all_landed(h, c)  # before that they don't count as dug up
             ok &= _carrots_converge(h, c, f"after {who} digs")
         # A blast that every game plays for itself, as those of the boss's carrots: a little apart, each digs up some the other
         # doesn't. They are told: nothing for the carrot check to do.
@@ -512,6 +513,7 @@ def _new_game(ctl, name: str) -> None:
 def test_join(keep: bool = False) -> bool:
     """A client that starts later loads the host's world (with progress already made) and stays in sync, also when the
     host's game saves by itself just before and just after the save made for the client."""
+    from tests_worlds import _all_landed
     global NEAR
     ok = True
     qc.kill_all()
@@ -528,7 +530,7 @@ def test_join(keep: bool = False) -> bool:
         h.call("earn", amount=50)
         h.call("field_add", id=35, amount=4)
         h.call("dig", pos=[NEAR[0], NEAR[1], NEAR[2] + 6.0], radius=2.5)
-        time.sleep(4)
+        _all_landed(h)
         hw = _world(h)
         _log(f"host progress before join: coins={hw['coins']} carrots={_carrots(h)}")
 
@@ -554,7 +556,7 @@ def test_join(keep: bool = False) -> bool:
         c.call("earn", amount=3)
         ok &= _converge(h, c, lambda w: w.get("coins"), "coins after client earns 3")
         c.call("dig", pos=[NEAR[0] + 3.0, NEAR[1], NEAR[2] + 6.0], radius=2.0)
-        time.sleep(3)
+        _all_landed(h, c)
         ok &= _carrots_converge(h, c, "after client digs")
         for i, (tag, proc) in enumerate((("host", hp), ("client", cp))):
             winshot.capture_png(winshot.main_window(proc.pid), str(qc.RUNS / tag / "join.png"))

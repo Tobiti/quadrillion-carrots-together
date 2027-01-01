@@ -64,7 +64,7 @@ def _reveal(h, c, fid) -> bool:
         for ctl, x in ((h, a), (c, b)):
             if not x.get("box_open"):
                 ctl.call("prop_box", field=fid)
-        time.sleep(2)
+        _wait(lambda: _pf(h, fid).get("prop") and _pf(c, fid).get("prop"), 2, 0.3)
     a, b = _pf(h, fid), _pf(c, fid)
     _log(f"field {fid} box: host {a}; client {b}")
     return bool(a.get("prop") and b.get("prop"))
@@ -251,7 +251,7 @@ def _step_back(viewer, carrier) -> None:
 
 def test_robotcollect(keep: bool = False) -> bool:
     """Carrots the client knocks out and leaves lying get collected by the host's robots, and vanish for both."""
-    from tests_movers import _flight
+    from tests_movers import _flight, _landed
     ok = True
     hp, cp, h, c = start_pair()
     try:
@@ -287,8 +287,7 @@ def test_robotcollect(keep: bool = False) -> bool:
         res = c.call("pull_drop", pos=fp, radius=40, count=8, timeout_ms=30000)
         at = res.get("at") or fp
         _log(f"client knocked out {res.get('pulled')} carrots in field {fid} (robot {pick[0][:8]}'s zone): {res}")
-        time.sleep(6)
-        a, b = _flight(c, at), _flight(h, at)
+        a, b = _landed(c, h, at)
         _log(f"lying: client {a['lying']} host {b['lying']}")
         ok &= _check(a["lying"] > 0 and a["lying"] == b["lying"], "they lie on both sides")
         start = b["lying"]
@@ -296,7 +295,7 @@ def test_robotcollect(keep: bool = False) -> bool:
         c.call("teleport", pos=[at[0] - 30, at[1] + 1, at[2] - 30])
         t0, gone = time.time(), False
         while time.time() - t0 < 150:
-            time.sleep(10)
+            time.sleep(3)
             lying = _flight(h, at)["lying"]
             ents = {r["id"]: r for r in h.call("entities", timeout_ms=15000)["robots"]}
             states = [(ents[i]["state"], round(_dist(ents[i]["pos"], at))) for i in bought if i in ents]

@@ -142,19 +142,20 @@ def test_expansion(keep: bool = False) -> bool:
             at = a["wild"][wild[0]]["field"]
             h.call("teleport", pos=[at[0] + 200, at[1] + 60, at[2]])  # each game brings up those near its own player
             c.call("teleport", pos=[at[0] - 3, at[1] + 2, at[2]])
-            time.sleep(6)
-            if not _things(c)["wild"][wild[0]]["live"]:
+            if not tests._wait(lambda: _things(c)["wild"][wild[0]]["live"], 10):
                 _log("FAIL: no exploding carrot for a client far from the host")
                 ok = False
             for ctl, dx in ((h, 3), (c, -3)):
                 ctl.call("teleport", pos=[at[0] + dx, at[1] + 2, at[2]])
-            time.sleep(6)
-            x, y = _things(h)["wild"], _things(c)["wild"]
-            both = [i for i in wild if x[i]["live"] and y[i]["live"]]
+
+            def up() -> list:
+                x, y = _things(h)["wild"], _things(c)["wild"]
+                return [i for i in wild if x[i]["live"] and y[i]["live"]]
+            both = tests._wait(up, 10)
             _log(f"exploding carrots up for both: {len(both)}")
             if both:
                 c.call("expansion_hit", kind="wild", id=both[0])
-                time.sleep(2)
+                tests._wait(lambda: not _things(h)["wild"][both[0]]["live"] and not _things(c)["wild"][both[0]]["live"], 5)
                 x, y = _things(h)["wild"][both[0]], _things(c)["wild"][both[0]]
                 _log(f"set off by the client: host {x} client {y}")
                 if x["live"] or y["live"]:
