@@ -135,15 +135,15 @@ internal static unsafe partial class Sync
         // may lose packets at any time, so what was missed comes again.
         if (_join != JoinState.Idle || WorldBusy()) return;
         using var r = new BinaryReader(new MemoryStream(payload));
-        switch (r.ReadByte())
+        switch ((StreamKind)r.ReadByte())
         {
-            case StreamBoxes: OnBoxStream(origin, r); break;
-            case StreamRobots: OnRobotStream(origin, r); break;
-            case StreamCreatures: OnCreatureStream(origin, r); break;
-            case StreamWallet: OnWalletStream(origin, r); break;
-            case StreamElevators: OnElevatorStream(origin, r); break;
-            case StreamCarrots: OnCarrotStream(origin, r); break;
-            case StreamBoss: OnBossStream(origin, r); break;
+            case StreamKind.Boxes: OnBoxStream(origin, r); break;
+            case StreamKind.Robots: OnRobotStream(origin, r); break;
+            case StreamKind.Creatures: OnCreatureStream(origin, r); break;
+            case StreamKind.Wallet: OnWalletStream(origin, r); break;
+            case StreamKind.Elevators: OnElevatorStream(origin, r); break;
+            case StreamKind.Carrots: OnCarrotStream(origin, r); break;
+            case StreamKind.Boss: OnBossStream(origin, r); break;
         }
     }
 

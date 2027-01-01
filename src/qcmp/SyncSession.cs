@@ -92,8 +92,8 @@ internal static unsafe partial class Sync
         var res = new List<byte[]>();
         foreach (var p in RobotsByKey.Values)
             if (p.CarriedBy != Nobody && Il2Cpp.Target(p.Handle) is var robot && Unity.Alive(robot))
-                res.Add(Packet(EvRobotCarry, w => { w.Write(RobotId(robot)); w.Write(p.CarriedBy); }));
-        foreach (var (field, by) in _propAway) res.Add(Packet(EvPropTaken, w => { w.Write(field); w.Write(by); }));
+                res.Add(Packet(Ev.RobotCarry, w => { w.Write(RobotId(robot)); w.Write(p.CarriedBy); }));
+        foreach (var (field, by) in _propAway) res.Add(Packet(Ev.PropTaken, w => { w.Write(field); w.Write(by); }));
         return res;
     }
 

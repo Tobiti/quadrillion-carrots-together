@@ -12,8 +12,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvRaftReleased = (Ev)50, EvBridgePopped = (Ev)51, EvTargetShattered = (Ev)52, EvWildCarrotGone = (Ev)53,
-        EvWildCarrotWoke = (Ev)86;
 
     private static nint _raftClass, _raftRelease, _raftReleaseOrig, _bridgeClass, _bridgePop, _bridgePopOrig, _targetClass, _targetShatter,
         _targetShatterOrig, _wildClass, _wildDie, _wildDieOrig, _wildExplode, _wildExplodeOrig, _wildWake, _wildWakeOrig, _activateWild;
@@ -69,7 +67,7 @@ internal static unsafe partial class Sync
     {
         bool before = *(byte*)(self + _raftReleasedOff) != 0;
         float res = ((delegate* unmanaged<nint, float, nint, float>)_raftReleaseOrig)(self, damage, method);
-        try { if (!before && *(byte*)(self + _raftReleasedOff) != 0) SendWorld(EvRaftReleased, w => w.Write(SaveId(self))); }
+        try { if (!before && *(byte*)(self + _raftReleasedOff) != 0) SendWorld(Ev.RaftReleased, w => w.Write(SaveId(self))); }
         catch (Exception e) { Log.Error("FallingRaft hook", e); }
         return res;
     }
@@ -81,7 +79,7 @@ internal static unsafe partial class Sync
         try
         {
             bool left = balloon == *(nint*)(self + _bridgeLeftOff);
-            if (popped != 0) SendWorld(EvBridgePopped, w => { w.Write(SaveId(self)); w.Write(left); });
+            if (popped != 0) SendWorld(Ev.BridgePopped, w => { w.Write(SaveId(self)); w.Write(left); });
         }
         catch (Exception e) { Log.Error("BalloonBridge hook", e); }
         return popped;
@@ -92,7 +90,7 @@ internal static unsafe partial class Sync
     {
         bool before = *(byte*)(self + _targetShatteredOff) != 0;
         ((delegate* unmanaged<nint, byte, nint, void>)_targetShatterOrig)(self, now, method);
-        try { if (now != 0 && !before) SendWorld(EvTargetShattered, w => w.Write(SaveId(self))); }
+        try { if (now != 0 && !before) SendWorld(Ev.TargetShattered, w => w.Write(SaveId(self))); }
         catch (Exception e) { Log.Error("ShatterableTarget hook", e); }
     }
 
@@ -109,7 +107,7 @@ internal static unsafe partial class Sync
             var robot = *(nint*)(self + _wildRobotOff);
             byte me = _net.MyId;
             var at = Pos(self);
-            SendWorld(EvWildCarrotWoke, w => { w.Write(id); w.Write(me); WriteVec(w, at); w.Write(robot == 0 ? "" : RobotId(robot)); });
+            SendWorld(Ev.WildCarrotWoke, w => { w.Write(id); w.Write(me); WriteVec(w, at); w.Write(robot == 0 ? "" : RobotId(robot)); });
         }
         catch (Exception e) { Log.Error("ExplosiveCarrot woken hook", e); }
     }
@@ -158,7 +156,7 @@ internal static unsafe partial class Sync
             if (first && _net != null && !was)
             {
                 if (byBoss) BossCarrotEnds(self, explodes);
-                else if (WildId(self) is { } id) SendWorld(EvWildCarrotGone, w => { w.Write(id); w.Write(explodes); });
+                else if (WildId(self) is { } id) SendWorld(Ev.WildCarrotGone, w => { w.Write(id); w.Write(explodes); });
             }
         }
         catch (Exception e) { Log.Error("ExplosiveCarrot hook", e); }
@@ -180,7 +178,7 @@ internal static unsafe partial class Sync
     {
         switch (kind)
         {
-            case EvRaftReleased:
+            case Ev.RaftReleased:
             {
                 var raft = Find(_raftClass, r.ReadString(), "raft");
                 if (raft == 0 || *(byte*)(raft + _raftReleasedOff) != 0) return true;
@@ -188,7 +186,7 @@ internal static unsafe partial class Sync
                 Il2Cpp.Invoke(_raftRelease, raft, (nint)(&damage));
                 return true;
             }
-            case EvBridgePopped:
+            case Ev.BridgePopped:
             {
                 var bridge = Find(_bridgeClass, r.ReadString(), "balloon bridge");
                 bool left = r.ReadBoolean();
@@ -196,14 +194,14 @@ internal static unsafe partial class Sync
                 if (balloon != 0) Il2Cpp.Invoke(_bridgePop, bridge, balloon); // the game ignores one already popped
                 return true;
             }
-            case EvTargetShattered:
+            case Ev.TargetShattered:
             {
                 var target = Find(_targetClass, r.ReadString(), "target");
                 byte now = 1;
                 if (target != 0 && *(byte*)(target + _targetShatteredOff) == 0) Il2Cpp.Invoke(_targetShatter, target, (nint)(&now));
                 return true;
             }
-            case EvWildCarrotWoke:
+            case Ev.WildCarrotWoke:
             {
                 var id = r.ReadString();
                 byte target = r.ReadByte();
@@ -229,7 +227,7 @@ internal static unsafe partial class Sync
                 }
                 return true;
             }
-            case EvWildCarrotGone:
+            case Ev.WildCarrotGone:
             {
                 var id = r.ReadString();
                 bool explodes = r.ReadBoolean();

@@ -11,14 +11,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    // Event ids 60-79 belong to Flight.cs, Boxes.cs and Robots.cs (things that move on their own), 34 and 50-59 to
-    // Expansion.cs and Boss.cs, 26-29 to Objectives.cs.
-    private enum Ev : byte { CoinsDelta = 1, FieldCollect = 2, CarrotDug = 4, // each needs a rule in Guard.cs
-        WorldRequest = 10, WorldSnapshot = 11, WorldChunk = 12, WorldDone = 13,
-        GateUnlocked = 20, ChestOpened = 21, FieldKeyClaimed = 22, LooseKeyTaken = 23, ToolUnlocked = 24, UpgradeUnlocked = 25,
-        DoorState = 40, HingeDoorState = 41, CoinPileTaken = 42, SellPointUnlocked = 43, TeleportStoneActivated = 44,
-        ChainStoneActivated = 45, RabbitHoleFed = 46, GreatGateOpened = 47, SafeOpened = 48 }
-
     private static Net? _net;
     private static bool _applyingRemote;
 
@@ -121,7 +113,7 @@ internal static unsafe partial class Sync
         _fieldWatch.Clear(); // nobody looked since the last session
         ForgetLootSession();
         net.OnEvent = OnEvent;
-        net.ShouldRelay = p => !NotRelayed(p) && p[0] is not (Tweaks.EvTweaks or EmoteNode.Event or Mods.Event); // these only ever come from the host itself
+        net.ShouldRelay = p => !NotRelayed(p) && (Ev)p[0] is not (Ev.Tweaks or Ev.Emotes or Ev.Mods); // these only ever come from the host itself
         net.OnStream = OnStream;
         net.OnReconnected = OnHostReconnected;
         Emotes.Start(net);

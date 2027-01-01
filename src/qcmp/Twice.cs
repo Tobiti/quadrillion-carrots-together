@@ -45,7 +45,7 @@ internal static unsafe partial class Sync
             // Each mandragora given gives an ultimate point.
             case Ev.TeleportStoneActivated or Ev.ChainStoneActivated or Ev.RabbitHoleFed: d.Mandragoras = -1; d.Ultimate = 1; break;
             case Ev.UpgradeUnlocked: d.Ultimate = -_ultimatePaid; break;
-            case Ev.ChestOpened or Ev.CoinPileTaken or Ev.ToolUnlocked or Ev.SellPointUnlocked or EvRobotPurchased: break;
+            case Ev.ChestOpened or Ev.CoinPileTaken or Ev.ToolUnlocked or Ev.SellPointUnlocked or Ev.RobotPurchased: break;
             default: return;
         }
         Deeds.Add(d);
@@ -55,7 +55,7 @@ internal static unsafe partial class Sync
     private static void CheckTwice(byte origin, byte[] payload)
     {
         if (Deeds.Count == 0 || _net == null || origin >= _net.MyId
-            || (Ev)payload[0] is Ev.CarrotDug or Ev.CoinsDelta or Ev.FieldCollect or EvCarrotMoved or EvCarrotTaken) return; // most of what comes in, and never a deed
+            || (Ev)payload[0] is Ev.CarrotDug or Ev.CoinsDelta or Ev.FieldCollect or Ev.CarrotMoved or Ev.CarrotTaken) return; // most of what comes in, and never a deed
         foreach (var d in Deeds)
             if (!d.Lost && d.Event.AsSpan().SequenceEqual(payload)) { d.Lost = true; return; }
     }
@@ -67,7 +67,7 @@ internal static unsafe partial class Sync
         // The game takes or gives the coins in the same frame, some before and some after what they are for.
         foreach (var d in Deeds)
             d.Coins ??= d.Kind is Ev.ChestOpened or Ev.CoinPileTaken ? _frameCoinsGot
-                : d.Kind is Ev.ToolUnlocked or Ev.UpgradeUnlocked or Ev.SellPointUnlocked or EvRobotPurchased ? _frameCoinsPaid : 0;
+                : d.Kind is Ev.ToolUnlocked or Ev.UpgradeUnlocked or Ev.SellPointUnlocked or Ev.RobotPurchased ? _frameCoinsPaid : 0;
         if (Deeds.Count > 0)
         {
             var inv = Inventory();

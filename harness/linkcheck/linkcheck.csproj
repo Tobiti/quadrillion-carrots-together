@@ -15,6 +15,7 @@
     <Compile Include="../../src/qcmp/Bundle.cs" />
     <Compile Include="../../src/qcmp/Transport.cs" />
     <Compile Include="../../src/qcmp/Guard.cs" />
+    <Compile Include="../../src/qcmp/Messages.cs" />
     <Compile Include="../../src/qcmp/Door.cs" />
     <Compile Include="../../src/qcmp/Poses.cs" />
     <Compile Include="../../src/qcmp/CarrotView.cs" />

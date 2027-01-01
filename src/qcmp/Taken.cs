@@ -2,12 +2,12 @@ namespace Qcmp;
 
 /// <summary>
 /// Whose is a carrot that several players take at the same moment? One is taken when it leaves the world: into a bag, a robot,
-/// a sell point, out of the ground or off it. Every game does that at once and then tells the others (EvCarrotTaken), who take it
+/// a sell point, out of the ground or off it. Every game does that at once and then tells the others (Ev.CarrotTaken), who take it
 /// out of their world. Until then another game can have taken the same one.
 /// The host decides: the first it hears of has it, and its own player at once. Nobody waits for that. Whoever was too late has one
 /// carrot of that field too many, and as all carrots of a field are worth the same, any of them will do:
 /// 1. They sold it while it moved: the host takes back the coins and what the field counted for it, in every game.
-/// 2. Else their game hears of it (EvCarrotLate) and takes one out of their bag.
+/// 2. Else their game hears of it (Ev.CarrotLate) and takes one out of their bag.
 /// 3. None left there: it was sold since, or is in a box or with a friend, and will be sold there. Then one is paid back as in 1.
 /// What the host stores of their inventory goes without that carrot from the start, so it doesn't come back when they leave before
 /// they have heard of it.
@@ -16,7 +16,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvCarrotTaken = (Ev)61, EvCarrotLate = (Ev)94, EvCarrotUnsold = (Ev)95;
 
     /// <summary>The carrots that left this world for good, and who took them (Nobody: not known).</summary>
     private static readonly Dictionary<(nint manager, int pid), byte> GoneForAll = new();
@@ -63,7 +62,7 @@ internal static unsafe partial class Sync
             return false;
         }
         GoneForAll[(manager, pid)] = MyId;
-        Send(EvCarrotTaken, w => { w.Write(name); w.Write(pid); w.Write(field); w.Write(coins); });
+        Send(Ev.CarrotTaken, w => { w.Write(name); w.Write(pid); w.Write(field); w.Write(coins); });
         _tookSinceReport = true;
         return true;
     }
@@ -80,14 +79,14 @@ internal static unsafe partial class Sync
 
     private static bool ApplyTakenEvent(byte origin, Ev kind, BinaryReader r)
     {
-        if (kind == EvCarrotTaken)
+        if (kind == Ev.CarrotTaken)
         {
             var (name, pid, field, coins) = (r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadSingle());
             _told.Add((origin, name, pid, field, coins));
             if (coins == 0) NowInBagOf(origin, name, pid, field);
         }
-        else if (kind == EvCarrotLate) ToGiveBack.Add((r.ReadInt32(), r.ReadInt32()));
-        else if (kind == EvCarrotUnsold) CountUnsold(r.ReadInt32(), r.ReadInt32());
+        else if (kind == Ev.CarrotLate) ToGiveBack.Add((r.ReadInt32(), r.ReadInt32()));
+        else if (kind == Ev.CarrotUnsold) CountUnsold(r.ReadInt32(), r.ReadInt32());
         else return false;
         return true;
     }
@@ -225,7 +224,7 @@ internal static unsafe partial class Sync
         int no = ++_lateNo;
         // Their reports come after what they took (StoreInventory), so the next one has it in the bag, and the last one hadn't.
         if (peer.PlayerId is { } id) Late.Add(new LateCarrot { No = no, Field = field, Player = id });
-        _net.SendEventTo(player, Packet(EvCarrotLate, w => { w.Write(no); w.Write(field); }));
+        _net.SendEventTo(player, Packet(Ev.CarrotLate, w => { w.Write(no); w.Write(field); }));
     }
 
     /// <summary>This player has a carrot too many of each of these fields.</summary>
@@ -274,7 +273,7 @@ internal static unsafe partial class Sync
     private static void Unsell(int field, float coins, int n = 1)
     {
         CarrotsUnsold += n;
-        if (_net != null && InHostsWorld) _net.SendEvent(Packet(EvCarrotUnsold, w => { w.Write(field); w.Write(n); }));
+        if (_net != null && InHostsWorld) _net.SendEvent(Packet(Ev.CarrotUnsold, w => { w.Write(field); w.Write(n); }));
         CountUnsold(field, n);
         _coinsOwed += coins;
     }

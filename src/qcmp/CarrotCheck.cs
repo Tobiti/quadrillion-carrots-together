@@ -13,8 +13,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvCarrotMoved = (Ev)81, EvCarrotAsk = (Ev)82, EvCarrotBlock = (Ev)83, EvCarrotWant = (Ev)84, EvCarrotRestore = (Ev)85, EvCarrotNews = (Ev)96;
-    private const byte StreamCarrots = 6;
 
     private static nint _restoreLoose, _dugSaveClass;
     private static int _dynCollectedOff, _dynPosOff, _dynRotOff, _dynScaleOff, _dynFieldOff, _chunkRotationOff, _chunkScaleOff, _chunkFieldIdOff, _bitsetChunksOff, _bitsetCountOff, _bitsetWordsOff;
@@ -207,7 +205,7 @@ internal static unsafe partial class Sync
                     GoneForAll.Remove((m, pid));
                     if (f.kind != Follow.Moved) continue;
                     var pose = PoseAt(at.chunk, at.index);
-                    Send(EvCarrotMoved, w => { w.Write(name); w.Write(pid); WritePose(w, pose); });
+                    Send(Ev.CarrotMoved, w => { w.Write(name); w.Write(pid); WritePose(w, pose); });
                     CarrotsMovedSent++;
                 }
                 else if (Took(m, name, pid, f.field))
@@ -433,7 +431,7 @@ internal static unsafe partial class Sync
         int n = 0, room = CarrotNews.Most;
         using (var w = new BinaryWriter(ms))
         {
-            w.Write(StreamCarrots);
+            w.Write((byte)StreamKind.Carrots);
             w.Write((byte)0);
             foreach (var (m, name) in ManagerEntries().Take(255))
             {
@@ -487,13 +485,13 @@ internal static unsafe partial class Sync
     }
 
     private static void Ask(string name, int from, int to, List<(int key, uint hash)> ours) =>
-        _net!.SendEvent(Packet(EvCarrotAsk, w => { w.Write(name); w.Write(from); w.Write(to); WriteHashes(w, ours); }));
+        _net!.SendEvent(Packet(Ev.CarrotAsk, w => { w.Write(name); w.Write(from); w.Write(to); WriteHashes(w, ours); }));
 
     /// <summary>The check's own messages, between one client and the host. True when it was one.</summary>
     private static bool OnCarrotCheck(byte origin, Ev kind, BinaryReader r)
     {
-        if (kind is not (EvCarrotAsk or EvCarrotNews or EvCarrotBlock or EvCarrotWant or EvCarrotRestore)) { _messageNo++; return false; }
-        bool fromClient = kind is EvCarrotAsk or EvCarrotWant;
+        if (kind is not (Ev.CarrotAsk or Ev.CarrotNews or Ev.CarrotBlock or Ev.CarrotWant or Ev.CarrotRestore)) { _messageNo++; return false; }
+        bool fromClient = kind is Ev.CarrotAsk or Ev.CarrotWant;
         if (_net == null || _net.IsHost != fromClient || (!fromClient && origin != 0)) return true;
         if (fromClient ? _loadingDepth > 0 || WorldBusy() : !CanCheck()) return true;
         var name = r.ReadString();
@@ -501,12 +499,12 @@ internal static unsafe partial class Sync
         if (m == 0) return true;
         switch (kind)
         {
-            case EvCarrotAsk:
+            case Ev.CarrotAsk:
                 if (_asks.Count < 200) _asks.Add((origin, name, r.ReadInt32(), r.ReadInt32(), ReadHashes(r).DistinctBy(h => h.key).ToDictionary(h => h.key, h => h.hash)));
                 break;
-            case EvCarrotNews: foreach (var (key, hash) in ReadHashes(r)) CheckOf(name).Doubts.Answer(key, hash); break;
-            case EvCarrotBlock: FixBlock(m, name, r.ReadInt32(), r.ReadInt32(), CarrotView.Read(r)); break;
-            case EvCarrotWant:
+            case Ev.CarrotNews: foreach (var (key, hash) in ReadHashes(r)) CheckOf(name).Doubts.Answer(key, hash); break;
+            case Ev.CarrotBlock: FixBlock(m, name, r.ReadInt32(), r.ReadInt32(), CarrotView.Read(r)); break;
+            case Ev.CarrotWant:
             {
                 TakeTold(); // not one that someone just took
                 var wanted = new HashSet<int>();
@@ -516,11 +514,11 @@ internal static unsafe partial class Sync
                 {
                     GoneForAll.Remove((m, pid));
                     var pose = PoseAt(chunk, index);
-                    _net.SendEventTo(origin, Packet(EvCarrotRestore, w => { w.Write(name); w.Write(pid); WritePose(w, pose); }));
+                    _net.SendEventTo(origin, Packet(Ev.CarrotRestore, w => { w.Write(name); w.Write(pid); WritePose(w, pose); }));
                 }
                 break;
             }
-            case EvCarrotRestore:
+            case Ev.CarrotRestore:
             {
                 int pid = r.ReadInt32();
                 var pose = ReadPose(r);
@@ -543,14 +541,14 @@ internal static unsafe partial class Sync
                 uint ours = CarrotView.Hash(view[key]);
                 if (ours == h) { hashes.Add((key, ours)); continue; } // the news of it got lost
                 var block = CarrotView.Steady(key, view, c.Looks.Before);
-                _net!.SendEventTo(origin, Packet(EvCarrotBlock, w => { w.Write(name); w.Write(key); w.Write(from); CarrotView.Write(w, block); }));
+                _net!.SendEventTo(origin, Packet(Ev.CarrotBlock, w => { w.Write(name); w.Write(key); w.Write(from); CarrotView.Write(w, block); }));
                 _blocksSent++;
             }
         else
             for (int key = from, end = Math.Max(view.End, theirs.Count == 0 ? 0 : theirs.Keys.Max() + 1); key <= to && key < end; key++)
                 if (CarrotView.Hash(view[key]) is var ours && ours != theirs.GetValueOrDefault(key)) hashes.Add((key, ours));
         foreach (var part in hashes.Chunk(HashesPerMessage))
-            _net!.SendEventTo(origin, Packet(EvCarrotNews, w => { w.Write(name); WriteHashes(w, part); }));
+            _net!.SendEventTo(origin, Packet(Ev.CarrotNews, w => { w.Write(name); WriteHashes(w, part); }));
     }
 
     /// <summary>Client: puts right what differs from the host's block and can't be a message on its way.</summary>
@@ -596,7 +594,7 @@ internal static unsafe partial class Sync
             if (done.Count < 6) done.Add($"{pid} {what}");
         }
         int removed = ghosts.Count > 0 ? RemoveFromChunks(m, ghosts, everywhere: true).Count : 0;
-        if (want.Count > 0) _net!.SendEvent(Packet(EvCarrotWant, w =>
+        if (want.Count > 0) _net!.SendEvent(Packet(Ev.CarrotWant, w =>
         {
             w.Write(name); w.Write((ushort)want.Count);
             foreach (var pid in want) w.Write(pid);

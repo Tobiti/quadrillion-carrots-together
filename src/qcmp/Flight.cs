@@ -10,7 +10,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvCarrotBlast = (Ev)60, EvExplosion = (Ev)73;
 
     // Grenade explosions (launcher, cluster grenades, air strikes) play their flash and bang through
     // WorldService.PlayExplosionVfx(position, normal, radius); the carrots they knock out already travel as a blast.
@@ -189,7 +188,7 @@ internal static unsafe partial class Sync
         {
             if (_net == null || _applyingRemote || _loadingDepth > 0) return;
             Vec3 p = *pos, n = *normal;
-            Send(EvExplosion, w => { w.Write(p.X); w.Write(p.Y); w.Write(p.Z); w.Write(n.X); w.Write(n.Y); w.Write(n.Z); w.Write(radius); w.Write(sound); });
+            Send(Ev.Explosion, w => { w.Write(p.X); w.Write(p.Y); w.Write(p.Z); w.Write(n.X); w.Write(n.Y); w.Write(n.Z); w.Write(radius); w.Write(sound); });
             ExplosionsSent++;
         }
         catch (Exception e) { Log.Error("PlayExplosionVfx hook", e); }
@@ -205,7 +204,7 @@ internal static unsafe partial class Sync
             {
                 var name = ManagerName(self);
                 var p = *pos;
-                Send(EvCarrotBlast, w =>
+                Send(Ev.CarrotBlast, w =>
                 {
                     w.Write(name); w.Write(p.X); w.Write(p.Y); w.Write(p.Z);
                     w.Write(radius); w.Write(impulse); w.Write(up); w.Write(torque); w.Write(damage);
@@ -311,7 +310,7 @@ internal static unsafe partial class Sync
     {
         switch (kind)
         {
-            case EvCarrotBlast:
+            case Ev.CarrotBlast:
             {
                 var name = r.ReadString();
                 var pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
@@ -323,7 +322,7 @@ internal static unsafe partial class Sync
                 BlastsReplayed++;
                 return true;
             }
-            case EvExplosion:
+            case Ev.Explosion:
             {
                 var p = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
                 var n = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
@@ -335,7 +334,7 @@ internal static unsafe partial class Sync
                 ExplosionsShown++;
                 return true;
             }
-            case EvCarrotMoved:
+            case Ev.CarrotMoved:
             {
                 var name = r.ReadString();
                 int pid = r.ReadInt32();

@@ -14,8 +14,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvBoxSpawn = (Ev)62, EvBoxDespawn = (Ev)63, EvBoxOwner = (Ev)64, EvBoxTable = (Ev)65;
-    private const byte StreamBoxes = 1;
 
     private sealed class NetBox
     {
@@ -130,7 +128,7 @@ internal static unsafe partial class Sync
             Register(box, id, MyId);
             Vec3 p = *pos; Quat q = *rot;
             var fields = ByField(box);
-            Send(EvBoxSpawn, w =>
+            Send(Ev.BoxSpawn, w =>
             {
                 w.Write(id); w.Write(p.X); w.Write(p.Y); w.Write(p.Z); w.Write(q.X); w.Write(q.Y); w.Write(q.Z); w.Write(q.W);
                 w.Write(amount); WriteInts(w, fields);
@@ -162,7 +160,7 @@ internal static unsafe partial class Sync
                 else BoxGone(id, MyId, *(int*)(box + _boxAmountOff), ByField(box));
                 _emptied = default;
                 Unregister(box);
-                if (!_applyingRemote && _net != null) Send(EvBoxDespawn, w => { w.Write(id); w.Write(sold); });
+                if (!_applyingRemote && _net != null) Send(Ev.BoxDespawn, w => { w.Write(id); w.Write(sold); });
             }
         }
         catch (Exception e) { Log.Error("DespawnCarrotBox hook", e); }
@@ -191,7 +189,7 @@ internal static unsafe partial class Sync
         int id = nb.Id, amount = *(int*)(box + _boxAmountOff);
         byte me = MyId, flags = BoxFlags(box);
         var fields = ByField(box);
-        Send(EvBoxOwner, w => { w.Write(id); w.Write(me); w.Write(amount); WriteInts(w, fields); w.Write(flags); });
+        Send(Ev.BoxOwner, w => { w.Write(id); w.Write(me); w.Write(amount); WriteInts(w, fields); w.Write(flags); });
         nb.SentFlags = 255; // and where it is at once, as after any change: who had it before waits for that (TakeBackBoxes)
     }
 
@@ -324,7 +322,7 @@ internal static unsafe partial class Sync
     private static byte[] BoxTablePacket()
     {
         var boxes = WorldBoxes();
-        return Packet(EvBoxTable, w =>
+        return Packet(Ev.BoxTable, w =>
         {
             w.Write((ushort)boxes.Count);
             foreach (var b in boxes)
@@ -341,7 +339,7 @@ internal static unsafe partial class Sync
     {
         switch (kind)
         {
-            case EvBoxSpawn:
+            case Ev.BoxSpawn:
             {
                 int id = r.ReadInt32();
                 var p = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
@@ -362,7 +360,7 @@ internal static unsafe partial class Sync
                 BoxesSpawnedRemotely++;
                 return true;
             }
-            case EvBoxDespawn:
+            case Ev.BoxDespawn:
             {
                 int id = r.ReadInt32();
                 bool sold = r.ReadBoolean();
@@ -383,7 +381,7 @@ internal static unsafe partial class Sync
                 if (world != 0 && Unity.Alive(box)) Il2Cpp.Invoke(_despawnBox, world, box);
                 return true;
             }
-            case EvBoxOwner:
+            case Ev.BoxOwner:
             {
                 int id = r.ReadInt32();
                 byte owner = r.ReadByte();
@@ -415,7 +413,7 @@ internal static unsafe partial class Sync
                 }
                 return true;
             }
-            case EvBoxTable:
+            case Ev.BoxTable:
             {
                 int n = r.ReadUInt16();
                 var boxes = WorldBoxes();
@@ -522,7 +520,7 @@ internal static unsafe partial class Sync
             }
         }
         if (outgoing == null) return;
-        foreach (var packet in Poses.Packets(StreamBoxes, outgoing, 40, static (b, w) => b.Write(w))) _net.SendStream(packet);
+        foreach (var packet in Poses.Packets((byte)StreamKind.Boxes, outgoing, 40, static (b, w) => b.Write(w))) _net.SendStream(packet);
     }
 
     private static void OnBoxStream(byte origin, BinaryReader r)

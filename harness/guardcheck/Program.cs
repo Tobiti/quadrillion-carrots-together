@@ -3,7 +3,6 @@
 // Every message the mod sends has to pass, and must not pass from the wrong player, cut short or with broken numbers.
 // Give it saved worlds of your own to see that they pass too.
 using System.Text;
-using System.Text.RegularExpressions;
 using Qcmp;
 
 int bad = 0;
@@ -218,18 +217,11 @@ Check(!Event(2, 20, w => w.Raw(6, 0xFF)), "a text that never says how long it is
 
 // ---------------------------------------------------------------- does every message in the code have a rule?
 
-var src = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/qcmp"));
-if (!Directory.Exists(src)) src = Path.GetFullPath("src/qcmp");
-var code = string.Join("\n", Directory.GetFiles(src, "*.cs").Where(f => Path.GetFileName(f) != "Guard.cs").Select(File.ReadAllText));
-var ids = Regex.Matches(code, @"\(Ev\)(\d+)").Select(m => int.Parse(m.Groups[1].Value)).ToHashSet();
-ids.UnionWith(Regex.Matches(Regex.Match(code, @"enum Ev : byte \{(.*?)\}", RegexOptions.Singleline).Groups[1].Value, @"\w+ = (\d+)").Select(m => int.Parse(m.Groups[1].Value)));
-foreach (Match line in Regex.Matches(code, @"const byte [^;]*\b(?:Ev[A-Z]\w*|Event) = [^;]*;"))
-    ids.UnionWith(Regex.Matches(line.Value, @"\b(?:Ev[A-Z]\w*|Event) = (\d+)").Select(m => int.Parse(m.Groups[1].Value)));
-var streamIds = Regex.Matches(code, @"const byte Stream\w+ = (\d+)").Select(m => int.Parse(m.Groups[1].Value)).ToHashSet();
+var ids = Enum.GetValues<Ev>().Select(e => (byte)e).ToHashSet();
 var missing = ids.Where(i => events.All(m => m.Kind != i)).Order().ToList();
-var gone = events.Select(m => (int)m.Kind).Distinct().Where(i => !ids.Contains(i)).Order().ToList();
-Check(ids.Count > 50 && missing.Count == 0 && gone.Count == 0, $"all {ids.Count} events in the code are checked here{(missing.Count > 0 ? ", but not " + string.Join(", ", missing) : "")}{(gone.Count > 0 ? "; no longer there: " + string.Join(", ", gone) : "")}");
-Check(streamIds.SetEquals(streams.Select(m => (int)m.Kind)), $"all {streamIds.Count} streams in the code are checked here");
+var gone = events.Select(m => m.Kind).Distinct().Where(i => !ids.Contains(i)).Order().ToList();
+Check(missing.Count == 0 && gone.Count == 0, $"all {ids.Count} events in the code are checked here{(missing.Count > 0 ? ", but not " + string.Join(", ", missing) : "")}{(gone.Count > 0 ? "; no longer there: " + string.Join(", ", gone) : "")}");
+Check(Enum.GetValues<StreamKind>().Select(s => (byte)s).ToHashSet().SetEquals(streams.Select(m => m.Kind)), $"all {streams.Length} streams in the code are checked here");
 
 // ---------------------------------------------------------------- worlds
 

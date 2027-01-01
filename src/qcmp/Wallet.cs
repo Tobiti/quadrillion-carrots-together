@@ -9,7 +9,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const byte StreamWallet = 4;
     private const long WalletEveryMs = 2000;
     private static long _nextWalletMs;
     public static long WalletFixes;
@@ -29,7 +28,7 @@ internal static unsafe partial class Sync
         {
             if (p.EndPoint == null) continue;
             var ms = new MemoryStream(16);
-            using (var w = new BinaryWriter(ms)) { w.Write(StreamWallet); w.Write(p.Link.LastOut); w.Write(coins); }
+            using (var w = new BinaryWriter(ms)) { w.Write((byte)StreamKind.Wallet); w.Write(p.Link.LastOut); w.Write(coins); }
             _net.SendStreamTo(p.Id, ms.ToArray());
         }
     }

@@ -10,9 +10,6 @@ namespace Qcmp;
 /// </summary>
 internal static class Tweaks
 {
-    /// <summary>Client to host: empty, "send me your values". Host to clients: one float per gameplay option.</summary>
-    public const byte EvTweaks = 90;
-
     private static float[] _own = Option.Defaults();
     private static float[]? _host;                      // client: what the host sent
     private static float[] _active = Vanilla();
@@ -68,12 +65,13 @@ internal static class Tweaks
         if (robots) Sync.ReapplyRobotSpeed();
     }
 
+    /// <summary>Host to clients: one float per gameplay option. Empty, from a client: "send me your values".</summary>
     private static byte[] Packet()
     {
         var ms = new MemoryStream();
         using (var w = new BinaryWriter(ms))
         {
-            w.Write(EvTweaks);
+            w.Write((byte)Ev.Tweaks);
             for (int i = Option.FirstGameplay; i <= Option.LastGameplay; i++) w.Write(_active[i]);
         }
         return ms.ToArray();
@@ -85,7 +83,7 @@ internal static class Tweaks
     {
         if (Session.Net is not { IsHost: false, Connected: true } net || _asked == (net, net.Reconnects)) return;
         _asked = (net, net.Reconnects);
-        net.SendEvent([EvTweaks]);
+        net.SendEvent([(byte)Ev.Tweaks]);
     }
 
     public static void Receive(byte origin, BinaryReader r)

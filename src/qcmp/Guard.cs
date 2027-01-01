@@ -31,7 +31,7 @@ internal static class Guard
     /// <summary>Bytes. As big as the reliable link makes its packets: that goes over the internet and Steam's relays in one piece.</summary>
     public const int MaxBundle = 1150;
 
-    /// <summary>An event of player "from" (0 = the host). The numbers are those of Sync.Ev and the Ev constants beside it.</summary>
+    /// <summary>An event of player "from" (0 = the host). The numbers are those of Ev in Messages.cs.</summary>
     public static bool Event(byte from, ReadOnlySpan<byte> payload)
     {
         var r = new In(payload);

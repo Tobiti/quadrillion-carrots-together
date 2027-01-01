@@ -15,7 +15,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvBeaconPlaced = (Ev)80;
 
     private static nint _beaconClass, _beaconPlaceOrig, _beaconSpawn, _beaconTryPlace, _beaconFeedback, _beaconGetIsPlaced,
         _beaconGetPosition, _placeMethod;
@@ -71,7 +70,7 @@ internal static unsafe partial class Sync
             if (_net != null && !_applyingRemote)
             {
                 var p = *pos;
-                Send(EvBeaconPlaced, w => WriteVec(w, p));
+                Send(Ev.BeaconPlaced, w => WriteVec(w, p));
                 if (client && InHostsWorld) BeaconUnheard.Enqueue(p);
                 BeaconsSent++;
                 Log.Info($"beacon: placed at {p.X:0.0},{p.Y:0.0},{p.Z:0.0}");
@@ -82,9 +81,9 @@ internal static unsafe partial class Sync
 
     private static bool ApplyBeaconEvent(byte origin, Ev kind, BinaryReader r)
     {
-        if (kind != EvBeaconPlaced) return false;
+        if (kind != Ev.BeaconPlaced) return false;
         var place = ReadVec(r);
-        if (_net!.IsHost) _net.SendEventTo(origin, Packet(EvBeaconPlaced, w => WriteVec(w, place)));
+        if (_net!.IsHost) _net.SendEventTo(origin, Packet(Ev.BeaconPlaced, w => WriteVec(w, place)));
         else if (BeaconUnheard.TryPeek(out var own))
         {
             if (own.DistanceTo(place) == 0) BeaconUnheard.Dequeue();

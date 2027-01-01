@@ -16,8 +16,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvPropTakeAsk = (Ev)74, EvPropTaken = (Ev)75, EvPropPlaced = (Ev)76,
-        EvPropInstallAsk = (Ev)77, EvPropInstalled = (Ev)78, EvPropRefused = (Ev)79;
     public const byte ToolPropeller = 254;
 
     private static nint _propellerClass, _propBoxClass, _robotInstallProp, _propSpawnPickup, _propConsume, _fieldNotifyProp,
@@ -165,7 +163,7 @@ internal static unsafe partial class Sync
                 if (ok != 0)
                 {
                     _propCarrier[fid] = MyId;
-                    Send(EvPropTaken, w => { w.Write(fid); w.Write(MyId); });
+                    Send(Ev.PropTaken, w => { w.Write(fid); w.Write(MyId); });
                     Log.Info($"propeller of field {fid}: picked up here");
                 }
                 return ok;
@@ -175,7 +173,7 @@ internal static unsafe partial class Sync
             if (now < _propAskUntil) return 0;
             _propAskUntil = now + 2f;
             if (_placePending != 0 && _placeField == fid) SendPlaced(); // before asking for it again
-            Send(EvPropTakeAsk, w => { w.Write(fid); w.Write(MyId); });
+            Send(Ev.PropTakeAsk, w => { w.Write(fid); w.Write(MyId); });
             PropTakesAsked++;
             Log.Info($"propeller of field {fid}: asking the host to pick it up");
             return 0;
@@ -200,7 +198,7 @@ internal static unsafe partial class Sync
                 {
                     _propUsedHere = true; // the game uses up our propeller next: not a put-down
                     if (fid >= 0) _propCarrier.Remove(fid);
-                    Send(EvPropInstalled, w => { w.Write(rid); w.Write(fid); w.Write(MyId); });
+                    Send(Ev.PropInstalled, w => { w.Write(rid); w.Write(fid); w.Write(MyId); });
                     PropInstallsDone++;
                     Log.Info($"robot {rid}: propeller fitted here");
                 }
@@ -210,7 +208,7 @@ internal static unsafe partial class Sync
             float now = Unity.RealTime;
             if (now < _propAskUntil) return 0;
             _propAskUntil = now + 2f;
-            Send(EvPropInstallAsk, w => { w.Write(rid); w.Write(fid); w.Write(MyId); });
+            Send(Ev.PropInstallAsk, w => { w.Write(rid); w.Write(fid); w.Write(MyId); });
             PropInstallsAsked++;
             Log.Info($"robot {rid}: asking the host to fit the propeller from field {fid}");
             return 0; // keep it in hand until the host says yes
@@ -242,7 +240,7 @@ internal static unsafe partial class Sync
             if (p == 0) continue;
             var pos = Unity.GetPosition(Unity.ComponentTransform(p));
             ShowFieldPropeller(fid, pos);
-            Send(EvPropPlaced, w => { w.Write(fid); w.Write(MyId); w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z); });
+            Send(Ev.PropPlaced, w => { w.Write(fid); w.Write(MyId); w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z); });
             Log.Info($"propeller of field {fid}: its carrier left");
         }
     }
@@ -297,7 +295,7 @@ internal static unsafe partial class Sync
         if (p != 0 && Unity.Alive(p) && *(byte*)(p + _propCarriedOff) == 0 && *(byte*)(p + _propInstalledOff) == 0)
         {
             var pos = Unity.GetPosition(Unity.ComponentTransform(p));
-            Send(EvPropPlaced, w => { w.Write(f); w.Write(MyId); w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z); });
+            Send(Ev.PropPlaced, w => { w.Write(f); w.Write(MyId); w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z); });
             PropPlacesSent++;
             Log.Info($"propeller of field {f}: put down here");
         }
@@ -314,11 +312,11 @@ internal static unsafe partial class Sync
 
     private static bool ApplyPropellerEvent(Ev kind, BinaryReader r)
     {
-        if (!_propInit) return kind >= EvPropTakeAsk && kind <= EvPropRefused;
+        if (!_propInit) return kind >= Ev.PropTakeAsk && kind <= Ev.PropRefused;
         var net = _net!;
         switch (kind)
         {
-            case EvPropTakeAsk:
+            case Ev.PropTakeAsk:
             {
                 int fid = r.ReadInt32(); byte by = r.ReadByte();
                 if (!net.IsHost) return true;
@@ -328,7 +326,7 @@ internal static unsafe partial class Sync
                     && Il2Cpp.Target(_myPropHandle) != p && *(byte*)(p + _propInstalledOff) == 0;
                 if (!free)
                 {
-                    SendFromHost(EvPropRefused, w => { w.Write(fid); w.Write(by); w.Write((byte)0); });
+                    SendFromHost(Ev.PropRefused, w => { w.Write(fid); w.Write(by); w.Write((byte)0); });
                     PropTakesRefused++;
                     Log.Info($"propeller of field {fid}: player {by} is too late");
                     return true;
@@ -336,12 +334,12 @@ internal static unsafe partial class Sync
                 _propCarrier[fid] = by;
                 _propAway[fid] = by;
                 HideFieldPropeller(fid);
-                SendFromHost(EvPropTaken, w => { w.Write(fid); w.Write(by); });
+                SendFromHost(Ev.PropTaken, w => { w.Write(fid); w.Write(by); });
                 PropTakesGranted++;
                 Log.Info($"propeller of field {fid}: given to player {by}");
                 return true;
             }
-            case EvPropTaken:
+            case Ev.PropTaken:
             {
                 int fid = r.ReadInt32(); byte by = r.ReadByte();
                 if (by == MyId)
@@ -361,7 +359,7 @@ internal static unsafe partial class Sync
                     {
                         // Hands full meanwhile: put it back where it was, for everyone.
                         var pos = p != 0 ? Unity.GetPosition(Unity.ComponentTransform(p)) : default;
-                        SendFromHost(EvPropPlaced, w => { w.Write(fid); w.Write(MyId); w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z); });
+                        SendFromHost(Ev.PropPlaced, w => { w.Write(fid); w.Write(MyId); w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z); });
                     }
                     Log.Info($"propeller of field {fid}: the host gave it to us ({(ok ? "picked up" : "hands full")})");
                     return true;
@@ -372,7 +370,7 @@ internal static unsafe partial class Sync
                 Log.Info($"propeller of field {fid}: player {by} has it");
                 return true;
             }
-            case EvPropPlaced:
+            case Ev.PropPlaced:
             {
                 int fid = r.ReadInt32(); byte by = r.ReadByte();
                 var pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
@@ -383,7 +381,7 @@ internal static unsafe partial class Sync
                 Log.Info($"propeller of field {fid}: player {by} put it down at {pos.X:0.0},{pos.Y:0.0},{pos.Z:0.0}");
                 return true;
             }
-            case EvPropInstallAsk:
+            case Ev.PropInstallAsk:
             {
                 var rid = r.ReadString(); int fid = r.ReadInt32(); byte by = r.ReadByte();
                 if (!net.IsHost) return true;
@@ -396,18 +394,18 @@ internal static unsafe partial class Sync
                     ok = ((delegate* unmanaged<nint, nint, byte>)_robotTryInstallPropOrig)(robot, 0);
                 if (ok == 0)
                 {
-                    SendFromHost(EvPropRefused, w => { w.Write(fid); w.Write(by); w.Write((byte)1); });
+                    SendFromHost(Ev.PropRefused, w => { w.Write(fid); w.Write(by); w.Write((byte)1); });
                     PropInstallsRefused++;
                     Log.Info($"robot {rid}: refused player {by}'s propeller (has one already, or can't take one now)");
                     return true;
                 }
                 UseUpPropeller(fid);
-                SendFromHost(EvPropInstalled, w => { w.Write(rid); w.Write(fid); w.Write(by); });
+                SendFromHost(Ev.PropInstalled, w => { w.Write(rid); w.Write(fid); w.Write(by); });
                 PropInstallsDone++;
                 Log.Info($"robot {rid}: fitted player {by}'s propeller");
                 return true;
             }
-            case EvPropInstalled:
+            case Ev.PropInstalled:
             {
                 var rid = r.ReadString(); int fid = r.ReadInt32(); byte by = r.ReadByte();
                 var robot = FindRobot(rid);
@@ -432,7 +430,7 @@ internal static unsafe partial class Sync
                 Log.Info($"robot {rid}: propeller fitted by player {by}");
                 return true;
             }
-            case EvPropRefused:
+            case Ev.PropRefused:
             {
                 int fid = r.ReadInt32(); byte by = r.ReadByte(); byte what = r.ReadByte();
                 if (by != MyId) return true;

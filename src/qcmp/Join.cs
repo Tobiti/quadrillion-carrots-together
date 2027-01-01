@@ -14,7 +14,6 @@ internal static unsafe partial class Sync
     private const int ChunkSize = 1000;
     /// <summary>More than any world (they are a few MB): a bad host can't make us unpack or collect without end.</summary>
     private const int MaxWorldBytes = 256 * 1024 * 1024;
-    private const Ev EvWorldPad = (Ev)14;
     /// <summary>Tests only (control "tune": join_pad_kb): filler sent with the world, as if it were that much bigger.</summary>
     public static int JoinPadKb;
 
@@ -388,7 +387,7 @@ internal static unsafe partial class Sync
                 for (int k = 0; k < padKb * 1024 / ChunkSize; k++)
                 {
                     rng.NextBytes(filler);
-                    _net!.SendEventTo(id, Packet(EvWorldPad, w => w.Write(filler)));
+                    _net!.SendEventTo(id, Packet(Ev.WorldPad, w => w.Write(filler)));
                 }
             }
             _net!.SendEventTo(id, Packet(Ev.WorldDone, w => { w.Write(data.Length); w.Write(Fnv(data)); }));
@@ -449,22 +448,22 @@ internal static unsafe partial class Sync
                     Log.Info($"join: player {origin} wants the world");
                 }
                 return true;
-            case (Ev)Chat.EvChat:
+            case Ev.Chat:
                 Chat.Receive(origin, r);
                 return true;
-            case (Ev)EvInvAssign:
+            case Ev.InvAssign:
                 OnInvAssign(r);
                 return true;
-            case (Ev)EvInvReport:
+            case Ev.InvReport:
                 OnInvReport(origin, r);
                 return true;
-            case (Ev)Tweaks.EvTweaks:
+            case Ev.Tweaks:
                 Tweaks.Receive(origin, r);
                 return true;
-            case (Ev)Mods.Event:
+            case Ev.Mods:
                 Mods.Receive(origin, payload);
                 return true;
-            case (Ev)EmoteNode.Event:
+            case Ev.Emotes:
                 Emotes.Node.Receive(origin, payload);
                 return true;
             case Ev.WorldSnapshot:
@@ -473,7 +472,7 @@ internal static unsafe partial class Sync
                 _incoming = new MemoryStream();
                 JoinStatus = "receiving";
                 return true;
-            case EvWorldPad:
+            case Ev.WorldPad:
                 return true;
             case Ev.WorldChunk:
                 if (_join != JoinState.Receiving || _incoming == null) return true;
@@ -531,7 +530,7 @@ internal static unsafe partial class Sync
         if (_join is JoinState.Receiving or JoinState.Loading)    // newer than the snapshot: replay after loading
         {
             // Blows and noises of a fight are over by then; the next stream shows where the boss is.
-            if (kind is not (EvBossWave or EvBossEffect or EvBossCarrotOut or EvBossCarrotEnded)) _buffered.Add((origin, payload));
+            if (kind is not (Ev.BossWave or Ev.BossEffect or Ev.BossCarrotOut or Ev.BossCarrotEnded)) _buffered.Add((origin, payload));
             return true;
         }
         return false;

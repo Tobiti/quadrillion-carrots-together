@@ -17,6 +17,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Using Include="Qcmp.Lang" Static="true" />
-    <Compile Include="..\..\src\qcmp\Mods.cs;..\..\src\qcmp\Lang.cs;..\..\src\qcmp\ModsApi.cs;..\..\src\qcmp\ModsTalk.cs;..\..\src\qcmp\ContentFiles.cs;..\..\src\qcmp\ModEmotes.cs;..\..\src\qcmp\Hooks.cs;..\..\src\qcmp\Log.cs;..\..\src\qcmp\Reliable.cs" />
+    <Compile Include="..\..\src\qcmp\Mods.cs;..\..\src\qcmp\Lang.cs;..\..\src\qcmp\ModsApi.cs;..\..\src\qcmp\ModsTalk.cs;..\..\src\qcmp\ContentFiles.cs;..\..\src\qcmp\ModEmotes.cs;..\..\src\qcmp\Hooks.cs;..\..\src\qcmp\Messages.cs;..\..\src\qcmp\Log.cs;..\..\src\qcmp\Reliable.cs" />
   </ItemGroup>
 </Project>
