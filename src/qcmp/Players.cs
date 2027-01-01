@@ -205,13 +205,16 @@ internal static unsafe partial class Sync
 
     private static int _wsSalesOff, _wsFieldsOff, _saleAmountOff, _saleFieldsOff;
 
+    /// <summary>The fields in the order of ByField.</summary>
+    private static List<nint> WorldFields(nint world) => Il2Cpp.ListItems(*(nint*)(world + _wsFieldsOff));
+
     /// <summary>Client: the inventory for the host's copy, with the carrots that are being sold but not paid yet.</summary>
     private static PlayerInv? CaptureWithSales()
     {
         var p = CaptureInv();
         var world = Il2Cpp.Invoke(_gameGetWorld, 0);
         if (p == null || world == 0 || DictEntries(*(nint*)(world + _wsSalesOff)) is not { Count: > 0 } sales) return p;
-        var fields = Il2Cpp.ListItems(*(nint*)(world + _wsFieldsOff)).Select(SaveId).ToList(); // in the order of ByField
+        var fields = WorldFields(world).Select(SaveId).ToList();
         var selling = new PlayerInv { ByField = new int[fields.Count] };
         foreach (var (_, sale) in sales)
         {

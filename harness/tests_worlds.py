@@ -654,10 +654,9 @@ def test_carrotcheck(keep: bool = False) -> bool:
     the players really do is no business of the carrot check, also when everything takes long to arrive."""
     from tests_twice import DELAY_MS, _at_once, _delay
     ok = True
-    hp, cp, h, c = start_pair()
     try:
-        h.wait_for(lambda s: (p := _peer(s, 1)) is not None and p["in_game"], "host sees client", 30)
-        c.wait_for(_joined, "client in the host's world", 60)
+        hp, h = _start_host(fresh=True)
+        cp, c = _start_client()
         both, took = (h, c), []
         me = h.call("state")["player"]["pos"]
         time.sleep(5)
