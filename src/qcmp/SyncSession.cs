@@ -18,6 +18,7 @@ internal static unsafe partial class Sync
         JoinStatus = "idle";
         WorldBytesReceived = 0;
         ForgetDeeds();
+        BeaconUnheard.Clear();
         ForgetLootSession();
         try { if (!WorldBusy()) ReleaseAll(); }
         catch (Exception e) { Log.Error("letting go of what the others ran", e); }

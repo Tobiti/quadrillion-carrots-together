@@ -9,8 +9,6 @@ internal sealed class Session
     /// <summary>Whether a packet (to which game, which type) gets lost; how much later than 20 ms it arrives.</summary>
     public Func<int, MsgType, bool> Lose = (_, _) => false;
     public Func<int, MsgType, int> Delay = (_, _) => 0;
-    /// <summary>Whether game i is one of 1.0.2.2 or older, which doesn't say that it takes bundles.</summary>
-    public Func<int, bool> Older = _ => false;
     /// <summary>Sees every packet that is sent: from which game, to which.</summary>
     public Action<int, int, byte[]>? Seen;
     /// <summary>What a game does in each of its frames besides.</summary>
@@ -57,7 +55,6 @@ internal sealed class Session
         public void Send(ulong to, byte[] data)
         {
             var (i, type) = ((int)to - 1, (MsgType)data[0]);
-            if (type == MsgType.Hello && s.Older(me)) data = data[..^1];
             s.Seen?.Invoke(me, i, data);
             if (!s.Lose(i, type)) s._air.Enqueue((me, i, data), (Environment.TickCount64 + 20 + s.Delay(i, type), s._n++));
         }

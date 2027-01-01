@@ -4,9 +4,9 @@ namespace Qcmp;
 
 internal enum MsgType : byte
 {
-    Hello = 1,     // client -> host: protoVersion, name, mod version, hash of its mods, connection, signed password (empty = none; 1.0.2 and older end before it), whether it takes bundles (1.0.2.2 and older end before it)
+    Hello = 1,     // client -> host: protoVersion, name, mod version, hash of its mods, connection, signed password (empty = none)
     Welcome = 2,   // host -> client: yourId, host session id, host mod version
-    State = 3,     // any: playerId, seq, pos, yaw, pitch, flags
+    State = 3,     // any: playerId, seq, pos, yaw, pitch, flags, tool
     Bye = 4,       // any: playerId
     Name = 5,      // host -> clients: playerId, name
     Event = 6,     // reliable game events, packed: first seq, count, then per event origin, len, payload
@@ -16,7 +16,7 @@ internal enum MsgType : byte
     Look = 10,     // any, every second and when it changes: playerId, how its animal is dressed; host relays
     TurnedAway = 11, // host -> client: why it can't come in (Net.Refusal), then for the password: the number to sign with it (Door.cs); for other mods: the host's list
     Stream = 20,   // unreliable world state stream (moving boxes, robots, ...): origin, payload; host relays
-    Bundle = 21,   // host -> client that takes them: several of the others in one packet, in order, each behind its length (Bundle.cs)
+    Bundle = 21,   // host -> client: several of the others in one packet, in order, each behind its length (Bundle.cs)
 }
 
 internal struct PlayerState
@@ -48,7 +48,6 @@ internal sealed class Peer
     public bool HasWorld;             // it was sent this world
     public string? PlayerId;          // whose inventory is its own (Players.cs)
     public bool SharesLoot;           // host side: it asked for the boss's shared carrots (Loot.cs)
-    public bool TakesBundles;         // host side: its Hello said so
     public Bundle Bundle = new();     // host side: what goes to it at the end of this frame
 }
 
@@ -219,13 +218,13 @@ internal sealed class Net : IDisposable
     public long SendFailures;
     private long _lastSendWarnMs, _lastBacklogLogMs;
 
-    /// <summary>Tests only (control "tune"): without it this game neither makes bundles nor says that it takes them, like 1.0.2.2.</summary>
+    /// <summary>Tests only (control "tune"): without it this game makes no bundles.</summary>
     public static bool Bundles = true;
     public long BundlesIn, BundlesOut;
     private bool _collects;
 
-    /// <summary>Around a frame's work: until it is disposed of, the host keeps what goes to a player who takes bundles, and then
-    /// sends it together. What is sent at any other time goes out at once.</summary>
+    /// <summary>Around a frame's work: until it is disposed of, the host keeps what goes to a player, and then sends it together.
+    /// What is sent at any other time goes out at once.</summary>
     public FrameSends Frame()
     {
         _collects = IsHost && Bundles;
@@ -250,7 +249,7 @@ internal sealed class Net : IDisposable
     /// <summary>Every packet goes through here.</summary>
     private void Send(ulong ep, byte[] data)
     {
-        if (!_collects || PeerAt(ep) is not { TakesBundles: true } p) { Post(ep, data); return; }
+        if (!_collects || PeerAt(ep) is not { } p) { Post(ep, data); return; }
         if (!p.Bundle.HasRoom(data)) SendBundle(p);
         p.Bundle.Add(data);
     }
@@ -309,7 +308,6 @@ internal sealed class Net : IDisposable
             {
                 w.Write(ProtocolVersion); w.Write(_name); w.Write(Mod.Version); w.Write(_helloMods = Mods.SetHash()); w.Write(_connection);
                 w.Write((byte)signed.Length); w.Write(signed);
-                if (Bundles) w.Write(true);
             }));
         }
 
@@ -509,7 +507,6 @@ internal sealed class Net : IDisposable
                 var mods = r.ReadBytes(32);
                 uint connection = r.ReadUInt32();
                 var signed = r.ReadBytes(r.ReadByte());
-                bool takesBundles = r.BaseStream.Position < r.BaseStream.Length && r.ReadBoolean();
                 var peer = PeerAt(ep);
                 var who = $"{name} at {_transport.Describe(ep)} (QCMP {modVersion})";
                 // Before the mods: strangers needn't know which ones we have.
@@ -537,9 +534,8 @@ internal sealed class Net : IDisposable
                 {
                     Log.Info($"net: player {peer.Id} ({peer.Name}) reconnected");
                     (peer.Connection, peer.Link) = (connection, new ReliableLink());
-                    peer.Bundle = new Bundle(); // what it holds was for the old connection, maybe of another version of the mod
+                    peer.Bundle = new Bundle(); // what it holds was for the old connection
                 }
-                peer.TakesBundles = takesBundles;
                 peer.LastHeardMs = NowMs;
                 Send(ep, Build(MsgType.Welcome, w => { w.Write(peer.Id); w.Write(SessionId); w.Write(Mod.Version); }));
                 SendNames();
@@ -549,8 +545,8 @@ internal sealed class Net : IDisposable
             {
                 if (MyId == 0 && !_helloMods.AsSpan().SequenceEqual(Mods.SetHash())) return; // for the mods we had a moment ago
                 var id = r.ReadByte();
-                uint session = r.BaseStream.Position + 4 <= r.BaseStream.Length ? r.ReadUInt32() : 0;
-                var hostVersion = r.BaseStream.Position < r.BaseStream.Length ? CleanName(r.ReadString()) : "";
+                uint session = r.ReadUInt32();
+                var hostVersion = CleanName(r.ReadString());
                 if (hostVersion != HostVersion)
                 {
                     HostVersion = hostVersion;
@@ -821,8 +817,7 @@ internal sealed class Net : IDisposable
     {
         Id = r.ReadByte(), Seq = r.ReadUInt32(),
         Pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle()),
-        Yaw = r.ReadSingle(), Pitch = r.ReadSingle(), Flags = r.ReadByte(),
-        Tool = r.BaseStream.Position < r.BaseStream.Length ? r.ReadByte() : (byte)255,
+        Yaw = r.ReadSingle(), Pitch = r.ReadSingle(), Flags = r.ReadByte(), Tool = r.ReadByte(),
     };
 
     public void Dispose()

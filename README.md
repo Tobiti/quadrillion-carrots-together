@@ -133,7 +133,7 @@ works like the game's Settings: Q and E change the tab, Esc goes back.
   host's PC. Windows may ask to let the game through the firewall the first time.
 - **Password:** without one, whoever has your address and the mod can come in. **Set a password** is under **Host a game**
   and on the screen while you host; friends are asked for it when they join. It is kept in `qcmp.ini` (`password`) and
-  never sent over the network itself, but what you play isn't encrypted. Friends with 1.0.2 can't get into a game that has one.
+  never sent over the network itself, but what you play isn't encrypted.
 
 **Removing a player** works on Steam too: while you host, press **Remove a player** on the Multiplayer screen, then the
 player. They can't come back until you press **Let removed players back in** or host anew. By IP address that goes for
@@ -232,8 +232,7 @@ it by 1.5. The host can end that at any number of players: **Options**, Players 
 | Health | x1 | x1.5 | x2.25 | x3.38 | x5.06 |
 
 The carrots knocked out of it are for everyone: all see the same ones, whoever hit, and each can be picked up once. If two
-players grab one at the same moment, the host's game decides who keeps it. A player on 1.0.2 or older still only sees those
-of their own hits. The boss's reward is there for everyone.
+players grab one at the same moment, the host's game decides who keeps it. The boss's reward is there for everyone.
 
 ## Your own inventory
 

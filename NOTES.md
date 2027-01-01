@@ -27,8 +27,8 @@ is game-derived and stays out of the repository.
 ## Movers (robots, mandragoras, boxes, flying carrots), merged 2026-12-07
 - Unreliable `MsgType.Stream=20` (host relays) carries poses: sub-types 1 boxes, 2 robots, 3 creatures. Movers events use ids 60-79.
 - What the host sends to one player in one frame goes out as one packet (`MsgType.Bundle=21`, Bundle.cs): with many friends
-  nearly all of it is what it passes on from the others. `Net.Frame()` in Mod.Tick is that frame. Only for players whose Hello
-  ends with a 1: older versions neither read nor send that byte. The host itself takes none. A new message needs nothing for it.
+  nearly all of it is what it passes on from the others. `Net.Frame()` in Mod.Tick is that frame. The host itself takes none. A
+  new message needs nothing for it.
 - Boxes get net ids `(creator << 24) | counter`; the carrier owns and streams the pose, others hold it kinematic. A sale sets `Coins.Value` directly, so `WorldService.CompleteSale` sends the coin delta.
 - Robots are keyed by Fnv32(SaveId); clients skip `Robot.Update/LateUpdate`, disable the NavMeshAgent and replay two animator layers.
 - Mandragoras: `WorldService._mandragoras` stays empty in this build; the live ones are the `Actor` of `_mandragoraSpawns` entries (key = save id, `runtime/<guid>`, random per machine). A connected client skips `WorldService.SpawnMandragoras` and creates the host's creatures with `SpawnMandragora(pos, GetClosestSpawnArea(pos), id)` from the stream. The game only activates creatures within 90 m of its own player, so the host makes `Character.get_position` answer with another player's place while a creature near them thinks (PlayerPlace.cs, Creatures.cs).
@@ -44,8 +44,7 @@ is game-derived and stays out of the repository.
   CarrotManagerBurst read, build 27552034), keeps it from the air to the chunk and back, and saves loose carrots without it.
   So a joiner empties `DroppedCarrots` and `PendingDrops` of the world it got and asks for the list. Each game compares five times a
   second which of the ids it still has; gone = picked up here, the host grants or refuses it, a refused one leaves the inventory
-  again. The options packet (90) says at its end that the host shares (1.0.2.1 had a setting for it); 1.0.2 doesn't read that and
-  never asks, so its hits still go through `EvBossLoot`.
+  again.
 - Lever for lost carrots (Lever.cs): `WorldService.ReplantLostCarrots` plants what lies around, then the cargo of boxes and
   robots, then what is missing (`Pulled` - sold - pending sales - `GetCarrotCargoByField` - lying), then dead mandragoras. The
   others' carrots are added to that cargo. A carrot that is planted again can't be told by the carrot check, so the host drops

@@ -4,8 +4,7 @@ namespace Qcmp;
 /// Two players who buy, open, feed or sell the same thing at the same moment. Every game acts at once and tells the others
 /// afterwards, so until the message is there both were first: both pay, but the thing is there only once (or both get
 /// what is in it). Each then receives the very event it sent itself. The player with the lower number was first (the host
-/// is 0); the other one takes back what it paid or got. The events are the same as always, so this also works in a game
-/// with players on 1.0.2, who just keep paying twice themselves.
+/// is 0); the other one takes back what it paid or got.
 /// </summary>
 internal static unsafe partial class Sync
 {

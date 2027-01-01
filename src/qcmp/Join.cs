@@ -439,15 +439,12 @@ internal static unsafe partial class Sync
                     peer.AsksWorld = true;
                     peer.HasWorld = peer.SharesLoot = false; // it left the one it had
                     if (WorldReady()) ReleaseHeldBy(id => id == origin);
-                    if (r.BaseStream.Position < r.BaseStream.Length)
-                    {
-                        // A copied QCMP folder has the same id: while both are here, the second one gets an inventory of its own.
-                        var pid = Chat.Trim(r.ReadString(), 64);
-                        // One that has gone quiet is this player's own connection from before a crash: it only ends after Net.TimeoutMs.
-                        // shortcut: a copy that freezes for 5 s just then counts as gone, until ids are tied to a PC.
-                        bool taken = _net.Peers.Values.Any(p => p.Id != origin && NowMs - p.LastHeardMs < 5000 && p.PlayerId == pid);
-                        peer.PlayerId = taken ? $"{pid}-{origin}" : pid;
-                    }
+                    // A copied QCMP folder has the same id: while both are here, the second one gets an inventory of its own.
+                    var pid = Chat.Trim(r.ReadString(), 64);
+                    // One that has gone quiet is this player's own connection from before a crash: it only ends after Net.TimeoutMs.
+                    // shortcut: a copy that freezes for 5 s just then counts as gone, until ids are tied to a PC.
+                    bool taken = _net.Peers.Values.Any(p => p.Id != origin && NowMs - p.LastHeardMs < 5000 && p.PlayerId == pid);
+                    peer.PlayerId = taken ? $"{pid}-{origin}" : pid;
                     Log.Info($"join: player {origin} wants the world");
                 }
                 return true;

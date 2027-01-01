@@ -181,7 +181,7 @@ def test_presence(keep: bool = False) -> bool:
                 _log(f"FAIL {label}: position not synced")
                 ok = False
 
-        # What the host sends comes several messages to a packet, or one by one, as a friend with 1.0.2.2 or older gets it.
+        # What the host sends comes several messages to a packet, or one by one.
         for on in (False, True):
             _tune(h, bundles=on)
             time.sleep(0.5)

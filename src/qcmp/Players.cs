@@ -394,7 +394,6 @@ internal static unsafe partial class Sync
     private static void OnInvReport(byte origin, BinaryReader r)
     {
         if (!_net!.IsHost) return;
-        r.ReadString(); // its id again: what counts is the one it joined with, or it could write over someone else's
         if (!_net.Peers.TryGetValue(origin, out var peer) || peer.PlayerId is not { } pid) return;
         var inv = PlayerInv.Read(r);
         if (_players.TryGetValue(pid, out var old) && old.Rev > inv.Rev) return;
@@ -542,7 +541,7 @@ internal static unsafe partial class Sync
         _lastSent = cur;
         SaveLocalInv(cur);
         if (_net is { Connected: true })
-            _net.SendEvent(Packet((Ev)EvInvReport, w => { w.Write(PlayerId); cur.Write(w); }));
+            _net.SendEvent(Packet((Ev)EvInvReport, cur.Write));
     }
 
     // ---------------------------------------------------------------- giving carrots (EmoteNode.cs)

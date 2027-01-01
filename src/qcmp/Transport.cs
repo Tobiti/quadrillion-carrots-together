@@ -26,8 +26,8 @@ internal sealed class UdpTransport : ITransport
     private readonly UdpClient _udp;
     private readonly ConcurrentQueue<(ulong from, byte[] data)> _inbox = new();
     private volatile bool _running = true;
-    // Handing a datagram to Windows takes 10 to 25 µs, and a host with 16 friends sends 1000 a second, or 9000 if they don't take
-    // bundles: nearly all of what the network took of its frames. So a thread of its own does it, in the order they came in.
+    // Handing a datagram to Windows takes 10 to 25 µs, and a host with 16 friends sends 1000 a second. So a thread of its own does
+    // it, in the order they came in.
     private readonly BlockingCollection<(IPEndPoint to, byte[] data)> _outbox = new();
     private readonly Thread _sender;
     private long _failed, _warnedMs; // the sender's

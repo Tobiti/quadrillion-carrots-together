@@ -12,8 +12,6 @@ namespace Qcmp;
 /// all the other games; whoever was too late gives one back.
 /// Such ids aren't in the save. So the host's loose carrots get new ones when its world is loaded, and who joins leaves
 /// out those in the world they got and is told about them instead.
-/// Players on versions that don't know this never ask for them: what they hit falls in their own game (EvBossLoot), and they
-/// see no others.
 /// </summary>
 internal static unsafe partial class Sync
 {
@@ -80,18 +78,18 @@ internal static unsafe partial class Sync
         _lootAsked = false;
     }
 
-    /// <summary>Host: the players who get them.</summary>
+    /// <summary>Host: the players who are in its world and asked for them.</summary>
     private static List<byte> LootSharers() => _net!.Peers.Values.Where(p => p.SharesLoot).Select(p => p.Id).ToList();
 
     /// <summary>Client, before the host's world is built: without the loose carrots that have no id. The host tells about them.</summary>
     private static void LeaveOutLoot(nint worldSave)
     {
-        if (worldSave == 0 || !Tweaks.HostSharesLoot || !_loadsHosts || _net is not { IsHost: false }) return;
+        if (worldSave == 0 || !_loadsHosts || _net is not { IsHost: false }) return;
         int left = 0;
         foreach (var (_, save) in DictEntries(*(nint*)(worldSave + _wsaveManagersOff)))
             foreach (int off in new[] { _msaveDroppedOff, _msavePendingOff })
                 left += Il2Cpp.EmptyList(*(nint*)(save + off));
-        Log.Info($"loot: left out {left} loose carrots of the host's world: it shares them");
+        Log.Info($"loot: left out {left} loose carrots of the host's world");
     }
 
     // ---------------------------------------------------------------- finding them
@@ -210,7 +208,7 @@ internal static unsafe partial class Sync
     {
         if (_net is not { } net) return;
         if (net.IsHost) NumberLoot();
-        else if (Tweaks.HostSharesLoot && !_lootAsked && CanCheck())
+        else if (!_lootAsked && CanCheck())
         {
             _lootAsked = true;
             net.SendEvent([(byte)EvLootAsk]);
@@ -387,8 +385,8 @@ internal static unsafe partial class Sync
 
     /// <summary>{"cmd":"loot"}: the shared carrots of this game, and how many loose ones it has without a shared id.
     /// {"cmd":"loot_take","pids":[..]}: the player picks these up where they lie, with a tool that picks up. With "knock":true
-    /// the player only knocks them away. {"cmd":"loot","forget":true}: the host takes the others for players on 1.0.2, who never
-    /// ask for them. With "drop":true: a client has none, as if it had just come (the host's "dig" can then ask for it).</summary>
+    /// the player only knocks them away. {"cmd":"loot","drop":true}: a client has none, as if it had just come (the host's "dig"
+    /// can then ask for it).</summary>
     private static bool? HandleLootCommand(string cmd, JsonElement req, Utf8JsonWriter w)
     {
         if (cmd is not ("loot" or "loot_take")) return null;
@@ -407,8 +405,6 @@ internal static unsafe partial class Sync
             }
             w.WriteNumber("taken", taken);
         }
-        if (_net != null && req.TryGetProperty("forget", out var f) && f.GetBoolean())
-            foreach (var p in _net.Peers.Values) p.SharesLoot = false;
         if (req.TryGetProperty("drop", out var d) && d.GetBoolean()) { RemoveLoot(Loot.Keys.ToHashSet()); Loot.Clear(); }
         var (_, _, flying, lying) = FindLoot();
         w.WriteStartArray("shared");

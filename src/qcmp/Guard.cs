@@ -39,7 +39,7 @@ internal static class Guard
             // the wallet, fields and carrots
             case 1: r.Number(); break; // CoinsDelta
             case 2: r.Field(); r.Count(1); break; // FieldCollect
-            case 4: r.Text(); r.Carrot(); r.Field(); if (r.More) r.Need(r.Byte() <= 3); break; // CarrotDug
+            case 4: r.Text(); r.Carrot(); r.Field(); r.Need(r.Byte() <= 3); break; // CarrotDug
             case 60: // CarrotBlast
                 r.Text(); r.Place(); r.Blast();
                 r.Numbers(3); r.Damage();
@@ -53,11 +53,11 @@ internal static class Guard
             case 85: r.Need(host); r.Text(); r.Carrot(); r.Pose(); break; // CarrotRestore
 
             // joining
-            case 10: r.Need(!host); if (r.More) r.Text(); break; // WorldRequest
+            case 10: r.Need(!host); r.Text(); break; // WorldRequest
             case 11 or 14: r.Need(host); break; // WorldSnapshot, WorldPad
             case 12: r.Need(host); r.Need(r.Int() >= 0); break; // WorldChunk
             case 13: r.Need(host); r.Need(r.Int() >= 0); r.Int(); break; // WorldDone
-            case 30: r.Need(!host); r.Text(); break; // InvReport: PlayerInv.Read checks the rest
+            case 30: r.Need(!host); break; // InvReport: PlayerInv.Read checks the rest
             case 31: r.Need(host); r.Text(); break; // InvAssign: the same
 
             // things of the world, each by the id it has in the save
@@ -97,14 +97,6 @@ internal static class Guard
                 break;
             }
             case 58: r.Int(); r.Byte(); break; // BossCarrotEnded
-            case 59: // BossLoot
-            {
-                r.Need(host);
-                bool atPlace = r.Byte() != 0;
-                r.Place(); r.Numbers(3); r.Count(0); r.Numbers(atPlace ? 3 : 5);
-                r.Skip(r.Byte() * 4);
-                break;
-            }
 
             // its carrots for everyone: players say what they picked up or moved, the host decides
             case 87: // LootShare
@@ -141,7 +133,7 @@ internal static class Guard
             case 78: r.Need(host); r.Text(); r.Int(); r.Byte(); break; // PropInstalled
             case 79: r.Need(host); r.Int(); r.Byte(); r.Byte(); break; // PropRefused
 
-            case 32: r.Text(); r.Text(); break; // chat: Chat.Receive cleans it
+            case 32: r.Text(); break; // chat: Chat.Receive cleans it
             case 90 or 91 or 92: break; // options, emotes, messages of mods: Tweaks, EmoteNode and Mods check their own
             default: return false;
         }

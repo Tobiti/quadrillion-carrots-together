@@ -39,7 +39,6 @@ internal static unsafe class Chat
         using (var w = new BinaryWriter(ms, Encoding.UTF8))
         {
             w.Write(EvChat);
-            w.Write(Trim(net.MyName, 32));
             w.Write(text);
         }
         net.SendEvent(ms.ToArray());
@@ -51,7 +50,6 @@ internal static unsafe class Chat
     /// <summary>A chat event from another player (the host has already passed it on to the others).</summary>
     public static void Receive(byte origin, BinaryReader r)
     {
-        r.ReadString(); // the name it gives itself: what counts is who sent it
         var who = Session.Net is { } net && net.Peers.TryGetValue(origin, out var peer) ? peer.Name : origin == 0 ? Session.HostName : "";
         var text = Clean(r.ReadString());
         if (text.Length == 0) return;

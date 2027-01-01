@@ -6,7 +6,6 @@ namespace Qcmp;
 /// What goes to one player in one frame, as one packet. With 16 friends the host passes on some 140 messages a frame, and a
 /// packet costs Windows, Steam, the line and the other PC nearly the same with one in it as with twenty. The type byte, then
 /// each message behind its length (2 bytes). One alone goes as it is, so with one friend most packets stay the same.
-/// Only for players who said that they take them: 1.0.2.2 and older don't know them.
 /// </summary>
 internal sealed class Bundle
 {
