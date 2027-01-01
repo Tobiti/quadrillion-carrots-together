@@ -35,7 +35,8 @@ internal static unsafe partial class Menu
         _tmpGetFont, _tmpSetWrap, _tmpSetStyle;
     private static nint _instantiate, _destroyNow, _setName, _setSibling, _getSibling, _childCount, _getChild,
         _setOnClick, _clickedEvent, _clickedEventCtor, _spriteClass, _manager, _tabScreenClass, _optionData, _optionDataCtor, _layOut;
-    private static nint _clickOrig, _submitOrig;
+    private static nint _clickOrig, _submitOrig, _pauseOpensOrig, _pauseClosesOrig;
+    private static nint _pauseMenu; // gchandle
     private static int _buildTries;
     private static bool _wasShown;
 
@@ -94,9 +95,13 @@ internal static unsafe partial class Menu
         _menuScreenClass = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots.UI", "MenuScreen");
         _fontsClass = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots.UI", "LocalizedFonts");
         _localeCodeOff = Il2Cpp.FieldOffset(_fontsClass, "_localeCode");
-        _pauseScreenClass = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots.UI", "PauseScreen");
-        _pauseOnMenu = Il2Cpp.Method(_pauseScreenClass, "OnMenuButton", 0);
+        var pause = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots.UI", "PauseScreen");
+        _pauseOnMenu = Il2Cpp.Method(pause, "OnMenuButton", 0);
 
+        _pauseOpensOrig = Hooks.Install(Il2Cpp.Method(pause, "TryMyGames.UI.IScreenComponent.OnAddToStack", 0),
+            (nint)(delegate* unmanaged<nint, nint, void>)&PauseOpensHook, "PauseScreen.OnAddToStack");
+        _pauseClosesOrig = Hooks.Install(Il2Cpp.Method(pause, "TryMyGames.UI.IScreenComponent.OnRemoveFromStack", 0),
+            (nint)(delegate* unmanaged<nint, nint, void>)&PauseClosesHook, "PauseScreen.OnRemoveFromStack");
         _clickOrig = Hooks.Install(Il2Cpp.Method(button, "OnPointerClick", 1),
             (nint)(delegate* unmanaged<nint, nint, nint, void>)&OnPointerClickHook, "Button.OnPointerClick");
         _submitOrig = Hooks.Install(Il2Cpp.Method(button, "OnSubmit", 1), // keyboard and controller
@@ -114,6 +119,24 @@ internal static unsafe partial class Menu
     {
         if (!Pressed(self, key: true)) ((delegate* unmanaged<nint, nint, nint, void>)_submitOrig)(self, eventData, method);
     }
+
+    [UnmanagedCallersOnly]
+    private static void PauseOpensHook(nint self, nint method)
+    {
+        Replace(ref _pauseMenu, self);
+        ((delegate* unmanaged<nint, nint, void>)_pauseOpensOrig)(self, method);
+    }
+
+    [UnmanagedCallersOnly]
+    private static void PauseClosesHook(nint self, nint method)
+    {
+        Il2Cpp.Free(_pauseMenu);
+        _pauseMenu = 0;
+        ((delegate* unmanaged<nint, nint, void>)_pauseClosesOrig)(self, method);
+    }
+
+    /// <summary>The game's pause menu while it is open, also with another screen over it, else 0. It goes with its world too.</summary>
+    private static nint PauseMenu => Il2Cpp.Target(_pauseMenu) is var p && Unity.Alive(p) ? p : 0;
 
     /// <summary>If it's one of our buttons: does what it's for.</summary>
     private static bool Pressed(nint button, bool key = false)

@@ -109,7 +109,64 @@ foreach (var (every, ms, loss, most) in new[] { (100, 60, 0.05, 400), (10, 20, 0
     lock (Log.Errors) Check(Log.Errors.Count == 0, "closing a connection is no error" + string.Concat(Log.Errors.Distinct().Select(e => ": " + e)));
 }
 
+// UDP over this PC's own network, where a thread of its own does the sending.
+string hostFrame;
+{
+    ulong At(UdpTransport t) => UdpTransport.Address("127.0.0.1", int.Parse(t.Describe(0).Split(':')[^1]));
+    var got = new List<int>();
+    using (var to = new UdpTransport(0))
+    {
+        ulong there = At(to);
+        for (int round = 0; round < 20; round++)
+        {
+            var from = new UdpTransport(0);
+            for (int i = 0; i < 100; i++)
+            {
+                if (i == 50) from.Send(there, new byte[70_000]); // too big: Windows refuses it
+                from.Send(there, BitConverter.GetBytes(got.Count + i));
+            }
+            from.Dispose(); // right away: what is still in line goes out first
+            for (int wait = 0, until = got.Count + 100; got.Count < until && wait < 1000; wait++)
+                if (to.TryReceive(out _, out var data)) got.Add(BitConverter.ToInt32(data)); else Thread.Sleep(1);
+        }
+    }
+    Check(got.SequenceEqual(Enumerable.Range(0, 2000)), $"what is sent over UDP arrives in order, also right before closing and after a send that failed: {got.Count} of 2000");
+
+    // A full game: 20 states and 10 streams a second from everyone, 60 frames a second.
+    const int friends = 16;
+    var line = new UdpTransport(0);
+    var games = new List<Net> { new(line, true, 0, "name0") };
+    for (int i = 1; i <= friends; i++) games.Add(new Net(new UdpTransport(0), false, At(line), "name" + i));
+    byte[] box = new byte[36];
+    (box[0], box[1]) = (1, 1);
+    long ticks = 0, packets = 0;
+    int frames = 0;
+    for (int f = 0; f < 180; f++)
+    {
+        Qcmp.Environment.TickCount64 += 16;
+        foreach (var g in games)
+        {
+            long t = Stopwatch.GetTimestamp();
+            g.Pump();
+            if (f % 3 == 0) g.SendLocalState(default, 0, 0, 1);
+            if (f % 6 == 0) g.SendStream(box);
+            if (!g.IsHost || f < 60) continue;
+            ticks += Stopwatch.GetTimestamp() - t;
+            if (frames++ == 0) packets = g.PacketsOut;
+        }
+        Thread.Sleep(10);
+    }
+    var full = games[0];
+    Check(games.All(g => g.Connected && g.Peers.Count == friends && g.Peers.Values.All(p => p.HasState)), $"a host and {friends} friends over UDP: everyone sees everyone");
+    hostFrame = $"a host with {friends} friends over UDP: {ticks * 1000.0 / Stopwatch.Frequency / frames:F2} ms a frame for {(full.PacketsOut - packets) / frames} packets";
+    full.Dispose();
+    for (int i = 0; i < 100 && games.Skip(1).Any(g => !g.HostLeft); i++) { Thread.Sleep(5); foreach (var g in games.Skip(1)) g.Pump(); }
+    Check(games.Skip(1).All(g => g.HostLeft), "the host stops: its goodbye reaches everyone");
+    foreach (var g in games.Skip(1)) g.Dispose();
+}
+
 Console.WriteLine();
+Console.WriteLine(hostFrame);
 Console.WriteLine("host to 7 players, 30-byte events                    old                      new");
 foreach (var (loss, jitter) in new[] { (0.0, 0), (0.05, 40) })
 {

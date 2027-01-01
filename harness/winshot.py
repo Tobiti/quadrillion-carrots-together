@@ -139,9 +139,18 @@ def click(hwnd: int, x: int, y: int) -> None:
     user32.SetForegroundWindow(hwnd)
     pt = wintypes.POINT(x, y)
     user32.ClientToScreen(hwnd, ctypes.byref(pt))
-    user32.SetCursorPos(pt.x, pt.y)
-    time.sleep(0.05)
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x2, 0x4
+    MOUSEEVENTF_MOVE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x1, 0x2, 0x4
+    # After a key (focus() taps Alt) the game holds the mouse in the middle of its window until it sees it move. When it
+    # got to that late, the click went to whatever is in the middle: so only press once the mouse stays where it was put.
+    now = wintypes.POINT()
+    for _ in range(10):
+        user32.mouse_event(MOUSEEVENTF_MOVE, 1, 0, 0, 0)
+        user32.SetCursorPos(pt.x, pt.y)
+        time.sleep(0.1)
+        user32.GetCursorPos(ctypes.byref(now))
+        if abs(now.x - pt.x) <= 2 and abs(now.y - pt.y) <= 2:
+            break
+        print(f"note: the mouse was put at {pt.x},{pt.y} and is at {now.x},{now.y}: again", flush=True)
     user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
     time.sleep(0.05)
     user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)

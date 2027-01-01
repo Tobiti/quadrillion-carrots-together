@@ -33,7 +33,7 @@ internal static unsafe partial class Menu
     private static bool _visible, _broken; // _visible: the main menu or the pause menu is there
     private static int _lastCheckFrame;
     private static long _typedMs;
-    private static nint _menuScreenClass, _pauseScreenClass, _pauseOnMenu;
+    private static nint _menuScreenClass, _pauseOnMenu;
 
     // ---------------------------------------------------------------- per frame
 
@@ -47,8 +47,7 @@ internal static unsafe partial class Menu
             _lastCheckFrame = frame;
             var menu = scene == "Menu" ? Unity.FindAny(_menuScreenClass) : 0;
             bool inMenu = menu != 0;
-            // The search goes over everything in the world, for 2 to 4 ms: not while nothing says that the pause menu may be there.
-            if (!inMenu && (_visible || !Chat.CursorLocked() || Sync.PausedLately)) menu = Unity.FindAny(_pauseScreenClass);
+            if (!inMenu) menu = PauseMenu;
             _visible = menu != 0;
             if (!_visible) { Emotes.StopListening(); CloseScreen(); return; }
             LanguageTick();
@@ -368,8 +367,7 @@ internal static unsafe partial class Menu
 
     private static void ReturnToMenu()
     {
-        var pause = Unity.FindAny(_pauseScreenClass);
-        if (pause != 0) Il2Cpp.Invoke(_pauseOnMenu, pause); // the game's own "back to main menu?" popup
+        if (PauseMenu is not 0 and var pause) Il2Cpp.Invoke(_pauseOnMenu, pause); // the game's own "back to main menu?" popup
     }
 
     // ---------------------------------------------------------------- control port
