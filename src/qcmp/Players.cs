@@ -654,10 +654,7 @@ internal static unsafe partial class Sync
         int n = 0;
         foreach (int wanted in fields)
         {
-            int f = wanted < p.ByField.Length && p.ByField[wanted] > 0 ? wanted : Array.FindIndex(p.ByField, c => c > 0);
-            if (f < 0 || p.Carrots == 0) break;
-            p.ByField[f]--;
-            p.Carrots--;
+            if (!p.TakeOut(wanted) && !(Array.FindIndex(p.ByField, c => c > 0) is >= 0 and var other && p.TakeOut(other))) break;
             n++;
         }
         if (n > 0) ApplyInv(p);

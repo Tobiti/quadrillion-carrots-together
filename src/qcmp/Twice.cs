@@ -85,16 +85,20 @@ internal static unsafe partial class Sync
         if (d.Ultimate < 0) AddTo(*(nint*)(inv + _invUltimateOff), -d.Ultimate);
         else _ultimateToReturn += d.Ultimate;
         float back = -(d.Coins ?? 0);
-        if (back != 0)
-        {
-            var stat = *(nint*)(inv + _invCoinsOff);
-            double v = Math.Max(0, StatFloat(stat) + back - CoveredShortfall(back));
-            Il2Cpp.Invoke(_statFloatSetExact, stat, (nint)(&v));
-            Send(Ev.CoinsDelta, w => w.Write(back));
-        }
+        if (back != 0) CorrectWallet(inv, back);
         PaymentsReturned++;
         Log.Info($"{d.Kind}: another player was first; taken back: coins {back:+0.##;-0.##;0}, keys {-d.Keys:+0;-0;0}, "
             + $"mandragoras {-d.Mandragoras:+0;-0;0}, ultimate points {-d.Ultimate:+0;-0;0}");
+    }
+
+    /// <summary>Coins that this player paid (or got, below zero) for nothing: back into the wallet, in every game. Not with Send:
+    /// nobody bought or sold anything (NoteDeed).</summary>
+    private static void CorrectWallet(nint inv, float back)
+    {
+        var stat = *(nint*)(inv + _invCoinsOff);
+        double v = Math.Max(0, StatFloat(stat) + back - CoveredShortfall(back));
+        Il2Cpp.Invoke(_statFloatSetExact, stat, (nint)(&v));
+        if (_net != null && InHostsWorld) _net.SendEvent(Packet(Ev.CoinsDelta, w => w.Write(back)));
     }
 
     private static void AddTo(nint stat, int n)

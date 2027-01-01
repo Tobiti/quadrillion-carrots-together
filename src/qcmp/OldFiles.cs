@@ -10,7 +10,7 @@ namespace Qcmp;
 internal static class OldFiles
 {
     /// <summary>The others' inventories beside a world (Sync.Saved), as today's file has them, even if they can't be written.
-    /// 1.0.2.1 to 1.0.2.3 had the newest state at the top of the file and those before it in "before". 1.0.2 had one state,
+    /// 1.0.2.1 and 1.0.2.2 had the newest state at the top of the file and those before it in "before". 1.0.2 had one state,
     /// and nothing said which save of the world it goes with: it counts as that of the one being loaded.</summary>
     public static byte[] Players(string path, double loadedAt)
     {

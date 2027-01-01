@@ -142,7 +142,7 @@ internal static unsafe partial class Sync
             if (!wanted.Remove(pid)) continue;
             // As the game does when a player catches one. Something that still holds it (a rake) lets go by this mark.
             *(byte*)(c + _dynCollectedOff) = 1;
-            Il2Cpp.Invoke(_saveDugUpCarrot, manager, (nint)(&pid), (nint)(&noField)); // off the list for the next save (TakeLying)
+            if (pid >= 0) Il2Cpp.Invoke(_saveDugUpCarrot, manager, (nint)(&pid), (nint)(&noField)); // off the list for the next save (TakeLying)
             Il2Cpp.Invoke(_removeDynamic, manager, c);
             n++;
         }
@@ -256,13 +256,8 @@ internal static unsafe partial class Sync
         if (Late.Count > 0)
             foreach (var player in Late.Select(l => l.Player).Distinct().ToList())
                 if (_net is not { IsHost: true } net || net.Peers.Values.All(p => p.PlayerId != player)) SettleLate(player);
-        if (_coinsOwed <= 0 || Inventory() is not (not 0 and var inv)) return;
-        double has = Coins(inv);
-        if (has < _coinsOwed) return; // spent already: as soon as there is enough again
-        float back = -_coinsOwed;
+        if (_coinsOwed <= 0 || Inventory() is not (not 0 and var inv) || Coins(inv) < _coinsOwed) return; // spent already: as soon as there is enough again
+        CorrectWallet(inv, -_coinsOwed);
         _coinsOwed = 0;
-        has += back;
-        Il2Cpp.Invoke(_statFloatSetExact, *(nint*)(inv + _invCoinsOff), (nint)(&has));
-        if (_net != null && InHostsWorld) _net.SendEvent(Packet(Ev.CoinsDelta, w => w.Write(back))); // not Send: nobody bought anything (NoteDeed)
     }
 }

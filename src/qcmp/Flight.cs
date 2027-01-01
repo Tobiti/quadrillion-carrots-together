@@ -209,7 +209,7 @@ internal static unsafe partial class Sync
         {
             foreach (var (name, pid, field) in _blastDug)
             {
-                Send(Ev.CarrotDug, w => { w.Write(name); w.Write(pid); w.Write(field); w.Write(DugLaunched); });
+                SendDug(name, pid, field, DugLaunched);
                 FollowCarrot(name, pid, Follow.Blast, field);
             }
         }
@@ -280,6 +280,7 @@ internal static unsafe partial class Sync
     /// didn't.</summary>
     private static void TakeLying(nint manager, nint chunk, int index, int pid)
     {
+        if (pid < 0) { RemoveFromChunk(chunk, index); return; } // the boss's: in no list of the game
         int noField = -1;
         bool was = _applyingRemote;
         _applyingRemote = true;
@@ -340,7 +341,6 @@ internal static unsafe partial class Sync
         TakeTold();
         ReplayTick(now);
         FallenTick(now);
-        if (FlungElsewhere.Count > 100_000) FlungElsewhere.Clear(); // the first ones landed long ago
         FollowTick(now);
         CheckTick(now);
         SettleTick();
@@ -360,7 +360,7 @@ internal static unsafe partial class Sync
             for (int i = 0; i < len;)
             {
                 int pid = ((int*)ptr)[i];
-                if (!wanted.Remove(pid) || !IsCollected(manager, pid)) { i++; continue; } // still planted here: not a lying one
+                if (!wanted.Remove(pid) || pid >= 0 && !IsCollected(manager, pid)) { i++; continue; } // still planted here: not a lying one
                 TakeLying(manager, chunk, i, pid);
                 taken.Add(pid);
                 (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff); // another carrot may sit at this index now

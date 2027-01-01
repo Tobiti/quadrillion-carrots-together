@@ -401,7 +401,7 @@ internal static unsafe partial class Sync
         }
     }
 
-    // The world travels Brotli-compressed (protocol 4).
+    // The world travels Brotli-compressed.
     private static byte[] Compress(byte[] raw)
     {
         var ms = new MemoryStream();

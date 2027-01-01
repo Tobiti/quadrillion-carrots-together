@@ -180,10 +180,15 @@ internal static unsafe partial class Sync
     [UnmanagedCallersOnly]
     private static void AddCollectHook(nint self, int amount, nint method)
     {
-        int sold = *(int*)(self + _fieldTargetOff);
+        int id = *(int*)(self + _fieldIdOff), sold = *(int*)(self + _fieldTargetOff);
         ((delegate* unmanaged<nint, int, nint, void>)_addCollectOrig)(self, amount, method);
-        if (amount > 0 && sold + amount - *(int*)(self + _fieldTargetOff) is > 0 and var over) SoldOver[*(int*)(self + _fieldIdOff)] = SoldOver.GetValueOrDefault(*(int*)(self + _fieldIdOff)) + over;
-        try { if (amount > 0) Send(Ev.FieldCollect, w => { w.Write(*(int*)(self + _fieldIdOff)); w.Write(amount); }); }
+        if (amount <= 0) return;
+        try
+        {
+            int over = sold + amount - *(int*)(self + _fieldTargetOff); // more than the field has (Unsell)
+            if (over > 0) SoldOver[id] = SoldOver.GetValueOrDefault(id) + over;
+            Send(Ev.FieldCollect, w => { w.Write(id); w.Write(amount); });
+        }
         catch (Exception e) { Log.Error("AddCollect hook", e); }
     }
 

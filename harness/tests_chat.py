@@ -37,7 +37,7 @@ def other_versions_turned_away(ctl, port: int) -> bool:
     want = bytes([9, PROTOCOL]) + text(f"{qc.mod_version()} (github.com/{qc.repository().split('/')[0]})")
     ok = True
     for version, hello in (("1.0.2", bytes([1, 17]) + text("Old Ben") + text("1.0.2") + bytes(32) + bytes(4)),
-                           ("1.0.2.3", bytes([1, 17]) + text("Bea") + text("1.0.2.3") + bytes(32) + bytes(4) + bytes([0, 1])),
+                           ("1.0.2.2", bytes([1, 17]) + text("Bea") + text("1.0.2.2") + bytes(32) + bytes(4) + bytes([0])),
                            ("0.x", bytes([1, 2]) + text("Kim")),
                            ("the original's next", bytes([1, 18]) + text("Lou") + text("1.0.3"))):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:

@@ -30,13 +30,11 @@ public static unsafe class Mod
         .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Mod).Assembly)?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
     /// <summary>Where this mod is on GitHub: OWNER/NAME, from the REPOSITORY file.</summary>
-    private static string Repository
+    private static readonly string Repository = ReadRepository();
+    private static string ReadRepository()
     {
-        get
-        {
-            using var r = new StreamReader(typeof(Mod).Assembly.GetManifestResourceStream("REPOSITORY")!);
-            return r.ReadToEnd().Trim();
-        }
+        using var r = new StreamReader(typeof(Mod).Assembly.GetManifestResourceStream("REPOSITORY")!);
+        return r.ReadToEnd().Trim();
     }
     /// <summary>Where players get it. The original's setup brings the original's version, and the two don't play together.</summary>
     public static string Home => "github.com/" + Repository;

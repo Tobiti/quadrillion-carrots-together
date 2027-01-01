@@ -51,14 +51,14 @@ internal static class FileChecks
         check(OldFiles.Players(file, 99).SequenceEqual(now) && File.ReadAllBytes(file).SequenceEqual(now) && Kept(file).Length == 1
               && !File.Exists(file + ".tmp"), "files of 1.0.2: converted once");
 
-        // 1.0.2.1, 1.0.2.2 and 1.0.2.3: the newest at the top, the two before it in a list.
+        // 1.0.2.1 and 1.0.2.2: the newest at the top, the two before it in a list.
         var (newest, second) = ($$""" "play_seconds": 300.25, "players": { "{{Ann}}": {{Inv(43, "Ann", 30, 1)}} } """, $$"""{ "play_seconds": 200.125, "players": {{two}} }""");
         const string Empty = """{ "play_seconds": 100, "players": {} }""";
         text = $$"""{ "run_id": "0123", {{newest}}, "before": [ {{second}}, {{Empty}} ] }""";
         today = Today($"{{ {newest} }}", second, Empty);
         file = Put("1.0.2.1", text);
-        check(Same(OldFiles.Players(file, 200.125), today) && Same(File.ReadAllBytes(file), today), "files of 1.0.2.1 to 1.0.2.3: all three states, each still with its save");
-        check(Kept(file) is [var old2] && File.ReadAllText(old2) == text, "files of 1.0.2.1 to 1.0.2.3: the old file is kept as it was");
+        check(Same(OldFiles.Players(file, 200.125), today) && Same(File.ReadAllBytes(file), today), "files of 1.0.2.1 and 1.0.2.2: all three states, each still with its save");
+        check(Kept(file) is [var old2] && File.ReadAllText(old2) == text, "files of 1.0.2.1 and 1.0.2.2: the old file is kept as it was");
 
         // It can't be written: nobody notices, and nothing is lost.
         file = Put("locked", text);

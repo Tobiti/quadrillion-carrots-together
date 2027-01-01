@@ -1279,7 +1279,6 @@ def test_beacon(keep: bool = False) -> bool:
             raise RuntimeError("no beacon spot found")
         # Both place it before either hears of the other: the same one must be left for both, whoever was first.
         for first, second, one, two in ((h, c, spot_a, spot_b), (c, h, spot_b, spot_a)) if spot_b else ():
-            time.sleep(6)  # the last placement is long past
             for ctl in (h, c):
                 ctl.call("tune", sim_kbps=4000, sim_delay_ms=400)
             t0 = time.time()

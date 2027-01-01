@@ -278,17 +278,8 @@ internal static unsafe partial class Sync
         {
             if (pids.Count == 0) return;
             foreach (int pid in WaitingToLaunch(m)) if (pids.Remove(pid)) LootLeaving.Add(pid);
-            // Both from the end: whatever moves when one goes has been looked at.
-            var moving = MovingCarrots(m);
-            for (int i = moving.Length - 1; i >= 0; i--)
-                if (moving[i] is var c && Moves(c) && pids.Remove(*(int*)(c + _dynPidOff))) Il2Cpp.Invoke(_removeDynamic, m, c);
-            foreach (var chunk in LooseChunks(m))
-            {
-                if (pids.Count == 0) return;
-                var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-                for (int i = len - 1; i >= 0; i--)
-                    if (pids.Remove(((int*)ptr)[i])) RemoveFromChunk(chunk, i);
-            }
+            RemoveFlying(m, pids);
+            RemoveFromChunks(m, pids);
         }
     }
 

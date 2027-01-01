@@ -17,7 +17,6 @@ internal static class VersionChecks
             ("0.x", [1, 2, .. Text("Möhre")], "Möhre", "?"),
             ("1.0.2 or 1.0.2.1", v102, "Möhre", "1.0.2"),
             ("1.0.2.2", [1, 17, .. Text("Möhre"), .. Text("1.0.2.2"), .. new byte[32], 1, 2, 3, 4, 0], "Möhre", "1.0.2.2"),
-            ("1.0.2.3", [1, 17, .. Text("Möhre"), .. Text("1.0.2.3"), .. new byte[32], 1, 2, 3, 4, 0, 1], "Möhre", "1.0.2.3"),
             ("the original's next", [1, 18, .. Text("Möhre"), .. Text("1.0.3"), 1, 2, 3], "Möhre", "1.0.3"),
             ("a later one that says hello in another way", [1, 30, .. Enumerable.Repeat((byte)255, 40)], "7", "?"),
             ("one that says no more than its number", [1, 31], "7", "?"),
@@ -33,7 +32,7 @@ internal static class VersionChecks
                 && told is [var t] && t == (name, says), $"{version}: told that it needs {heard.FirstOrDefault().Version}, and the host that {told.FirstOrDefault()} wanted to join");
         }
 
-        // We knock at theirs. What 1.0.2 to 1.0.2.3 read of a Hello before they look at the number, and how they answer.
+        // We knock at theirs. What 1.0.2 to 1.0.2.2 read of a Hello before they look at the number, and how they answer.
         {
             var line = new BundleChecks.Line(false);
             var us = new Net(line, false, 7, "Möhre");
@@ -42,7 +41,7 @@ internal static class VersionChecks
             check(line.Out.Count == 1 && r.ReadByte() == 1 && r.ReadByte() is not (>= 17 and <= 100) && r.ReadString() == "Möhre" && r.ReadString() == Mod.Version,
                 "an older host understands who we are, and that we are another version");
             void Answer(byte[] data) { Environment.TickCount64 += 1100; line.In.Enqueue((7, data)); us.Pump(); }
-            foreach (var (number, theirs, more) in new[] { (17, "1.0.2", 0), (17, "1.0.2.3", 0), (18, "1.0.3", 0), (30, "2.0", 9) })
+            foreach (var (number, theirs, more) in new[] { (17, "1.0.2", 0), (17, "1.0.2.2", 0), (18, "1.0.3", 0), (30, "2.0", 9) })
             {
                 Answer([9, (byte)number, .. Text(theirs), .. new byte[more]]);
                 check(us.Refused == Net.Refusal.OtherVersion && us.RejectedBy == theirs && !us.Connected, $"a host with {theirs}: our player is told that it has {us.RejectedBy}");
@@ -65,7 +64,7 @@ internal static class VersionChecks
         Net.ClientLimit = limit;
     }
 
-    /// <summary>A Reject as 1.0.2 to 1.0.2.3 read it: the version is shown to the player, and whatever follows it is taken for the host's mods.</summary>
+    /// <summary>A Reject as 1.0.2 to 1.0.2.2 read it: the version is shown to the player, and whatever follows it is taken for the host's mods.</summary>
     private static (byte Number, string Version, bool Mods) OldReject(byte[] data)
     {
         using var r = new BinaryReader(new MemoryStream(data), Encoding.UTF8);
