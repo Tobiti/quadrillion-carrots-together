@@ -15,7 +15,12 @@ internal sealed class Cloud
 {
     public long Now = 1_000_000;
     public readonly Dictionary<ulong, Room> Rooms = [];
-    public readonly Dictionary<ulong, Pc> Pcs = [];
+    public readonly Dictionary<ulong, Game> Games = [];
+    /// <summary>How long it takes until the others see what a host has set.</summary>
+    public Func<int> DataTakes = () => 300;
+    private readonly Dictionary<(ulong, ulong), long> _sessions = []; // who can send to whom, and when they did last
+    /// <summary>That long it stays open when nobody sends any more, whatever the games do. Until then nobody is asked who may connect.</summary>
+    public const int SessionMs = 180_000;
     private readonly PriorityQueue<Action, (long, long)> _later = new();
     private ulong _rooms = 109775240000000000;
     private long _n;
@@ -42,6 +47,22 @@ internal sealed class Cloud
         else if (room.Owner == who) room.Owner = room.Members[0];
     }
 
+    private static (ulong, ulong) Both(ulong a, ulong b) => a < b ? (a, b) : (b, a);
+
+    /// <summary>Whether what this player sends gets to the host. Only who has no session with them is asked about.</summary>
+    public bool Reaches(ulong from, ulong host)
+    {
+        if (!Games.TryGetValue(host, out var game) || Games[from].Steam.Cut || game.Steam.Cut || game.Lobbies.Part != LobbyKeeper.Role.Host) return false;
+        if (Now - _sessions.GetValueOrDefault(Both(from, host), -SessionMs) >= SessionMs && !game.LetsIn(from)) return false;
+        _sessions[Both(from, host)] = Now;
+        return true;
+    }
+
+    public void EndSessions(ulong who)
+    {
+        foreach (var two in _sessions.Keys.Where(k => k.Item1 == who || k.Item2 == who).ToList()) _sessions.Remove(two);
+    }
+
     /// <summary>Whoever of this player's friends looks: which lobby they would click on.</summary>
     public Room? RoomOf(ulong who) => Rooms.Values.LastOrDefault(r => r.Members.Contains(who));
 }
@@ -52,12 +73,15 @@ internal sealed class Pc : ILobbies
     private readonly Cloud _cloud;
     private readonly Dictionary<ulong, LobbyAnswer> _answers = [];
     private readonly HashSet<ulong> _seen = [];      // the lobbies this PC thinks it is in
+    private readonly Dictionary<(ulong, string), string> _set = []; // what it set itself, which it sees at once
     private ulong _questions;
 
-    public Pc(Cloud cloud, ulong me) { (_cloud, Me) = (cloud, me); cloud.Pcs[me] = this; }
+    public Pc(Cloud cloud, ulong me) => (_cloud, Me) = (cloud, me);
 
     public ulong Me { get; }
     public bool Online { get; private set; } = true;
+    /// <summary>No internet at all, so the games don't reach each other either.</summary>
+    public bool Cut { get; private set; }
     /// <summary>What it tells the game without being asked.</summary>
     public readonly Queue<(LobbyNews What, ulong Lobby)> News = new();
     /// <summary>Says nothing when it loses the connection or a lobby: then only asking helps.</summary>
@@ -130,8 +154,18 @@ internal sealed class Pc : ILobbies
     }
 
     public bool IsIn(ulong lobby, ulong who) => _seen.Contains(lobby) && _cloud.Rooms.TryGetValue(lobby, out var room) && room.Members.Contains(who);
-    public string Data(ulong lobby, string key) => _seen.Contains(lobby) && _cloud.Rooms.TryGetValue(lobby, out var room) ? room.Data.GetValueOrDefault(key, "") : "";
-    public void SetData(ulong lobby, string key, string value) { if (_cloud.Rooms.TryGetValue(lobby, out var room) && room.Owner == Me) room.Data[key] = value; }
+    public string Data(ulong lobby, string key) => !_seen.Contains(lobby) || !_cloud.Rooms.TryGetValue(lobby, out var room) ? ""
+        : room.Owner == Me && _set.TryGetValue((lobby, key), out var mine) ? mine : room.Data.GetValueOrDefault(key, "");
+    public void SetData(ulong lobby, string key, string value)
+    {
+        if (!_cloud.Rooms.TryGetValue(lobby, out var room) || room.Owner != Me) return;
+        _set[(lobby, key)] = value;
+        if (key != "host_id") return; // the last one: they go together
+        _cloud.After(_cloud.DataTakes(), () =>
+        {
+            if (room.Owner == Me) foreach (var (at, set) in _set) if (at.Item1 == lobby) room.Data[at.Item2] = set;
+        });
+    }
     public ulong LobbyOf(ulong friend) => _cloud.RoomOf(friend)?.Id ?? 0;
 
     /// <summary>The connection to Steam breaks: Steam takes this PC out of its lobby.</summary>
@@ -148,8 +182,11 @@ internal sealed class Pc : ILobbies
         if (!Silent) News.Enqueue((LobbyNews.Offline, 0));
     }
 
+    public void CutOff() { Cut = true; _cloud.EndSessions(Me); Down(); }
+
     public void Up()
     {
+        Cut = false;
         if (Online) return;
         Online = true;
         if (!Silent) News.Enqueue((LobbyNews.Online, 0));
@@ -167,41 +204,87 @@ internal sealed class Pc : ILobbies
     }
 }
 
-/// <summary>A game: of Session.cs only what has to do with the lobby. The games' own connections (Net.cs) don't need Steam's lobby, so here
-/// they are always there.</summary>
-internal sealed class Game(Cloud cloud, ulong me)
+/// <summary>A game: of Session.cs only what has to do with the lobby, and of Net.cs only who reaches whom. The games' own connections don't
+/// need Steam's lobby, but who makes one has to be let in by it.</summary>
+internal sealed class Game
 {
+    public Game(Cloud cloud, ulong me)
+    {
+        (_cloud, Steam) = (cloud, new(cloud, me));
+        Lobbies = new(Steam, Protocol);
+        cloud.Games[me] = this;
+    }
+
     public const string Protocol = "104";
-    public readonly Pc Steam = new(cloud, me);
-    public LobbyKeeper Lobbies => _keeper ??= new(Steam, Protocol);
-    private LobbyKeeper? _keeper;
+    public readonly Pc Steam;
+    public readonly LobbyKeeper Lobbies;
+    private readonly Cloud _cloud;
     /// <summary>Between In and the end of the session.</summary>
     public bool Playing;
     /// <summary>All that the keeper came to, and how often it did that after the game had begun.</summary>
     public readonly List<LobbyKeeper.Did> Said = [];
     public int Backs;
     public ulong Shown;                   // where "Join game" on this player leads to
-    public readonly List<Game> Friends = []; // host: who plays in its game
-    private readonly Dictionary<Game, ulong> _told = [];
+    /// <summary>Friend: the host is reached (Net.InTouch).</summary>
+    public bool InTouch;
+    private long _knockedMs;
+    private const int HoldMs = 120_000;   // Net.HoldMs
+    /// <summary>Host: who plays in its game, when they were heard last and which lobby they were told.</summary>
+    private readonly Dictionary<Game, (long HeardMs, ulong Told)> _peers = [];
+    /// <summary>How often Steam asked whether somebody may connect.</summary>
+    public int Asked;
 
     public static (string, string)[] DataOf(ulong host, string protocol = Protocol, string version = "1.0.2.6") =>
         [("qcmp", "1"), ("proto", protocol), ("version", version), ("host_name", "host" + host), ("host_id", host.ToString())];
 
-    public bool Host() => Lobbies.Open(DataOf(Steam.Me), cloud.Now);
-    public bool Join(ulong lobby, ulong via = 0) => Lobbies.Join(lobby, via, cloud.Now);
-    public void Stop() { Lobbies.Stop(); (Playing, Shown) = (false, 0); Friends.Clear(); _told.Clear(); }
+    public bool Host() => Lobbies.Open(DataOf(Steam.Me), _cloud.Now);
+    public bool Join(ulong lobby, ulong via = 0) => Lobbies.Join(lobby, via, _cloud.Now);
+    public void Stop()
+    {
+        if (_cloud.Games.TryGetValue(Lobbies.Host, out var host)) host._peers.Remove(this);
+        Lobbies.Stop();
+        (Playing, Shown, InTouch) = (false, 0, false);
+        _peers.Clear();
+    }
+
+    /// <summary>An invitation is accepted. False: we stay where we are (Session.Join).</summary>
+    public bool Invited(ulong lobby)
+    {
+        if (Lobbies.Part != LobbyKeeper.Role.None)
+        {
+            if (!Lobbies.LeavesFor(lobby, playing: InTouch)) return false;
+            Stop();
+        }
+        return Join(lobby);
+    }
+
+    private void Heard(Game friend, long now) => _peers[friend] = (now, _peers.GetValueOrDefault(friend).Told);
+    public bool LetsIn(ulong who) { Asked++; return Lobbies.LetsIn(who); }
 
     public void Tick()
     {
-        while (Steam.News.TryDequeue(out var news)) Lobbies.Heard(news.What, news.Lobby, cloud.Now);
-        var did = Lobbies.Tick(cloud.Now);
+        long now = _cloud.Now;
+        while (Steam.News.TryDequeue(out var news)) Lobbies.Heard(news.What, news.Lobby, now);
+        var did = Lobbies.Tick(now);
         if (did != LobbyKeeper.Did.Nothing) Said.Add(did);
         if (did == LobbyKeeper.Did.In) Playing = true;
         if (did == LobbyKeeper.Did.Back) Backs++;
         if (did is LobbyKeeper.Did.In or LobbyKeeper.Did.Back) Shown = Lobbies.Lobby;
-        if (!Lobbies.In || Lobbies.Part != LobbyKeeper.Role.Host) return;
-        foreach (var friend in Friends)
-            if (friend.Playing && _told.GetValueOrDefault(friend) != Lobbies.Lobby) friend.Lobbies.Moved(_told[friend] = Lobbies.Lobby);
+        if (Playing && Lobbies.Part == LobbyKeeper.Role.Guest && now - _knockedMs >= 1000)
+        {
+            _knockedMs = now;
+            InTouch = _cloud.Reaches(Steam.Me, Lobbies.Host);
+            if (InTouch) _cloud.Games[Lobbies.Host].Heard(this, now);
+        }
+        if (Lobbies.Part != LobbyKeeper.Role.Host) return;
+        foreach (var (friend, (heard, told)) in _peers.ToList())
+        {
+            if (now - heard > HoldMs) { _peers.Remove(friend); continue; }
+            Lobbies.Knows(friend.Steam.Me);
+            if (!Lobbies.In || !friend.InTouch || told == Lobbies.Lobby) continue;
+            _peers[friend] = (heard, Lobbies.Lobby);
+            friend.Lobbies.Moved(Lobbies.Lobby);
+        }
     }
 }
 

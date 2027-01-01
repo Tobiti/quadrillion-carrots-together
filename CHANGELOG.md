@@ -24,6 +24,7 @@
 - A host who can't be reached counts as gone a minute later than before. So friends still come back by themselves if the host's PC slept or
   had no internet for up to about three minutes.
 - Fixed: hosting or joining that was cancelled before Steam had answered could leave you in a Steam lobby that nobody plays in.
+- Fixed: an invitation to another game that you accepted while yours was still looking for a host it couldn't reach was ignored.
 - Friends who play together are one line in the list of games to join, not one for each of them.
 
 ## 1.0.2.5 (2027-01-01)

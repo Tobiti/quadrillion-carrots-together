@@ -55,6 +55,8 @@ internal sealed class LobbyKeeper(ILobbies steam, string protocol)
     /// <summary>A host who isn't in the lobby and whom we can't reach has gone. One whose PC slept or had no internet needs a while to
     /// come back into it.</summary>
     public const int HostMissingMs = 60_000;
+    /// <summary>What a host has just set takes Steam "a slight delay" to pass on. Who comes in before that finds nothing set yet.</summary>
+    public const int DataMs = 10_000;
 
     public enum Role { None, Host, Guest }
 
@@ -87,6 +89,7 @@ internal sealed class LobbyKeeper(ILobbies steam, string protocol)
     private bool _online, _dead;                   // _dead: Steam said that there is no way back into Lobby
     private int _missed, _tries;
     private long _lookMs, _askedMs, _againMs, _outMs, _hostLookMs, _hostMissingMs;
+    private long _readMs, _readAgainMs;            // since when we are in Lobby and wait for its data, 0: we don't
 
     // ---------------------------------------------------------------- what the player does
 
@@ -118,13 +121,17 @@ internal sealed class LobbyKeeper(ILobbies steam, string protocol)
     {
         if (Lobby != 0) steam.Leave(Lobby);
         (Part, Lobby, Host, In, _first, _waiting, _dead, _via) = (Role.None, 0, 0, false, false, 0, false, 0);
-        (_missed, _hostMissingMs, _told) = (0, 0, 0);
+        (_missed, _hostMissingMs, _told, _readMs) = (0, 0, 0, 0);
         _letIn.Clear();
         _before.Clear();
     }
 
     /// <summary>This one, or one that it took the place of: an old invitation to the game we are in.</summary>
     public bool IsOurs(ulong lobby) => lobby != 0 && (lobby == Lobby || _before.Contains(lobby));
+
+    /// <summary>The player accepted an invitation to this one: whether we leave for it what we are in, or are about to join. playing: as
+    /// a friend in a game whose host we reach. One whose host we don't reach may never come back, so it doesn't hold anybody.</summary>
+    public bool LeavesFor(ulong lobby, bool playing) => !playing && !IsOurs(lobby);
 
     // ---------------------------------------------------------------- who is there
 
@@ -135,6 +142,13 @@ internal sealed class LobbyKeeper(ILobbies steam, string protocol)
         if (Part != Role.Host) return false;
         if (steam.IsIn(Lobby, who)) _letIn.Add(who);
         return _letIn.Contains(who);
+    }
+
+    /// <summary>Host: this one plays here. LetsIn isn't asked about everyone: the connection of a game before stays open for minutes, and
+    /// who still has one comes in by that.</summary>
+    public void Knows(ulong who)
+    {
+        if (Part == Role.Host) _letIn.Add(who);
     }
 
     /// <summary>Guest: the host can't be reached, and isn't in the lobby any more either. Steam would hand that on to one of us, and friends
@@ -176,7 +190,7 @@ internal sealed class LobbyKeeper(ILobbies steam, string protocol)
         steam.Leave(Lobby); // Steam has everyone in one at most
         Replaced(Lobby);
         if (In) _outMs = now;
-        (Lobby, In, _dead, _waiting, _tries) = (lobby, false, false, 0, 0);
+        (Lobby, In, _dead, _waiting, _tries, _readMs) = (lobby, false, false, 0, 0, 0);
         _againMs = Math.Max(now, _askedMs + AgainMs);
     }
 
@@ -206,6 +220,7 @@ internal sealed class LobbyKeeper(ILobbies steam, string protocol)
             _waiting = 0;
             return Refused(create, LobbyAnswer.Lost, now);
         }
+        if (_readMs != 0) return now >= _readAgainMs ? Read(now) : Did.Nothing;
         if (Part != Role.None && !In && _online && now >= _againMs && !Ask(now)) return Refused(false, LobbyAnswer.Lost, now);
         return Did.Nothing;
     }
@@ -257,7 +272,7 @@ internal sealed class LobbyKeeper(ILobbies steam, string protocol)
         bool waited = q.Number == _waiting;
         if (waited) _waiting = 0;
         if (!a.Yes) return waited ? Refused(q.Create, a.Result, now) : Did.Nothing;
-        if (In && a.Lobby == Lobby) return Did.Nothing;
+        if ((In || _readMs != 0) && a.Lobby == Lobby) return Did.Nothing;
         if (In || Part == Role.None || (q.Create ? Part != Role.Host : a.Lobby != Lobby))
         {
             Log.Info($"lobby: {a.Lobby} let us in when it wasn't wanted any more: left it again");
@@ -265,16 +280,33 @@ internal sealed class LobbyKeeper(ILobbies steam, string protocol)
             return Did.Nothing;
         }
         _waiting = 0; // one that was asked later isn't needed
+        if (!q.Create) return Read(now);
         ulong old = Lobby;
+        if (_readMs != 0) steam.Leave(old); // the new one is good for sure
         Lobby = a.Lobby;
-        if (q.Create) foreach (var (key, value) in _data) steam.SetData(Lobby, key, value);
-        else if (Misfit() is { } why)
+        foreach (var (key, value) in _data) steam.SetData(Lobby, key, value);
+        if (old != 0) Replaced(old);
+        return Entered(old, now);
+    }
+
+    /// <summary>We are in Lobby: is it the right one? If its data isn't there yet we stay in it and look again.</summary>
+    private Did Read(long now)
+    {
+        if (_readMs == 0) _readMs = now;
+        if (Misfit() is not { } why) return Entered(Lobby, now);
+        if (now - _readMs < DataMs && (why == Reason.NoGame && steam.Data(Lobby, "qcmp") == "" || why == Reason.HostLeft && steam.Data(Lobby, "host_id") == ""))
         {
-            steam.Leave(Lobby);
-            return Refused(false, LobbyAnswer.Gone, now, why);
+            _readAgainMs = now + 500;
+            return Did.Nothing;
         }
-        if (old != Lobby && old != 0) Replaced(old);
-        (In, _dead, _missed) = (true, false, 0);
+        _readMs = 0;
+        steam.Leave(Lobby);
+        return Refused(false, LobbyAnswer.Gone, now, why);
+    }
+
+    private Did Entered(ulong old, long now)
+    {
+        (In, _dead, _missed, _readMs) = (true, false, 0, 0);
         if (_first) { _first = false; return Did.In; }
         Log.Info(old == Lobby ? $"lobby: in {Lobby} again after {(now - _outMs) / 1000} s" : $"lobby: in {Lobby} now, in place of {old}, after {(now - _outMs) / 1000} s");
         return Did.Back;

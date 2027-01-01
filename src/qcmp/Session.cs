@@ -275,8 +275,15 @@ internal static partial class Session
     public static void Join(ulong lobby, string name, ulong via = 0)
     {
         if (!SteamMode || lobby == 0) return;
-        if (State is Phase.Hosting or Phase.CreatingLobby) Leave();
-        if (State != Phase.Idle) return;
+        if (State != Phase.Idle)
+        {
+            if (!Lobbies.LeavesFor(lobby, playing: Net is { IsHost: false, InTouch: true }))
+            {
+                Log.Info($"session: staying in this game, not joining lobby {lobby} ({name})");
+                return;
+            }
+            Leave();
+        }
         if (!Steam.TryInit()) { LastError = Steam.Error; return; }
         LastError = "";
         (PendingLobby, PendingName, _pendingVia) = (lobby, name, via);
@@ -380,7 +387,7 @@ internal static partial class Session
         {
             var lobby = Steam.RequestedLobby;
             Steam.RequestedLobby = 0;
-            if (!Lobbies.IsOurs(lobby)) Join(lobby, Tr("a friend"), Steam.RequestedVia);
+            Join(lobby, Tr("a friend"), Steam.RequestedVia);
         }
 
         if (PendingLobby != 0 && State == Phase.Idle && scene == "Menu" && !_clientWorld) // else saves go home first, see Tick
@@ -441,11 +448,12 @@ internal static partial class Session
     /// game by them.</summary>
     private static void TellLobby()
     {
-        if (!Findable || Net is not { } net) return;
+        if (State != Phase.Hosting || Net is not { } net) return;
         foreach (var peer in net.Peers.Values)
         {
+            if (peer.EndPoint is { } friend) Lobbies.Knows(friend);
             if (!peer.HasWorld) peer.ToldLobby = 0; // it may have a new connection, and what was on its way in the old one is lost
-            else if (!peer.Away && peer.ToldLobby != Lobby)
+            else if (Findable && !peer.Away && peer.ToldLobby != Lobby)
             {
                 peer.ToldLobby = Lobby;
                 net.SendEventTo(peer.Id, [(byte)Ev.Lobby, .. BitConverter.GetBytes(Lobby)]);
