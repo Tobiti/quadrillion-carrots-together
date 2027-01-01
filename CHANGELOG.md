@@ -4,6 +4,12 @@
 
 **Everyone needs this version.** It doesn't play together with older ones.
 
+- The drones of the air strike's ultimate (Cleanup Crew) are shared: everybody sees them, and what they collect is there once. Before,
+  carrots that a friend's drones had collected came back and could be collected again, and if somebody joined while the host's drones
+  flew, what those carried was there twice.
+- Fixed: a carrot that was still flying or rolling when a player raked it ended up in different places for different players, and that
+  player couldn't sell it. The same if two players raked the same carrot at once.
+
 ## 1.0.2.5 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones.

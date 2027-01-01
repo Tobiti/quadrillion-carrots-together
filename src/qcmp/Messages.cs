@@ -28,7 +28,7 @@ internal enum Ev : byte
 }
 
 /// <summary>The streams: what goes on all the time, where the newest counts and one that gets lost doesn't matter.</summary>
-internal enum StreamKind : byte { Boxes = 1, Robots = 2, Creatures = 3, Wallet = 4, Elevators = 5, Carrots = 6, Boss = 7 }
+internal enum StreamKind : byte { Boxes = 1, Robots = 2, Creatures = 3, Wallet = 4, Elevators = 5, Carrots = 6, Boss = 7, Drones = 8 }
 
 /// <summary>Who says it, and who hears it.</summary>
 internal enum Way : byte
@@ -90,7 +90,7 @@ internal enum Twice : byte
 internal enum By : byte
 {
     Sync, Join, Players, Chat, Tweaks, EmoteNode, ModsTalk, CarrotCheck,
-    World, Interactables, Creatures, Boss, Taken, Flight, Loot, Boxes, Robots, Elevators, Propellers, Beacons, Expansion, Objectives, Wallet,
+    World, Interactables, Creatures, Boss, Taken, Flight, Loot, Boxes, Robots, Elevators, Propellers, Beacons, Expansion, Objectives, Wallet, Drones,
 }
 
 /// <summary>What a message is made of. Guard.In reads each of them, and refuses what the game can't live with.</summary>
@@ -250,9 +250,10 @@ internal static class Messages
 
     public static readonly Message[] Streams =
     [
-        // only boxes and robots can be in someone else's hands
+        // only boxes and robots can be in someone else's hands, and drones are their player's
         new(StreamKind.Boxes, Everyone, By.Boxes, [TimesU16, I32, Place, Turn, U8]),
         new(StreamKind.Robots, Everyone, By.Robots, [TimesU16, I32, Place, Turn, Animation]),
+        new(StreamKind.Drones, Everyone, By.Drones, [TimesU16, I32, Place, Turn]), // those of the player who says it
         new(StreamKind.Creatures, FromHost, By.Creatures, [TimesU16, I32, Place, Turn, I32, AnyF32, Caught]),
         new(StreamKind.Wallet, FromHost, By.Wallet, [I32, F64]),
         new(StreamKind.Elevators, FromHost, By.Elevators, [TimesU16, I32, U8, U8, Place, Triple]),

@@ -51,6 +51,9 @@ internal static unsafe partial class Sync
             (nint)(delegate* unmanaged<nint, Vec3*, float, float, float, nint, int*, nint, byte>)&VacuumHook, "CarrotManagerBurst.VacuumIntoSellPoint");
         _trySellCarrotOrig = Hooks.Install(Il2Cpp.Method(_cmbClass, "TrySellDynamicCarrot", 2),
             (nint)(delegate* unmanaged<nint, nint, nint, nint, byte>)&TrySellCarrotHook, "CarrotManagerBurst.TrySellDynamicCarrot");
+        _dynOwnerOff = Il2Cpp.FieldOffset(_dynCarrotClass, "Owner");
+        _rakeSlideOrig = Hooks.Install(Il2Cpp.Method(_cmbClass, "PrepareRakeSlide", 3),
+            (nint)(delegate* unmanaged<nint, nint, Vec3*, nint, void>)&RakeSlideHook, "CarrotManagerBurst.PrepareRakeSlide");
         _explosionVfx = Il2Cpp.Method(_worldServiceClass, "PlayExplosionVfx", "UnityEngine.Vector3", "UnityEngine.Vector3", "System.Single", "System.Boolean");
         _explosionVfxOrig = Hooks.Install(_explosionVfx,
             (nint)(delegate* unmanaged<nint, Vec3*, Vec3*, float, byte, nint, void>)&ExplosionVfxHook, "WorldService.PlayExplosionVfx");
@@ -151,6 +154,27 @@ internal static unsafe partial class Sync
         try { FollowTaken(self, ManagerName(self), air); }
         catch (Exception e) { LogOnceSync("VacuumIntoSellPoint hook", e); }
         return more;
+    }
+
+    private static nint _rakeSlideOrig;
+    private static int _dynOwnerOff;
+
+    /// <summary>A rake begins to pull a carrot along. One that lies leaves the ground for that (SaveDugUpHook), but one that is moving
+    /// already is only pulled another way: from now on it is this player's, to sell as well, and the others hear where it comes to rest.</summary>
+    [UnmanagedCallersOnly]
+    private static void RakeSlideHook(nint carrot, nint tool, Vec3* normal, nint method)
+    {
+        ((delegate* unmanaged<nint, nint, Vec3*, nint, void>)_rakeSlideOrig)(carrot, tool, normal, method);
+        try
+        {
+            if (carrot == 0 || _net == null || _applyingRemote || _loadingDepth > 0) return;
+            var (manager, pid) = (*(nint*)(carrot + _dynOwnerOff), *(int*)(carrot + _dynPidOff));
+            LootStirred(pid);
+            if (pid < 0 || manager == 0) return;
+            FlungElsewhere.Remove((manager, pid));
+            FollowCarrot(ManagerName(manager), pid, Follow.Moved, *(int*)(carrot + _dynFieldOff));
+        }
+        catch (Exception e) { LogOnceSync("PrepareRakeSlide hook", e); }
     }
 
     private static void AddFlying(nint manager, List<(int pid, int field)> air)

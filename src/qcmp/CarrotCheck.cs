@@ -206,6 +206,7 @@ internal static unsafe partial class Sync
                     if (f.kind != Follow.Moved) continue;
                     var pose = PoseAt(at.chunk, at.index);
                     Send(Ev.CarrotMoved, w => { w.Write(name); w.Write(pid); WritePose(w, pose); });
+                    PendingMoves.Remove(key); // raked by another player as well, who was told before this: here it lies now, for everyone
                     CarrotsMovedSent++;
                 }
                 else if (Took(m, name, pid, f.field))

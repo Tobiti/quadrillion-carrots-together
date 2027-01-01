@@ -22,6 +22,7 @@ internal sealed class Group(string key, string name = "", By? by = null)
 ///   - The boss rests while others are here (HoldBoss), or each game would have a fight of its own. Alone it is the game's own.
 ///   - Elevators: everybody rides their own, and opens the hatches with the same lever.
 ///   - Propellers and the beacon: everybody has their own. Robots go by the host's.
+///   - Seeing the others' drones: what those collect is gone all the same.
 /// Nothing else may be missing: creatures, robots, loose carrots, rafts and the like change what is saved, and would go apart from world
 /// to world. If one of their names isn't there the mod doesn't start. In doubt a new part belongs to those.
 /// </summary>
@@ -34,10 +35,11 @@ internal static class Groups
         Beacon = new("beacon", "The shared beacon", By.Beacons),
         Intro = new("intro", "Skipping the intro"),
         OwnBody = new("own_body", "See your own body"),
+        Drones = new("drones"),
         Goodbye = new("goodbye"), // the others wait for a timeout then
         Menu = new("menu"); // only without Steam: with it there is no playing together without the menu
 
-    public static readonly Group[] All = [Boss, Elevators, Propellers, Beacon, Intro, OwnBody, Goodbye, Menu];
+    public static readonly Group[] All = [Boss, Elevators, Propellers, Beacon, Intro, OwnBody, Drones, Goodbye, Menu];
 
     /// <summary>Starts one of them: with all of its hooks or, if anything fails, with none. False: it is off.</summary>
     public static bool Start(Group group, Action init)

@@ -435,7 +435,12 @@ internal static unsafe partial class Sync
                     Register(free[0], e.id, e.owner);
                     free.RemoveAt(0);
                 }
-                if (boxes.Count != n) Log.Warn($"box table: host has {n} boxes, we loaded {boxes.Count}");
+                if (boxes.Count < n) Log.Warn($"box table: host has {n} boxes, we loaded {boxes.Count}");
+                // In the save, but no box at the host's: what its drones (Drones.cs) had collected by then. They put it down later, and tell.
+                var world = Il2Cpp.Invoke(_gameGetWorld, 0);
+                foreach (var b in free) Il2Cpp.Invoke(_despawnBox, world, b);
+                if (free.Count > 0) Log.Info($"box table: what is in {free.Count} box(es) still flies with the host's drones");
+                DroneBoxesLeftOut += free.Count;
                 return true;
             }
         }
