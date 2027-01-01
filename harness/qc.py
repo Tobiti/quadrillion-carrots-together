@@ -599,10 +599,34 @@ def _prepare(names: list[str]) -> None:
             raise SystemExit(f"{zip_.name}, which the test {test} needs, can't be built: examples\\build.cmd {folder} {name}")
 
 
-def suite(names: list[str] | None, build_first: bool, two_groups: bool = False) -> bool:
+MANY = 5  # with more failed tests than this it isn't bad luck
+
+
+def _once_more(names: list[str], out: Path, began: float) -> dict[str, str]:
+    """Each of these failed tests again, by itself: {name: result}. What the run left in runs/ until now goes to first-attempt."""
+    for p in [p for runs in groups.BOTH for p in runs.glob("*/*")]:
+        if p.suffix in (".log", ".png") and p.stat().st_mtime > began and not p.is_relative_to(out):
+            to = out / "first-attempt" / p.relative_to(RUNS)
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, to)
+    results = {}
+    for name in names:
+        print(f"once more: {name}", flush=True)
+        log = out / f"again-{name}.log"
+        rc = _run_tests([name], log)
+        m = re.search(rf"RESULT {name} (\w+)", log.read_text(encoding="utf-8"))
+        results[name] = m.group(1) if m else "FAIL"
+        if rc not in (0, 1):  # the real saves changed: no more test games
+            break
+    kill_all()
+    return results
+
+
+def suite(names: list[str] | None, build_first: bool, two_groups: bool = False, again: bool = True) -> bool:
     """Build (optional), deploy once, then every test in one python process (or in two at a time): the game is launched once as
     host and once as client for all the shared tests. Writes runs/suite-*/console.log and summary.txt. With nothing but
-    OFFLINE_TESTS the game's folder stays as it is."""
+    OFFLINE_TESTS the game's folder stays as it is. A test that failed runs once more at the end, and if it gets through then the
+    summary says so, but the run has failed all the same."""
     began = time.time()
     out = RUNS / ("suite-" + time.strftime("%Y%m%d-%H%M%S"))
     out.mkdir(parents=True, exist_ok=True)
@@ -624,16 +648,22 @@ def suite(names: list[str] | None, build_first: bool, two_groups: bool = False) 
             for tag in ("host", "client"):
                 for p in (p for p in (runs / tag).glob("qcmp*.log") if p.stat().st_mtime > began):
                     shutil.copy2(p, out / f"{'' if runs == RUNS else runs.name + '-'}{tag}-{p.name}")
-    lines = [l.split("] ", 1)[-1].strip() for l in log.read_text(encoding="utf-8").splitlines() if "RESULT " in l]
+        lines = [l.split("] ", 1)[-1].strip() for l in log.read_text(encoding="utf-8").splitlines() if "RESULT " in l]
+        missing = [n for n in names or GAME_TESTS + OFFLINE_TESTS if not any(f"RESULT {n} " in l for l in lines)]
+        failed = [n for n in names or GAME_TESTS + OFFLINE_TESTS if any(f"RESULT {n} FAIL " in l for l in lines)]
+        # Not if a process ended before its time (rc 3: the real saves changed), or if someone plays by now.
+        more = _once_more(failed, out, began) if again and rc == 1 and not missing and len(failed) <= MANY and not (in_game and players_game()) else {}
     passed = sum(" PASS " in l for l in lines)
-    missing = [n for n in names or GAME_TESTS + OFFLINE_TESTS if not any(f"RESULT {n} " in l for l in lines)]
     count = len(lines) + len(missing)
+    lines += [f"AGAIN {n}: {'passed, but only at the second attempt' if r == 'PASS' else 'failed at the second attempt, too'}" for n, r in more.items()]
     if missing:  # the process that should have run them ended before
         lines.append(f"NOT RUN: {' '.join(missing)}")
     if set(GAME_TESTS) <= set(names or GAME_TESTS) and (quiet := never_came(log.read_text(encoding="utf-8"))):
         lines.append(f"NEVER CAME, so no test has tried them: {', '.join(quiet)}")
     skipped, parts = sum(" SKIP " in l for l in lines), sum(" PASS " in l and "(skipped: " in l for l in lines)
     notes = [f"{skipped} found nothing to test"] * bool(skipped) + [f"{parts} of them left something out"] * bool(parts)
+    if lucky := [n for n, r in more.items() if r == "PASS"]:
+        notes.append(f"{len(lucky)} only at the second attempt ({' '.join(lucky)})")
     summary = "\n".join(lines + ["; ".join([f"{passed}/{count} passed in {(time.time() - began) / 60:.0f} min (mod {mod_version()})"] + notes)])
     (out / "summary.txt").write_text(summary + "\n", encoding="utf-8")
     print(summary)
@@ -669,6 +699,7 @@ def main() -> None:
     p.add_argument("names", nargs="*", help="only these tests (default: all)")
     p.add_argument("--no-build", action="store_true")
     p.add_argument("--offline", action="store_true", help="only the tests that need no game")
+    p.add_argument("--once", action="store_true", help="don't run a failed test a second time")
     p.add_argument("--groups", type=int, choices=[1, 2], default=1, help="2: two groups of tests at the same time, if there is enough memory")
     p = sub.add_parser("test")
     p.add_argument("name")
@@ -702,7 +733,7 @@ def main() -> None:
         vk = int(a.key, 16) if a.key.startswith("0x") else ord(a.key.upper())
         winshot.key(winshot.main_window(game_pids()[a.index]), vk, a.hold)
     elif a.cmd == "suite":
-        sys.exit(0 if suite(OFFLINE_TESTS if a.offline else (a.names or None), not a.no_build, a.groups == 2) else 1)
+        sys.exit(0 if suite(OFFLINE_TESTS if a.offline else (a.names or None), not a.no_build, a.groups == 2, not a.once) else 1)
     elif a.cmd == "test":
         sys.path.insert(0, str(Path(__file__).parent))
         import tests  # noqa: E402

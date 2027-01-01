@@ -66,8 +66,10 @@ with two games each, which should take about 35 minutes: the second has its own 
 settings. A new test that needs one of those goes into `ONLY_ONE` in harness/qc.py, one with three games into `THREE_GAMES`. To press a
 button or to walk no test needs them: `harness/pad.py` does so by controller, whatever window is in front. Real keys, clicks and typing are left
 to `chat`, `menu`, `ipjoin`, `door` and, for the tools, `tool`. Two groups take
-16 GB of free memory and may make Windows enlarge the page file; with less, all runs one after the other. A test that fails there and measures
-time deserves a second look on its own. `python harness/groupcheck.py` checks the groups without the game: run it after a change to
+16 GB of free memory and may make Windows enlarge the page file; with less, all runs one after the other. A test that failed runs
+once more by itself at the end (not with `--once`, nor if more than five failed). If it gets through then, the summary says `only at the second
+attempt`: it isn't counted as passed, and the run has failed. Logs and pictures of the first attempt are in its `first-attempt`.
+`python harness/groupcheck.py` checks the groups without the game: run it after a change to
 harness/qc.py, groups.py, realsaves.py or screenprefs.py. What a test left out because there was nothing to test it with (`_skip`) stands behind its
 result, and the last line of the summary counts those tests. After a run of all tests the summary names the events and streams that no game
 got from another (`NEVER CAME`): every game counts them (`{"cmd":"heard"}`) and is asked before it is closed.

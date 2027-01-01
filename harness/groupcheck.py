@@ -83,7 +83,9 @@ def _stand_in(name):
             _say(f"end {name} {groups.GROUP}")
         if name == "robots":
             _skip("half of it")
-        return None if name == "race" else ok and name != "beacon"
+        if name == "beacon":  # bad luck at the first attempt
+            ok &= len(list(Path(os.environ["GROUPCHECK"]).glob("* begin beacon *"))) > 1
+        return None if name == "race" else ok and name != "door"
     return test
 
 
@@ -162,10 +164,11 @@ class Run:
         time.sleep(0.2)
         self.code, self.text, self.seconds = int(done.read_text()), out.read_text(encoding="utf-8", errors="replace"), time.time() - began
         self.events = sorted((int(ms), int(pid), what.split()) for ms, pid, what in (p.name.split(" ", 2) for p in journal.iterdir()))
-        self.tests = {}  # name: (group, from, to)
+        self.tests, self.again = {}, {}  # name: (group, from, to), and that of a second attempt
         for ms, _, (kind, *more) in self.events:
             if kind in ("begin", "end"):
-                self.tests[more[0]] = (int(more[1]), ms, None) if kind == "begin" else (*self.tests[more[0]][:2], ms)
+                to = self.again if more[0] in self.again or kind == "begin" and more[0] in self.tests else self.tests
+                to[more[0]] = (int(more[1]), ms, None) if kind == "begin" else (*to[more[0]][:2], ms)
         self.saves = {n: (root / "real" / n).read_bytes() for n in SAVES}
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, KEY) as k:
             self.monitor = winreg.QueryValueEx(k, "UnitySelectMonitor")[0]
@@ -208,9 +211,12 @@ def main() -> int:
         check(not [1 for ms, group in fronts for n in by[1] if n in qc.ONLY_ONE and group == 2 and r.tests[n][1] < ms < r.tests[n][2]],
               f"no window of the second group came up during a test with the keys ({len(fronts)} windows)")
         check(not [e for e in r.events if e[2][0] == "port-taken"], "no port was taken twice")
-        check("RESULT beacon FAIL" in r.text and "12/14 passed" in r.text and r.code == 1, "one summary for all, with the one that fails")
+        check("RESULT beacon FAIL" in r.text and "RESULT door FAIL" in r.text and "11/14 passed" in r.text and r.code == 1, "one summary for all, with the two that fail")
+        check(list(r.again) == ["beacon", "door"] and min(a for _, a, _ in r.again.values()) > max(b for _, _, b in r.tests.values())
+              and "AGAIN beacon: passed, but only" in r.text and "AGAIN door: failed" in r.text and "; 1 only at the second attempt (beacon)" in r.text,
+              "they run once more after all others, and what passes only then isn't counted as passed")
         check("RESULT race SKIP" in r.text and "1 found nothing to test; 1 of them left something out" in r.text and "(skipped: half of it)" in r.text, "and with what was left out")
-        check(all(f"RESULT {n} PASS" in r.text for n in names if n not in ("beacon", "race")), "the others pass: nobody closed their games or answered for them")
+        check(all(f"RESULT {n} PASS" in r.text for n in names if n not in ("beacon", "door", "race")), "the others pass: nobody closed their games or answered for them")
         logs = next((root / "runs").glob("suite-*"))
         check(all((logs / "console.log").read_text(encoding="utf-8").count(f"RESULT {n} ") == 1 for n in names), "and one console.log")
         said = (logs / "console.log").read_text(encoding="utf-8")
@@ -226,7 +232,7 @@ def main() -> int:
         running = subprocess.run(["tasklist", "/FI", "IMAGENAME eq qcmp-groupcheck.exe"], capture_output=True, text=True).stdout
         said = max((root / "runs").glob("suite-*")).joinpath("console.log").read_text(encoding="utf-8")
         check(r.saves == SAVES and said.count("the real saves are back") == 2 and "RESTORE FAILED" not in said, "a test that damages the real save: it is put back")
-        check(r.code != 0 and "trio" not in r.tests and "NOT RUN: " in r.text and "qcmp-groupcheck" not in running, "both groups stop, and nothing runs any more")
+        check(r.code != 0 and "trio" not in r.tests and not r.again and "NOT RUN: " in r.text and "qcmp-groupcheck" not in running, "both groups stop, and nothing runs any more")
         if failed:
             print(said)
 
