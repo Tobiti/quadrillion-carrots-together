@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -79,6 +80,14 @@ def build() -> None:
 def mod_version() -> str:
     """The release version, from the VERSION file (the builds read the same file)."""
     return (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+
+
+def repository() -> str:
+    """OWNER/NAME on GitHub, from the REPOSITORY file: whose build this is, and where its setup looks for newer versions."""
+    name = (ROOT / "REPOSITORY").read_text(encoding="utf-8").strip()
+    if not re.fullmatch(r"[A-Za-z0-9-]+/[\w.-]+", name, re.ASCII):
+        raise ValueError(f"REPOSITORY should be one line, OWNER/NAME on GitHub: {name!r}")
+    return name
 
 
 def deploy() -> None:
@@ -180,8 +189,11 @@ def mod_zip() -> Path:
             raise FileNotFoundError(f"{src} missing: run build first")
     with zipfile.ZipFile(PACKAGE, "w", zipfile.ZIP_DEFLATED) as z:
         for name, src in files.items():
-            if name == "QCMP-INSTALL.txt":  # the version goes in its title
+            if name == "QCMP-INSTALL.txt":  # the version goes in its title, and a fork says that it is one
                 text = src.read_text(encoding="utf-8").replace("(QCMP)\n=", f"(QCMP) {mod_version()}\n=", 1)
+                home = f"https://github.com/{repository()}"
+                if home not in text:
+                    text = text.replace("Copyright (c) 2026 ImRyuma.\n", f"Copyright (c) 2026 ImRyuma.\nThis version is from a fork of it, under the same license: {home}\n", 1)
                 z.writestr(name, text.replace("\n", "\r\n"))
             else:
                 z.write(src, name)
@@ -442,7 +454,7 @@ SHARED_TESTS = ["presence", "economy", "carrots", "tool", "join", "world", "popu
                 "elevator", "elevatorjoin", "hatch", "explosion", "blastpickup", "drops", "fieldsettle", "settlebig", "pause",
                 "robotbox", "creatures", "creaturesfar", "expansion", "objectives", "boss", "bossloot", "chat", "tweaks", "emotes", "bigjoin", "reconnect"]  # reconnect stops the hosting: keep it last
 OWN_LAUNCH_TESTS = ["trio", "safety", "ipjoin", "door", "menu", "looks", "toughness", "ownbody", "mods", "modemotes", "content", "worlds", "lever", "race", "handover", "robotrest", "alone", "bossjoin", "lang"]
-OFFLINE_TESTS = ["install", "setup"]
+OFFLINE_TESTS = ["install", "setup", "setupover"]
 GAME_TESTS = SHARED_TESTS + OWN_LAUNCH_TESTS
 
 
