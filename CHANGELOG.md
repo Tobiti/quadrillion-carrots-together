@@ -2,14 +2,17 @@
 
 ## 1.0.2.3 (2027-01-01)
 
-Plays together with 1.0.2, 1.0.2.1 and 1.0.2.2.
+**Everyone needs this version.** It doesn't play together with older ones or with the original mod. Whoever has another one is
+told so and where to get this one, and the host sees who couldn't join (by IP address). Worlds, inventories and settings stay.
 
+- When two players grab, pull or sell the same carrot at the same moment, only one of them gets it now, and the field counts it
+  once.
 - Fixed: a carrot that rolls or flies into a sell point, or falls out of the world, is paid once and is gone for everyone, also
   while someone is joining.
 - Fixed: carrots that a newly bought sell point sucks out of the air are gone for everyone. They used to stay in the other
   players' worlds for some seconds.
-- Hosting for many friends sends far fewer packets (with 16 friends about an eighth) and needs less upload. Friends on an older
-  version get everything as before.
+- Less network traffic with many players: with 16 friends the host sends an eighth of the packets and about half the bytes.
+- A full game now says that it is full.
 - If the mod can't start, a message now says so, in your language: the game runs normally without it, your saves are fine, and
   where the log is.
 - There is a setup for this version too: QCMP-Setup.exe installs it over any other version, keeps your settings, mods and saves,
