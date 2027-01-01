@@ -600,6 +600,28 @@ def test_bossloot(keep: bool = False) -> bool:
             check(set(pick) <= a.keys() and set(pick) <= b.keys(), f"the {tag} knocks 3 away: all still there")
             same_places(a, b, f"the {tag} knocked them {[round(_dist(before[p], a[p]), 1) for p in pick if p in a]} m away")
 
+        # A blast throws them about, in every game on its own. Until a game has launched them they are neither on the ground nor in
+        # the air, and "dig" makes the mod look just then: they aren't picked up, but for those that a tool picks up at once.
+        calm = lambda: h.call("boss")["phase"] not in ("Fighting", "Healing", "Stunned", "Roaring", "RecoveringFromStun")
+        for who, tag, tool in ((c, "client", {}), (h, "host", {}), (c, "client", {"tool": 0}), (h, "host", {"tool": 0})):
+            before = _landed(h, c)[0]
+            at = max(before.values(), key=lambda p: sum(_dist(p, q) < 2 for q in before.values()))
+            for ctl, side in ((h, 4), (c, -4)):
+                ctl.call("set_inv", carrots=0)
+                ctl.call("teleport", pos=[at[0] + side, at[1] + 1, at[2]])  # far away the game doesn't launch any
+            time.sleep(0.5)
+            waiting = who.call("dig", pos=at, radius=2.5, **tool)["waiting"]
+            time.sleep(0.5)
+            picked = carried(who)
+            for ctl, side in ((h, 1), (c, -1)):
+                ctl.call("teleport", pos=[home[0] + 250, home[1] + 40, home[2] + side * 5])
+            tests._wait(calm, 40)
+            a, b = _landed(h, c)
+            what = f"a blast of the {tag}" + (" that picks some up" if tool else "")
+            check(waiting and (len(before) - picked <= len(a) < len(before) if tool else a.keys() == before.keys()),
+                  f"{what}: {waiting} waited for their launch, {picked} picked up, {len(a)} of {len(before)} shared ones left")
+            same_places(a, b, what)
+
         x, y = h.call("boss"), c.call("boss")
         check(x["field_pulled"] == y["field_pulled"], f"its field: {x['field_pulled']} pulled on the host, {y['field_pulled']} on the client")
         x, y = _loot(h), _loot(c)

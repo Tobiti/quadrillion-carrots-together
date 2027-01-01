@@ -484,6 +484,8 @@ internal static unsafe partial class Sync
                 _applyingRemote |= req.TryGetProperty("replay", out var replay) && replay.GetBoolean();
                 try { Dig(req.GetProperty("pos").ReadVec(), req.GetProperty("radius").GetSingle(), pickup, req.TryGetProperty("impulse", out var push) ? push.GetSingle() : 2f); }
                 finally { _applyingRemote = was; }
+                _nextFollow = _nextLootLook = 0; // whoever looks after the carrots does it at the worst moment: none is in the air yet
+                w.WriteNumber("waiting", Managers().Sum(m => WaitingToLaunch(m).Count));
                 w.WriteNumber("harvests_sent", HarvestsSent);
                 return true;
             }

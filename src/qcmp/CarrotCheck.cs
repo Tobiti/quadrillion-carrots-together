@@ -80,20 +80,26 @@ internal static unsafe partial class Sync
 
     private static bool Moves(nint carrot) => carrot != 0 && *(byte*)(carrot + _dynCollectedOff) == 0;
 
-    /// <summary>Ids of the carrots that aren't in a chunk but are in the world: flying, sliding, being raked or lifted.</summary>
+    /// <summary>Ids of the carrots that aren't in a chunk but are in the world: flying, sliding, being raked or lifted, or about
+    /// to be launched by a blast.</summary>
     private static HashSet<int> LooseMoving(nint manager)
     {
-        var res = new HashSet<int>();
+        var res = WaitingToLaunch(manager).ToHashSet();
         foreach (var c in MovingCarrots(manager))
-            if (Moves(c) && *(int*)(c + _dynPidOff) is >= 0 and var pid) res.Add(pid);
+            if (Moves(c)) res.Add(*(int*)(c + _dynPidOff));
         return res;
     }
 
-    /// <summary>Blast carrots the game has dug up but not launched yet (it spreads them over some frames).</summary>
-    private static int WaitingToLaunch(nint manager)
+    /// <summary>Ids of the carrots a blast has dug up but not launched yet: it spreads that over some frames, and until then they
+    /// are neither in a chunk nor among the MovingCarrots.</summary>
+    private static List<int> WaitingToLaunch(nint manager)
     {
+        var res = new List<int>();
         var pending = *(nint*)(manager + _cmbPendingExplOff);
-        return pending == 0 ? 0 : Math.Max(0, *(int*)(pending + 0x18) - *(int*)(manager + _cmbNextPendingOff));
+        if (pending == 0) return res;
+        var ids = *(nint*)(pending + 0x10) + 0x20 + _pendingPidOff;
+        for (int i = *(int*)(manager + _cmbNextPendingOff), n = *(int*)(pending + 0x18); i < n; i++) res.Add(*(int*)(ids + i * _pendingSize));
+        return res;
     }
 
     /// <summary>What is looked for is mostly close together, as the ids in a chunk are: this leaves out nearly all chunks, quickly.</summary>
@@ -167,7 +173,6 @@ internal static unsafe partial class Sync
             var m = ManagerByName(name);
             if (m == 0) continue;
             var moving = LooseMoving(m);
-            bool launching = WaitingToLaunch(m) > 0;
             var look = new HashSet<int>();
             foreach (var k in Followed.Keys) if (k.name == name && !moving.Contains(k.pid)) look.Add(k.pid);
             // Those still planted here are left alone below.
@@ -177,8 +182,6 @@ internal static unsafe partial class Sync
             {
                 int pid = key.pid;
                 bool flies = moving.Contains(pid), lies = found.TryGetValue(pid, out var at);
-                // Neither: gone, or a blast has just hit it and it isn't in the air yet.
-                if (!flies && !lies && launching && now <= f.until) continue;
                 if (f.kind == Follow.Dug)
                 {
                     // A robot's dig can leave the carrot on the ground: then it has to lie there for the others too.
@@ -212,7 +215,7 @@ internal static unsafe partial class Sync
             var place = new List<(int pid, Pose pose, bool restore)>();
             foreach (var (key, p) in PendingMoves.Where(p => p.Key.name == name).ToList())
             {
-                if (moving.Contains(key.pid) || launching && !found.ContainsKey(key.pid))
+                if (moving.Contains(key.pid))
                 {
                     if (p.restore || now > p.until) PendingMoves.Remove(key);
                     continue;
@@ -341,7 +344,7 @@ internal static unsafe partial class Sync
         if (!_net.Peers.Values.Any(p => p.EndPoint != null)) return;
         var sums = new List<(string name, uint sum)>();
         foreach (var (m, name) in ManagerEntries())
-            if (WaitingToLaunch(m) == 0 && ViewOf(m, name) is { } v) sums.Add((name, CarrotView.Total(v.Hashes())));
+            if (ViewOf(m, name) is { } v) sums.Add((name, CarrotView.Total(v.Hashes())));
         if (sums.Count == 0) return;
         var ms = new MemoryStream();
         using (var w = new BinaryWriter(ms))
@@ -366,7 +369,7 @@ internal static unsafe partial class Sync
             var name = r.ReadString();
             uint sum = r.ReadUInt32();
             var m = ManagerByName(name);
-            if (m == 0 || WaitingToLaunch(m) > 0 || ViewOf(m, name) is not { } view) continue;
+            if (m == 0 || ViewOf(m, name) is not { } view) continue;
             var hashes = view.Hashes();
             if (CarrotView.Total(hashes) == sum) continue;
             int from = 0;
@@ -430,7 +433,7 @@ internal static unsafe partial class Sync
         int from = r.ReadInt32(), to = r.ReadInt32();
         var theirs = new Dictionary<int, uint>();
         for (int n = r.ReadUInt16(); n > 0; n--) { int key = r.ReadInt32(); theirs[key] = r.ReadUInt32(); }
-        if (WaitingToLaunch(m) > 0 || ViewOf(m, name) is not { } view) return;
+        if (ViewOf(m, name) is not { } view) return;
         var differing = view.Differing(from, to, theirs);
         // More than fit: not always the same ones.
         int start = differing.Count > MaxBlocksPerAnswer ? _checkStart++ * MaxBlocksPerAnswer % differing.Count : 0;

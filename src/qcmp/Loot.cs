@@ -34,6 +34,8 @@ internal static unsafe partial class Sync
     private static readonly Dictionary<int, LootCarrot> Loot = new();
     /// <summary>Host: the managers whose lying carrots have been looked at.</summary>
     private static readonly HashSet<nint> LootNumbered = new();
+    /// <summary>Picked up by someone else while a blast was about to launch them here: they go once they are in the air.</summary>
+    private static readonly HashSet<int> LootLeaving = [];
     /// <summary>The fields of carrots this player picked up too late, to be given back.</summary>
     private static int[] _lootOwed = [];
     private static int _nextLoot = Guard.FirstLoot; // counts down; a former host may have used some of them in this world
@@ -61,6 +63,7 @@ internal static unsafe partial class Sync
     private static void ForgetLoot()
     {
         Loot.Clear();
+        LootLeaving.Clear();
         ForgetLootSession();
     }
 
@@ -215,11 +218,18 @@ internal static unsafe partial class Sync
     {
         _lootLookFrame = Unity.FrameCount;
         _nextLootLook = Unity.RealTime + LootEvery;
+        if (LootLeaving.Count > 0)
+        {
+            var leaving = LootLeaving.ToHashSet();
+            LootLeaving.Clear();
+            RemoveLoot(leaving);
+        }
         if (Loot.Count == 0) return;
         var (ready, flying, lying) = FindLoot();
         var taken = new List<(int, int)>();
         var moved = new List<(int, Pose)>();
         var place = new List<(int, Pose)>();
+        HashSet<int>? waiting = null; // rarely needed
         foreach (var (pid, l) in Loot)
         {
             if (flying.ContainsKey(pid)) l.Moving = true;
@@ -235,6 +245,7 @@ internal static unsafe partial class Sync
                 l.Moving = l.Awaited = false;
                 l.Target = null;
             }
+            else if ((waiting ??= Managers().SelectMany(WaitingToLaunch).ToHashSet()).Contains(pid)) l.Moving = true;
             else if (ready.Contains(l.Manager)) taken.Add((pid, l.Field));
         }
         foreach (var (pid, _) in taken) Loot.Remove(pid);
@@ -264,6 +275,7 @@ internal static unsafe partial class Sync
         foreach (var (m, _) in ManagerEntries())
         {
             if (pids.Count == 0) return;
+            foreach (int pid in WaitingToLaunch(m)) if (pids.Remove(pid)) LootLeaving.Add(pid);
             // Both from the end: whatever moves when one goes has been looked at.
             var moving = MovingCarrots(m);
             for (int i = moving.Length - 1; i >= 0; i--)

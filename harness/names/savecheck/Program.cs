@@ -63,10 +63,14 @@ unsafe static class X{
   Cfg("SaveDir",""); Cfg("SaveDirSet",false); R("Session","SetSavesFrom",cfg);
   ex=Write(world,"MY REAL SAVE 2"); Check(ex==null&&File.ReadAllText(w)=="MY REAL SAVE 2","home again: own save written "+ex); before=Snap();
 
-  // 5. A player in a friend's world: the world goes elsewhere, their own settings stay theirs.
-  redir=root+@"\client-save"; R("Saves","Guard",redir,false); Q("Session").GetProperty("SaveRedirect",BF)!.SetValue(null,redir);
+  // 5. A player in a friend's world: the world goes elsewhere, their own settings stay theirs. First the guard alone, as if the redirect didn't work.
+  redir=root+@"\client-save"; R("Saves","Guard",redir,false); ex=Write(world,"FRIEND WORLD"); Check(ex!=null&&Snap().SequenceEqual(before),"client, guard alone: the game's write fails ("+ex+"), own save untouched");
+  Q("Session").GetProperty("SaveRedirect",BF)!.SetValue(null,redir);
   var fresh=Rec("Game/World.bin"); ex=Write(fresh,"FRIEND WORLD"); Check(ex==null&&File.ReadAllText(redir+@"\Game\World.bin")=="FRIEND WORLD","client: the world goes to client-save "+ex); Check(Snap().SequenceEqual(before),"client: own save untouched");
   ex=Write(glob,"MY SETTINGS 2"); Check(ex==null&&File.ReadAllText(fake+@"\Game\Global.ns.json")=="MY SETTINGS 2","client: own settings still saved "+ex);
+
+  // The mod's start failed after all that: its hooks are off, and the game writes where it always does.
+  R("Hooks","AllOff"); R("Saves","Guard","",false); ex=Write(world,"MY REAL SAVE 3"); Check(ex==null&&File.ReadAllText(w)=="MY REAL SAVE 3","the mod stands aside: own save written "+ex);
 
   // 6. Is every use of the hooked functions a real call (not a copy inlined somewhere)?
   int pe=*(int*)(M+60),ns=*(short*)(M+pe+6),os=*(short*)(M+pe+20); byte* s0=(byte*)(M+pe+24+os);

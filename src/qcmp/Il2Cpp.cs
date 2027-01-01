@@ -273,6 +273,10 @@ internal static unsafe class Il2Cpp
 
     public static int FieldOffset(nint klass, string name) => (int)_field_get_offset(Field(klass, name));
 
+    /// <summary>Where a struct's field is inside it (FieldOffset counts the header it has as an object), and the struct's size.</summary>
+    public static (int offset, int size) StructField(nint klass, string name) =>
+        (FieldOffset(klass, name) - 0x10, ((delegate* unmanaged<nint, uint*, int>)Proc("il2cpp_class_value_size"))(klass, null));
+
     public static nint StaticFieldObject(nint klass, string name)
     {
         nint value = 0;
