@@ -146,7 +146,7 @@ internal static unsafe partial class Sync
             foreach (var chunk in LooseChunks(m))
             {
                 var ids = ChunkIds(chunk);
-                for (int i = 0; i < ids.Length; i++) Number(ref ids[i], PoseAt(chunk, i).Field, false);
+                for (int i = 0; i < ids.Length; i++) Number(ref ids[i], FieldAt(chunk, i), false);
             }
         }
         if (added != null) ShareLoot(added, LootSharers());

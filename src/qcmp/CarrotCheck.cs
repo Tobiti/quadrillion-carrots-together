@@ -144,7 +144,7 @@ internal static unsafe partial class Sync
             Pos = new Vec3(mat.M41, mat.M42, mat.M43),
             Rot = Il2Cpp.NativeList<Quat>(chunk, _chunkRotationOff)[index],
             Scale = Il2Cpp.NativeList<float>(chunk, _chunkScaleOff)[index],
-            Field = Il2Cpp.NativeList<int>(chunk, _chunkFieldIdOff)[index],
+            Field = FieldAt(chunk, index),
         };
     }
 

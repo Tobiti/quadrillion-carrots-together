@@ -240,7 +240,7 @@ internal static unsafe partial class Sync
         {
             pid = ChunkPid(chunk, index);
             lying = pid >= 0 && IsCollected(self, pid);
-            if (lying) field = Il2Cpp.NativeList<int>(chunk, _chunkFieldIdOff)[index];
+            if (lying) field = FieldAt(chunk, index);
             if (!lying && pid >= 0 && !_pulling && _net != null && !_applyingRemote && _loadingDepth == 0)
             {
                 pull = true;
