@@ -34,9 +34,9 @@ internal static unsafe partial class Sync
     }
 
     /// <summary>Client: the host's wallet total.</summary>
-    private static void OnWalletStream(byte origin, BinaryReader r)
+    private static void OnWalletStream(BinaryReader r)
     {
-        if (origin != 0 || _net is not { IsHost: false, Connected: true }) return;
+        if (_net is not { IsHost: false, Connected: true }) return;
         uint upTo = r.ReadUInt32();
         double coins = r.ReadDouble();
         if (_join != JoinState.Idle || _resync || JoinStatus == "rejoining" || _loadingDepth > 0) return;

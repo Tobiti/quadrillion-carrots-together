@@ -309,17 +309,15 @@ internal static unsafe partial class Sync
         var res = new List<(nint id, nint m)>();
         var world = Il2Cpp.Invoke(_gameGetWorld, 0);
         if (world == 0) return res;
-        foreach (var (key, value) in DictEntries(*(nint*)(world + _wsMandragoraSpawnsOff)))
+        foreach (ref readonly var e in Il2Cpp.Table<nint, nint>(*(nint*)(world + _wsMandragoraSpawnsOff)))
         {
-            var actor = *(nint*)(value + SpawnActorOff(value));
-            if (actor == 0 || !Unity.Alive(actor)) continue;
-            res.Add((key, actor));
+            if (!e.Used || e.Value == 0) continue;
+            var actor = *(nint*)(e.Value + SpawnActorOff(e.Value));
+            if (Unity.Alive(actor)) res.Add((e.Key, actor));
         }
         // Creatures made through SpawnMandragora (ours from the host) can sit only in _mandragoras.
-        foreach (var (key, value) in DictEntries(*(nint*)(world + _wsMandragorasOff)))
-        {
-            if (Unity.Alive(value) && !Listed(res, key)) res.Add((key, value));
-        }
+        foreach (ref readonly var e in Il2Cpp.Table<nint, nint>(*(nint*)(world + _wsMandragorasOff)))
+            if (e.Used && Unity.Alive(e.Value) && !Listed(res, e.Key)) res.Add((e.Key, e.Value));
         return res;
     }
 
@@ -442,9 +440,8 @@ internal static unsafe partial class Sync
     /// <summary>Client: the ids of the creatures that the host told of, by what it calls them in between.</summary>
     private static readonly Dictionary<uint, string> CreatureIds = new();
 
-    private static void OnCreatureStream(byte origin, BinaryReader r)
+    private static void OnCreatureStream(BinaryReader r)
     {
-        if (origin != 0 || _net == null || _net.IsHost || WorldBusy()) return;
         int n = r.ReadUInt16();
         Dictionary<string, nint>? live = null;
         HashSet<string>? known = null;
@@ -529,9 +526,8 @@ internal static unsafe partial class Sync
                 var id = r.ReadString();
                 float damage = r.ReadSingle();
                 byte lethal = r.ReadBoolean() ? (byte)1 : (byte)0;
-                // The hit is the host's to deal with. Its stream brings the creature up for those near it; for anyone else it
-                // would come up without the host, and one that isn't asleep would run about there on its own.
-                if (_net is not { IsHost: true }) return true;
+                // Only the host gets this. Its stream brings the creature up for those near it; for anyone else it would come up
+                // without the host, and one that isn't asleep would run about there on its own.
                 var m = LiveMandragoras().FirstOrDefault(kv => kv.Key == id).Value;
                 if (m == 0) m = ActivateById(id);
                 if (m == 0) return true;

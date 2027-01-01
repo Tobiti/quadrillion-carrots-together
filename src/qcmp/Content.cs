@@ -324,7 +324,7 @@ internal static unsafe class Content
     }
 
     private static bool Load(nint texture, byte[] file) =>
-        Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_loadImage, 0, texture, Unity.NewArray(Il2Cpp.Class("mscorlib", "System", "Byte"), file.Length, file))) != 0;
+        Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_loadImage, 0, texture, Il2Cpp.NewArray(Il2Cpp.Class("mscorlib", "System", "Byte"), file.Length, file))) != 0;
 
     private static readonly string[] Channels = ["vertices", "normals", "tangents", "uv", "uv2", "colors32"];
 
@@ -407,10 +407,10 @@ internal static unsafe class Content
         int points = m.Vertices.Length / 3, wide = points > 65535 ? 1 : 0, parts = m.Parts.Length;
         Il2Cpp.Invoke(Il2Cpp.Method(_mesh, "Clear", 0), mesh);
         Il2Cpp.Invoke(Il2Cpp.Method(_mesh, "set_indexFormat", 1), mesh, (nint)(&wide));
-        Il2Cpp.Invoke(Il2Cpp.Method(_mesh, "set_vertices", 1), mesh, Unity.NewArray(Of("Vector3"), points, m.Vertices));
-        Il2Cpp.Invoke(Il2Cpp.Method(_mesh, "set_normals", 1), mesh, Unity.NewArray(Of("Vector3"), points, m.Normals));
-        Il2Cpp.Invoke(Il2Cpp.Method(_mesh, "set_uv", 1), mesh, Unity.NewArray(Of("Vector2"), points, m.Uvs));
-        if (m.Colours != null) Il2Cpp.Invoke(Il2Cpp.Method(_mesh, "set_colors", 1), mesh, Unity.NewArray(Of("Color"), points, m.Colours));
+        Il2Cpp.Invoke(Il2Cpp.Method(_mesh, "set_vertices", 1), mesh, Il2Cpp.NewArray(Of("Vector3"), points, m.Vertices));
+        Il2Cpp.Invoke(Il2Cpp.Method(_mesh, "set_normals", 1), mesh, Il2Cpp.NewArray(Of("Vector3"), points, m.Normals));
+        Il2Cpp.Invoke(Il2Cpp.Method(_mesh, "set_uv", 1), mesh, Il2Cpp.NewArray(Of("Vector2"), points, m.Uvs));
+        if (m.Colours != null) Il2Cpp.Invoke(Il2Cpp.Method(_mesh, "set_colors", 1), mesh, Il2Cpp.NewArray(Of("Color"), points, m.Colours));
         Il2Cpp.Invoke(Il2Cpp.Method(_mesh, "set_subMeshCount", 1), mesh, (nint)(&parts));
         for (int i = 0; i < parts; i++)
             Il2Cpp.Invoke(Il2Cpp.Method(_mesh, "SetTriangles", "System.Int32[]", "System.Int32"), mesh, Il2Cpp.NewIntArray(m.Parts[i]), (nint)(&i));

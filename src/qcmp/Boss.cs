@@ -774,9 +774,9 @@ internal static unsafe partial class Sync
         _net!.SendStream(ms.ToArray());
     }
 
-    private static void OnBossStream(byte origin, BinaryReader r)
+    private static void OnBossStream(BinaryReader r)
     {
-        if (origin != 0 || !BossIsRemote || WorldBusy() || Boss() is not (not 0 and var boss)) return;
+        if (!BossIsRemote || WorldBusy() || Boss() is not (not 0 and var boss)) return;
         var phase = (BossPhase)r.ReadByte();
         _bossPlayers = r.ReadByte();
         int health = r.ReadInt32();
@@ -868,11 +868,10 @@ internal static unsafe partial class Sync
             float size = r.ReadSingle();
             bool has = r.ReadBoolean();
             Vec3 p = r.ReadVec(), d = r.ReadVec();
-            if (_net is { IsHost: true }) BossHitFrom(origin, size, has ? p : null, d);
+            BossHitFrom(origin, size, has ? p : null, d);
             return true;
         }
         if (kind == Ev.BossCarrotEnded) { BossCarrotEnded(r.ReadInt32(), (CarrotEnd)r.ReadByte()); return true; }
-        if (origin != 0) return true; // the host's to say
         var boss = Boss();
         switch (kind)
         {

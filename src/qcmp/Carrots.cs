@@ -193,6 +193,8 @@ internal static unsafe partial class Sync
     /// <summary>The ids of the carrots in a chunk, in place: to be asked for again after anything that adds or removes some.</summary>
     private static Span<int> ChunkIds(nint chunk) => Il2Cpp.NativeList<int>(chunk, _chunkPersistentIdOff);
 
+    private static int FieldAt(nint chunk, int index) => Il2Cpp.NativeList<int>(chunk, _chunkFieldIdOff)[index];
+
     // Inside the game's RemoveCarrotAt on this side: the carrots it digs up, sent when it returns.
     private static bool _pulling; // kept: true within one call
     private static readonly List<(string name, int pid, int field)> _pulled = new(); // kept: filled and emptied by one call
@@ -280,7 +282,7 @@ internal static unsafe partial class Sync
         var (chunk, index) = FindCarrot(manager, pid);
         if (chunk != 0)
         {
-            if (fieldId < 0) fieldId = Il2Cpp.NativeList<int>(chunk, _chunkFieldIdOff)[index];
+            if (fieldId < 0) fieldId = FieldAt(chunk, index);
             if (dropped)
             {
                 // The game's own knock-out: the carrot flies, lands and lies here too. RemoveCarrotAt needs a

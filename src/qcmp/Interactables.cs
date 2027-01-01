@@ -418,14 +418,14 @@ internal static unsafe partial class Sync
         else if (klass == _rabbitClass)
         {
             w.WriteNumber("count", *(int*)(o + _rabbitCountOff));
-            w.WriteNumber("needed", Il2Cpp.ArrayItems(*(nint*)(o + _rabbitActivationsOff)).Count);
+            w.WriteNumber("needed", Il2Cpp.ArrayData(*(nint*)(o + _rabbitActivationsOff)).count);
             w.WriteBoolean("purchased", *(byte*)(o + _rabbitPurchasedOff) != 0);
         }
         else if (klass == _ggateClass)
         {
             w.WriteBoolean("open", *(byte*)(o + _ggateOpenOff) != 0);
             w.WriteBoolean("activated", *(byte*)(o + _ggateActivatedOff) != 0);
-            w.WriteNumber("sockets", Il2Cpp.ArrayItems(*(nint*)(o + _ggateSocketsOff)).Count);
+            w.WriteNumber("sockets", Il2Cpp.ArrayData(*(nint*)(o + _ggateSocketsOff)).count);
             w.WriteNumber("active_sockets", ActiveSockets(o));
         }
         else if (klass == _safeClass) w.WriteBoolean("open", *(byte*)(o + _safeIsOpenOff) != 0);

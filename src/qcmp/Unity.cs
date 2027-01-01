@@ -250,14 +250,6 @@ internal static unsafe class Unity
 
     public static void SetLocalRotation(nint transform, Quat q) { InitExtra(); Il2Cpp.Invoke(_transformSetLocalRotation, transform, (nint)(&q)); }
 
-    /// <summary>A new managed array of plain values (Vector3[], byte[]...) filled from the same bytes.</summary>
-    public static nint NewArray<T>(nint elementClass, int length, T[] data) where T : unmanaged
-    {
-        var arr = ((delegate* unmanaged<nint, nuint, nint>)Il2Cpp.Export("il2cpp_array_new"))(elementClass, (nuint)length);
-        data.CopyTo(new Span<T>((void*)Il2Cpp.ArrayData(arr).items, data.Length));
-        return arr;
-    }
-
     /// <summary>Switches a device of the Input System off for the game, or on again.</summary>
     public static void SetInputDevice(nint device, bool on)
     {

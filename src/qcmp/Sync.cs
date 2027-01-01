@@ -192,6 +192,7 @@ internal static unsafe partial class Sync
     private static void OnEvent(byte origin, byte[] payload)
     {
         var m = Messages.Of((Ev)payload[0]);
+        if (m.Way == Way.ToHost && _net is not { IsHost: true }) return; // who may say it, Guard has checked
         if (m.Joining != Joining.Now)
         {
             if (HeldBack(m, origin, payload)) return;

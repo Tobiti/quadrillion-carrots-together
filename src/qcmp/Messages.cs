@@ -34,7 +34,7 @@ internal enum Way : byte
 {
     /// <summary>Only the host says it. From anyone else it is refused.</summary>
     FromHost,
-    /// <summary>Only the others say it, and only to the host.</summary>
+    /// <summary>Only the others say it, and only the host does anything about it.</summary>
     ToHost,
     /// <summary>Anyone says it to everyone: the host passes on what it gets.</summary>
     Everyone,
