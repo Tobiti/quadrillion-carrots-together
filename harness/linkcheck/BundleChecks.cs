@@ -1,5 +1,5 @@
 // Several messages for one player in one packet (Bundle.cs), for linkcheck: that nothing else changes, that broken ones do no harm,
-// and what it saves a host.
+// and what it saves.
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
@@ -26,8 +26,8 @@ internal static class BundleChecks
         {
             var (a, b) = (Events(false, loss, jitter), Events(true, loss, jitter));
             // With a tenth lost the delay is a matter of luck in both.
-            check(a.InOrder && b.InOrder && b.ToHost == 0 && b.ToFriends > 0 && a.ToFriends == 0 && (loss >= 0.1 || b.Late < a.Late * 1.25 + 20),
-                $"bundles, loss {loss:P0}, up to {jitter} ms out of order: {b.Count} events once and in order, 98 % within {b.Late} ms (without: {a.Late}); the host never gets one");
+            check(a.InOrder && b.InOrder && b.ToHost > 0 && b.ToFriends > 0 && a.ToHost + a.ToFriends == 0 && (loss >= 0.1 || b.Late < a.Late * 1.25 + 20),
+                $"bundles, loss {loss:P0}, up to {jitter} ms out of order: {b.Count} events once and in order, 98 % within {b.Late} ms (without: {a.Late})");
         }
 
         // What no healthy host sends. Addresses: the host 1, its friends 2 to 4.
@@ -45,17 +45,23 @@ internal static class BundleChecks
         foreach (int length in new[] { 0, 1, 3, 255, 65535 }) s.Forge(1, 1, [(byte)MsgType.Bundle, (byte)length, (byte)(length >> 8), .. Bye, .. Together(Bye)[1..]]);
         s.Forge(1, 1, Together(Enumerable.Repeat(Bye, 400).ToArray()));
         check(In(), "nor one that is cut short, has a wrong length in it or is longer than the mod makes them");
+        byte[] mine = [(byte)MsgType.Bye, one.MyId];
         int answers = 0;
-        s.Seen = (from, to, _) => { if (from == 0 && to > 3) answers++; };
-        s.Forge(2, 0, Together([(byte)MsgType.Bye, one.MyId]));
-        s.Forge(77, 0, Together(Bye, Bye));
-        check(In() && answers == 0, "a host takes none at all, and doesn't answer them");
+        s.Seen = (from, to, data) => { if (from == 0 && to > 3 && data[0] == (byte)MsgType.Reset) answers++; };
+        s.Lose = (to, _) => to > 3;
+        for (int i = 0; i < 50; i++) s.Forge(77, 0, Together(mine, mine));
+        s.Forge(2, 0, Together(Together(mine, mine)));
+        s.Forge(2, 0, Together(mine, mine)[..^1]);
+        check(In() && answers == 1, "a host takes none from a stranger, who is told once to say hello, and none of these from a friend");
         s.Seen = null;
         s.Forge(1, 1, Together([(byte)MsgType.State, 2], NameX));
         check(In() && one.Peers[3].Name == "x", "a broken message in one doesn't cost the others");
         s.Forge(1, 1, good);
         s.Run(10);
         check(one.HostLeft, "and a whole one counts");
+        s.Forge(3, 0, Together([(byte)MsgType.State, 2], [(byte)MsgType.Bye, s.Games[2].MyId]));
+        s.Run(10);
+        check(!host.Peers.ContainsKey(2) && host.Peers.ContainsKey(3), "for a host too");
 
         // In the middle of a frame, with other things for them waiting.
         s = new Session(3);
@@ -188,6 +194,39 @@ internal static class BundleChecks
         return (ticks * 1e3 / Stopwatch.Frequency / frames, packets / (double)frames, bytes / (double)frames);
     }
 
+    /// <summary>Packets and bytes a frame of one of those friends: what the others do comes in, and is acknowledged.</summary>
+    private static (double Packets, double Bytes) FriendFrames(int friends, bool bundles)
+    {
+        Net.Bundles = bundles;
+        const int warm = 20, frames = 600;
+        using var line = new Line(false);
+        var me = new Net(line, false, 77, "me");
+        me.Pump(); // says hello
+        line.In.Enqueue((77, [(byte)MsgType.Welcome, 1, 9, 0, 0, 0, 1, (byte)'0']));
+        var link = new ReliableLink();
+        int packets = 0, bytes = 0;
+        for (int f = 0; f < warm + frames; f++)
+        {
+            long now = Environment.TickCount64 += 16;
+            for (int i = 2; i <= friends; i++) if ((f + 7 * i) % 30 == 0) link.Enqueue((byte)i, [24, 1, 0, 0, 0]);
+            foreach (var p in link.Flush(now)) line.In.Enqueue((77, p));
+            foreach (var (_, packet) in line.Out)
+                foreach (var m in packet[0] == (byte)MsgType.Bundle ? Bundle.Split(packet) : [packet])
+                    if (m[0] == (byte)MsgType.Ack) link.OnAck(BitConverter.ToUInt32(m, 1), now);
+                    else if (m[0] == (byte)MsgType.Event) line.In.Enqueue((77, [(byte)MsgType.Ack, .. BitConverter.GetBytes(BitConverter.ToUInt32(m, 1) + BitConverter.ToUInt16(m, 5) - 1)]));
+            line.Out.Clear();
+            using (me.Frame())
+            {
+                me.Pump();
+                if (f % 3 == 0) me.SendLocalState(default, 0, 0, 1);
+                if (f % 6 == 0) me.SendStream(Box);
+                if (f % 30 == 0) me.SendEvent([24, 1, 0, 0, 0]);
+            }
+            if (f >= warm) { packets += line.Out.Count; bytes += line.Out.Sum(p => p.data.Length); }
+        }
+        return (packets / (double)frames, bytes / (double)frames);
+    }
+
     /// <summary>To friends who are made up: over UDP to a socket of this PC, or only counted. Steam takes each packet in a call on
     /// the main thread; what that takes can't be told without it.</summary>
     internal sealed class Line : ITransport
@@ -264,6 +303,9 @@ internal static class BundleChecks
             Row("main thread over UDP, ms", l => Spread(l.Select(r => r.Ms), "F3"));
             Console.WriteLine($"{friends,2} friends, {"main thread over Steam without Steam's own part, ms",-54} {Spread(before[1].Select(r => r.Ms), "F3"),-28} {Spread(now[1].Select(r => r.Ms), "F3")}");
             Row($"sending thread over UDP, {one * 1000:F1} us a packet, ms", l => $"{l[0].Packets * one:F3}");
+            var (alone, together) = (FriendFrames(friends, false), FriendFrames(friends, true));
+            Console.WriteLine($"{friends,2} friends, {"one of them: packets",-54} {alone.Packets,-28:F2} {together.Packets:F2}");
+            Console.WriteLine($"{friends,2} friends, {"one of them: bytes, with 28 for each packet",-54} {alone.Bytes + 28 * alone.Packets,-28:F1} {together.Bytes + 28 * together.Packets:F1}");
             if (friends == 16) check(now[0][0].Packets * 5 < before[0][0].Packets, "bundles: not even a fifth of the packets with 16 friends");
         }
     }

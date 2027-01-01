@@ -181,18 +181,20 @@ def test_presence(keep: bool = False) -> bool:
                 _log(f"FAIL {label}: position not synced")
                 ok = False
 
-        # What the host sends comes several messages to a packet, or one by one.
+        # What they send comes several messages to a packet, or one by one.
         for on in (False, True):
             _tune(h, bundles=on)
+            _tune(c, bundles=on)
             time.sleep(0.5)
             h.call("teleport", pos=[p + d for p, d in zip(h.call("state")["player"]["pos"], (2.0, 1.0, 0.0))])
             a = [ctl.call("state")["net"] for ctl in (h, c)]
             time.sleep(3)
             (hs, cs), at = [ctl.call("state") for ctl in (h, c)], h.call("state")["player"]["pos"]
             out, got = hs["net"]["bundles_out"] - a[0]["bundles_out"], cs["net"]["bundles_in"] - a[1]["bundles_in"]
+            back = hs["net"]["bundles_in"] - a[0]["bundles_in"]
             off = _dist(_peer(cs, 0)["pos"], at)
-            _log(f"bundles {'on' if on else 'off'}: {out} sent, {got} received, the host is seen {off:.3f} m off")
-            if (out > 0) != on or (got > 0) != on or off > 0.5 or hs["net"]["bundles_in"]:
+            _log(f"bundles {'on' if on else 'off'}: {out} sent, {got} received, {back} from the client, the host is seen {off:.3f} m off")
+            if (out > 0) != on or (got > 0) != on or (back > 0 and not on) or off > 0.5:
                 _log("FAIL: bundles")
                 ok = False
 

@@ -26,9 +26,9 @@ is game-derived and stays out of the repository.
 
 ## Movers (robots, mandragoras, boxes, flying carrots), merged 2026-12-07
 - Unreliable `MsgType.Stream=20` (host relays) carries poses: sub-types 1 boxes, 2 robots, 3 creatures. Movers events use ids 60-79.
-- What the host sends to one player in one frame goes out as one packet (`MsgType.Bundle=21`, Bundle.cs): with many friends
-  nearly all of it is what it passes on from the others. `Net.Frame()` in Mod.Tick is that frame. The host itself takes none. A
-  new message needs nothing for it.
+- What goes to one player, or from a player to the host, in one frame goes out as one packet (`MsgType.Bundle=21`, Bundle.cs):
+  with many friends nearly all that a host sends is what it passes on from the others. `Net.Frame()` in Mod.Tick is that frame. A
+  new message needs nothing for it. Only a player's first Hello and the answers to strangers go alone.
 - Boxes get net ids `(creator << 24) | counter`; the carrier owns and streams the pose, others hold it kinematic. A sale sets `Coins.Value` directly, so `WorldService.CompleteSale` sends the coin delta.
 - Robots are keyed by Fnv32(SaveId); clients skip `Robot.Update/LateUpdate`, disable the NavMeshAgent and replay two animator layers.
 - Mandragoras: `WorldService._mandragoras` stays empty in this build; the live ones are the `Actor` of `_mandragoraSpawns` entries (key = save id, `runtime/<guid>`, random per machine). A connected client skips `WorldService.SpawnMandragoras` and creates the host's creatures with `SpawnMandragora(pos, GetClosestSpawnArea(pos), id)` from the stream. The game only activates creatures within 90 m of its own player, so the host makes `Character.get_position` answer with another player's place while a creature near them thinks (PlayerPlace.cs, Creatures.cs).

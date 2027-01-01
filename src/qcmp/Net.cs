@@ -16,7 +16,7 @@ internal enum MsgType : byte
     Look = 10,     // any, every second and when it changes: playerId, how its animal is dressed; host relays
     TurnedAway = 11, // host -> client: why it can't come in (Net.Refusal), then for the password: the number to sign with it (Door.cs); for other mods: the host's list
     Stream = 20,   // unreliable world state stream (moving boxes, robots, ...): origin, payload; host relays
-    Bundle = 21,   // host -> client: several of the others in one packet, in order, each behind its length (Bundle.cs)
+    Bundle = 21,   // any: several of the others in one packet, in order, each behind its length (Bundle.cs)
 }
 
 internal struct PlayerState
@@ -48,7 +48,7 @@ internal sealed class Peer
     public bool HasWorld;             // it was sent this world
     public string? PlayerId;          // whose inventory is its own (Players.cs)
     public bool SharesLoot;           // host side: it asked for the boss's shared carrots (Loot.cs)
-    public Bundle Bundle = new();     // host side: what goes to it at the end of this frame
+    public Bundle Bundle = new();     // host side: what goes to it at the end of this frame (Net._toHost is the client's)
 }
 
 /// <summary>
@@ -85,6 +85,7 @@ internal sealed class Net : IDisposable
     public readonly Dictionary<byte, Peer> Peers = new();
     public long PacketsIn, PacketsOut;
     private ReliableLink _hostLink = new(); // client side: reliable channel to the host
+    private Bundle _toHost = new();         // client side: what goes to the host at the end of this frame
 
     /// <summary>Host: random per hosting session, sent in Welcome so a client can tell a restarted host apart.</summary>
     public uint SessionId { get; } = NewSessionId();
@@ -223,11 +224,11 @@ internal sealed class Net : IDisposable
     public long BundlesIn, BundlesOut;
     private bool _collects;
 
-    /// <summary>Around a frame's work: until it is disposed of, the host keeps what goes to a player, and then sends it together.
+    /// <summary>Around a frame's work: until it is disposed of, what goes to a player (or to the host) is kept, and then sent together.
     /// What is sent at any other time goes out at once.</summary>
     public FrameSends Frame()
     {
-        _collects = IsHost && Bundles;
+        _collects = Bundles;
         return new FrameSends(this);
     }
 
@@ -236,22 +237,25 @@ internal sealed class Net : IDisposable
     private void EndFrame()
     {
         _collects = false;
-        foreach (var p in Peers.Values) SendBundle(p);
+        if (!IsHost) SendBundle(_hostEp, _toHost);
+        else foreach (var p in Peers.Values) if (p.EndPoint is { } ep) SendBundle(ep, p.Bundle);
     }
 
-    private void SendBundle(Peer p)
+    private void SendBundle(ulong ep, Bundle bundle)
     {
-        if (p.Bundle.Count == 0 || p.EndPoint is not { } ep) return;
-        if (p.Bundle.Count > 1) BundlesOut++;
-        Post(ep, p.Bundle.Take());
+        if (bundle.Count == 0) return;
+        if (bundle.Count > 1) BundlesOut++;
+        Post(ep, bundle.Take());
     }
 
     /// <summary>Every packet goes through here.</summary>
     private void Send(ulong ep, byte[] data)
     {
-        if (!_collects || PeerAt(ep) is not { } p) { Post(ep, data); return; }
-        if (!p.Bundle.HasRoom(data)) SendBundle(p);
-        p.Bundle.Add(data);
+        // Strangers don't get any, nor does a host that doesn't know us yet.
+        var bundle = !_collects ? null : IsHost ? PeerAt(ep)?.Bundle : Connected ? _toHost : null;
+        if (bundle == null) { Post(ep, data); return; }
+        if (!bundle.HasRoom(data)) SendBundle(ep, bundle);
+        bundle.Add(data);
     }
 
     private void Post(ulong ep, byte[] data)
@@ -346,7 +350,7 @@ internal sealed class Net : IDisposable
 
     private void Gone(Peer p, string why)
     {
-        SendBundle(p); // why it has to go may be in there
+        if (p.EndPoint is { } ep) SendBundle(ep, p.Bundle); // why it has to go may be in there
         Peers.Remove(p.Id);
         Log.Info($"net: player {p.Id} ({p.Name}) {why}");
         if (IsHost) Broadcast(Build(MsgType.Bye, w => w.Write(p.Id)), except: null);
@@ -387,6 +391,7 @@ internal sealed class Net : IDisposable
         MyId = 0;
         Lost = true;
         Peers.Clear();
+        _toHost = new Bundle(); // what it holds was for the old connection
         _lastHelloMs = 0;
         _connection = NewSessionId();
     }
@@ -721,8 +726,9 @@ internal sealed class Net : IDisposable
                 catch (Exception e) { Log.Error("stream handler", e); }
                 break;
             }
-            case MsgType.Bundle when !IsHost:
-                if (!Guard.Bundle(data)) { Refuse(0, "a bundle"); return; }
+            case MsgType.Bundle:
+                if (IsHost && PeerAt(ep) == null) { ResetUnknown(ep); return; }
+                if (!Guard.Bundle(data)) { Refuse(PeerAt(ep)?.Id ?? 0, "a bundle"); return; }
                 BundlesIn++;
                 foreach (var message in Bundle.Split(data)) Take(ep, message);
                 break;
