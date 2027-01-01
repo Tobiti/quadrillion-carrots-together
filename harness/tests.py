@@ -1534,6 +1534,7 @@ from tests_release import *  # noqa: E402,F401,F403  propellers, robots collecti
 from tests_twice import *  # noqa: E402,F401,F403  both players buy or open the same thing at once
 from tests_avatar import *  # noqa: E402,F401,F403  other players' figures, scene probe
 from tests_emotes import *  # noqa: E402,F401,F403  emotes, interactions, giving carrots
+from tests_pings import *  # noqa: E402,F401,F403  pointing at places
 from tests_menu import *  # noqa: E402,F401,F403  the Multiplayer screen with real keys and clicks, the figures
 from tests_difficulty import *  # noqa: E402,F401,F403  what Easy and Hard change
 from tests_ownbody import *  # noqa: E402,F401,F403  the player's own animal in first person

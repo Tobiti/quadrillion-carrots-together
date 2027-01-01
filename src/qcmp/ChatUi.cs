@@ -143,8 +143,9 @@ internal static unsafe partial class Menu
         return MathF.Pow(2, (MathF.Log2(sw / 1920f) + MathF.Log2(sh / 1080f)) / 2);
     }
 
-    /// <summary>For what is shown while the player walks around: as if the screen had 1920x1080. No raycaster, so it never catches clicks.</summary>
-    private static nint NewCanvas(string name)
+    /// <summary>For what is shown while the player walks around: as if the screen had 1920x1080. No raycaster, so it never catches clicks.
+    /// It stays from world to world. order: the game's HUD is below 29000, and our panel above it.</summary>
+    private static nint NewCanvas(string name, int order = 29000)
     {
         var root = NewGo(name);
         Il2Cpp.Invoke(_dontDestroy, 0, root);
@@ -152,7 +153,6 @@ internal static unsafe partial class Menu
         var canvasClass = Il2Cpp.ObjectClass(canvas);
         int mode = 0; // ScreenSpaceOverlay
         Il2Cpp.Invoke(Il2Cpp.Method(canvasClass, "set_renderMode", 1), canvas, (nint)(&mode));
-        int order = 29000; // over the game's HUD, under our panel
         Il2Cpp.Invoke(Il2Cpp.Method(canvasClass, "set_sortingOrder", 1), canvas, (nint)(&order));
         var scaler = Add(root, _scalerType);
         var scalerClass = Il2Cpp.ObjectClass(scaler);

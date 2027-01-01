@@ -20,6 +20,9 @@
   had no internet for up to about three minutes.
 - Fixed: hosting or joining that was cancelled before Steam had answered could leave you in a Steam lobby that nobody plays in.
 - Friends who play together are one line in the list of games to join, not one for each of them.
+- New: point at a place. Press the middle mouse button, and for 8 seconds everyone sees a mark in your colour where you looked, with your
+  name and how far it is, through walls and from afar, and on the map. Change the key in the game's Settings, at the bottom of the Controls
+  tab, or with `ping_key` in qcmp.ini. With a controller choose **Point here** on the emote wheel.
 
 ## 1.0.2.5 (2027-01-01)
 

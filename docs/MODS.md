@@ -215,7 +215,7 @@ What you needn't care about: arms and tail don't go through the body, the clothe
 that is worked out for each one. The head only goes back 7 degrees, for the same reason.
 
 **Rules.** Players can turn emotes off, a player can start three in a second at most, and one that needs another player
-only works close by. They hold for yours as well. All mods together can have 242 emotes; one with another player counts for two.
+only works close by. They hold for yours as well. All mods together can have 241 emotes; one with another player counts for two.
 
 ## Your first mod with code
 

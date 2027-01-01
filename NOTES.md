@@ -169,6 +169,17 @@ and takes out what isn't so any more.
 - The mod itself brings an old qcmp.ini up to date (`OldFiles.Settings`), also for who unzips it by hand. Pre-Steam files (role = off,
   name = Player) are written anew and kept as qcmp.ini.TIME.old; any other only gets what is new at its end. `qc.py package` makes the zip.
 
+## Pointing at places
+- The game aims through the static class `bn` (our name `PlayerAim`): `bym(Camera)` is the ray through the crosshair, whose height depends on a setting.
+  The camera is `Game.get_Camera()`.
+- `<Mouse>/middleButton` is only bound in the map's UI ("MiddleClick"); mouse buttons 4 and 5 are bound nowhere.
+- `Game.get_Audio()` is the AudioService (`e`); `fu(name, false)` plays a SoundEffect by its asset name, in 2D. Short ones: Confirmation, Notification,
+  TabSwitch, MapReveal.
+- Raycasts: robots (layer 22) and a lying propeller have trigger colliders only, and carrots in the ground have none. Layers 12 and 20 are invisible walls.
+- Sorting orders: the game's in-world overlay is -100, loading screens 100, "Passage darkness" 26000. Ours: marks -101, chat, contest and wheel 29000.
+- `Ev.Ping` is `Joining.Now`, not `Drop`: anything but Now raises `_messageNo`, and the carrot check then takes its look for old. `Pings.Receive` leaves it
+  out while loading instead.
+
 ## The harvest contest
 - `ContestNode.cs` has the rules, `Contest.cs` the game side, `ContestUi.cs` the display and the page. A message says what is left, never a time of
   day. The client keeps the earliest end it was told (the quickest message is the most exact) and takes a later one only if it is more than 5 s off,

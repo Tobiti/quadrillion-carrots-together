@@ -526,7 +526,7 @@ SHARED = {
             "paytwice", "emotes", "update", "door", "contest", "propeller", "interactables", "worlds", "race", "robotrest", "handover", "robots",
             "friendhosts", "tally", "objectives", "ipjoin", "reconnect", "hold", "bigjoin", "robotcollect", "boxonce", "pausemenu", "creaturesfar", "join",
             "boxjoin", "map", "avatar", "emotepad", "boxes", "robotbox", "tool", "robotcarry", "flight", "drops", "buysellpoint", "fieldsettle",
-            "toughness", "creatures", "elevator", "chat", "pad", "beacon", "expansion", "purchases", "carrots", "badnet", "pause",
+            "toughness", "creatures", "elevator", "chat", "pad", "beacon", "pings", "expansion", "purchases", "carrots", "badnet", "pause",
             "elevatorjoin", "blastpickup", "popup"],
     "one": ["menu", "ownbody", "lang"],  # menu needs a save that is still empty
     "three": ["looks", "trio", "lever", "holdthree", "carryon"],  # looks: dressed as they started

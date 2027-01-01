@@ -132,6 +132,10 @@ works like the game's Settings: Q and E change the tab, Esc goes back.
   With a controller: **up on the D-pad** opens the wheel and agrees to a high five or hug. Point with a stick, **A** chooses,
   **B** closes, **LB** and **RB** turn the pages. Or hold up, point with the right stick and let go. `emote_button` in
   `qcmp.ini` sets another button.
+- **Pointing:** press the **middle mouse button**, and everyone sees a mark in your colour where you look (up to 500 m away), with your
+  name and the distance: for 8 seconds, through walls, and on the map. Point again and it moves. Change the key in the game's Settings,
+  at the bottom of the Controls tab. With a controller, **Point here** is on the emote wheel; if you turned emotes off, the wheel's
+  button points right away.
 - **Versions:** everyone needs the same mod version (on the Play tab). Joining a host with another version
   says which version the host has and where to get the newest, or press **Update now** there. This fork and the
   original mod don't play together, whatever their versions.

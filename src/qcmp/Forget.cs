@@ -48,6 +48,7 @@ internal static unsafe partial class Sync
         (When.WorldLoads | When.SessionEnds, ForgetBeacons),
         (When.SessionStarts | When.SessionEnds, ForgetLootSession),
         (When.SessionEnds, ForgetFlungElsewhere),
+        (When.WorldLoads | When.SessionEnds, Pings.Forget),
         (When.SessionStarts, ForgetOwnShared),
         (When.SessionStarts | When.SessionEnds, ForgetContest),
         (When.SessionStarts, ForgetTally), // not when it ends: the page stays

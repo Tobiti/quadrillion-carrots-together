@@ -214,7 +214,7 @@ internal sealed class ModEmote
 /// </summary>
 internal static class ModEmotes
 {
-    public const int First = 13, Last = 254; // Emote.Patted + 1; 255 is Emote.Nobody
+    public const int First = 13, Last = 253; // from Emote.Patted + 1 to Emote.Point - 1
 
     private static (ModEmote Emote, bool Partner)[] _all = [];
 

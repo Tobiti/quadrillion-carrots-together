@@ -37,10 +37,11 @@ internal static class Groups
         Intro = new("intro", "Skipping the intro"),
         OwnBody = new("own_body", "See your own body"),
         Map = new("map", "Friends on the map"),
+        Pings = new("pings", "Pointing at places"), // a mark changes nothing in the world: without them this player just doesn't see any
         Goodbye = new("goodbye"), // the others wait for a timeout then
         Menu = new("menu"); // only without Steam: with it there is no playing together without the menu
 
-    public static readonly Group[] All = [Boss, Elevators, Propellers, Beacon, Tally, Intro, OwnBody, Map, Goodbye, Menu];
+    public static readonly Group[] All = [Boss, Elevators, Propellers, Beacon, Tally, Intro, OwnBody, Map, Pings, Goodbye, Menu];
 
     /// <summary>Starts one of them: with all of its hooks or, if anything fails, with none. False: it is off.</summary>
     public static bool Start(Group group, Action init)

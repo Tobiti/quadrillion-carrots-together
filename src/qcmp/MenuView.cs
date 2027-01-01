@@ -143,9 +143,9 @@ internal static unsafe partial class Menu
     {
         try
         {
-            if (button == Il2Cpp.Target(_keyButton))
+            if (Array.Find(_keyLines, k => button == Il2Cpp.Target(k.Button)) is { } ours)
             {
-                Emotes.Listen();
+                Emotes.Listen(ours.Point);
                 _lastCheckFrame = 0;
                 return true;
             }

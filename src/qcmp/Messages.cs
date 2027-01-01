@@ -14,7 +14,7 @@ internal enum Ev : byte
     WorldRequest = 10, WorldSnapshot = 11, WorldChunk = 12, WorldDone = 13, WorldPad = 14,
     GateUnlocked = 20, ChestOpened = 21, FieldKeyClaimed = 22, LooseKeyTaken = 23, ToolUnlocked = 24, UpgradeUnlocked = 25,
     Objective = 26, PickedUp = 27, ZoneUnlocked = 28, PropPulled = 29,
-    InvReport = 30, InvAssign = 31, Chat = 32, BossField = 34,
+    InvReport = 30, InvAssign = 31, Chat = 32, Ping = 33, BossField = 34,
     DoorState = 40, HingeDoorState = 41, CoinPileTaken = 42, SellPointUnlocked = 43, TeleportStoneActivated = 44,
     ChainStoneActivated = 45, RabbitHoleFed = 46, GreatGateOpened = 47, SafeOpened = 48,
     RaftReleased = 50, BridgePopped = 51, TargetShattered = 52, WildCarrotGone = 53,
@@ -90,7 +90,7 @@ internal enum Twice : byte
 /// <summary>Who applies it: the file of that name, and no other.</summary>
 internal enum By : byte
 {
-    Sync, Session, Join, Players, Chat, Tweaks, EmoteNode, ModsTalk, CarrotCheck, Contest, Tally,
+    Sync, Session, Join, Players, Chat, Pings, Tweaks, EmoteNode, ModsTalk, CarrotCheck, Contest, Tally,
     World, Interactables, Creatures, Boss, Taken, Flight, Loot, Boxes, Robots, Elevators, Propellers, Beacons, Expansion, Objectives, Wallet,
 }
 
@@ -245,6 +245,7 @@ internal static class Messages
         // between the players, and the mods
         new(Ev.Lobby, FromHost, Now, CatchUp, No, By.Session, [I32, I32]), // the two halves of the Steam lobby's number
         new(Ev.Chat, Everyone, Now, CatchUp, No, By.Chat, [Text]),
+        new(Ev.Ping, Everyone, Now, Skip, No, By.Pings, [Place]), // about a place in the world, but it changes nothing there: who loads leaves it out (Pings.Receive)
         new(Ev.Tweaks, ViaHost, Now, CatchUp, No, By.Tweaks, [Rest]),
         new(Ev.Emotes, ViaHost, Now, CatchUp, No, By.EmoteNode, [Rest]),
         new(Ev.Mods, ViaHost, Now, CatchUp, No, By.ModsTalk, [Rest]),

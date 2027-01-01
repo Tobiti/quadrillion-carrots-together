@@ -158,6 +158,7 @@ click it away in a test. Run it after any change to how the mod starts (`src/pro
 open the pause menu), checks the join/leave lines and the version handshake, and that an older mod is turned away.
 `test tweaks` checks that the host's gameplay options reach the client, that coins are multiplied once, and that nothing
 changes while they're off.
+`test pings` checks the marks that players point with: the place, the colour, how long they stay, and what other PCs could send.
 `test emotes` checks emotes, interactions and giving carrots, also when a connection drops halfway; `test emotepad` the wheel with
 a controller.
 `test pad` has both players turn, walk, jump, dig and open the pause menu by controller at the same time, with no game in front.
@@ -165,7 +166,7 @@ The mod gives each test game a controller of its own for that (`{"cmd":"pad"}`, 
 `python harness/padplay.py MINUTES SEED` has three players play by controller only and compares their worlds after every round, as
 `harness/soak.py` does for players who do far more, but by commands.
 `dotnet run -c Release --project harness/emotecheck` checks their messages and thousands of cut-off gifts without the game,
-the emotes that mods bring, that files of older versions (`OldFiles.cs`) keep everyone's inventory and settings, the copies of the
+the emotes that mods bring, where a mark is on the screen and which of them count (`PingMark.cs`), that files of older versions (`OldFiles.cs`) keep everyone's inventory and settings, the copies of the
 host's world (`WorldCopies.cs`): which ones stay, and saves, full disks and crashes in the middle of one; which friends' worlds can be
 gone on with (`FriendWorlds.cs`); and that nothing personal is
 left in the logs that players pack for others (`LogPack.cs`). A name or typed address that gets into the log goes through
