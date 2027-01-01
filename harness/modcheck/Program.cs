@@ -578,6 +578,7 @@ namespace Qcmp
         public readonly Dictionary<byte, Peer> Peers = new() { [1] = new("Zo\u00e9"), [2] = new("Two") };
         public readonly List<(byte to, byte[] data)> Out = [];
         public void ModsChanged() { }
+        public bool JustBack(byte id) => false;
         public void SendEvent(byte[] payload) => Out.Add((0, payload));
         public void SendEventTo(byte peer, byte[] payload) => Out.Add((peer, payload));
     }
