@@ -11,7 +11,7 @@ import time
 
 import qc
 import winshot
-from tests import (HOST_CTRL, CLIENT_CTRL, _log, _peer, start_pair, _dist, _world, _check, _wait,
+from tests import (HOST_CTRL, CLIENT_CTRL, _log, _peer, start_pair, _dist, _world, _check, _skip, _wait,
                    _start_host, _start_client, _open_gates)
 from tests_safety import _mod_log
 
@@ -199,7 +199,7 @@ def test_propeller(keep: bool = False) -> bool:
         # and the client keeps its propeller.
         more = [x for x in cands[1:3]]
         if len(more) < 2:
-            _log(f"note: only {len(cands)} propeller fields unlocked; skipping the refusal race")
+            _skip(f"a second propeller and the race for a robot: only {len(cands)} propeller fields are unlocked")
         else:
             f2, f3 = more
             for f in (f2, f3):
@@ -211,7 +211,7 @@ def test_propeller(keep: bool = False) -> bool:
             ok &= _check(_take(h, f3) == f3, f"the host carries field {f3}'s propeller")
             other = bots[1]["id"] if len(bots) > 1 else None
             if other is None:
-                _log("note: no second robot for the race")
+                _skip("the race for a robot: there is no second one")
             else:
                 opos = next(x for x in h.call("entities", timeout_ms=15000)["robots"] if x["id"] == other)["pos"]
                 h.call("teleport", pos=[opos[0] - 1.5, opos[1] + 0.5, opos[2]])
@@ -424,6 +424,7 @@ def test_hatch(keep: bool = False) -> bool:
         state = lambda ctl: {x["id"]: x["open"] for x in ctl.call("elevators", timeout_ms=15000)["hatches"]}
         for who, a, b, hid in (("client", c, h, closed[0]), ("host", h, c, closed[1] if len(closed) > 1 else None)):
             if hid is None:
+                _skip(f"a hatch opened by the {who}: there is one only")
                 continue
             _log(f"{who} opens hatch {hid}: {a.call('hatch_open', id=hid)}")
             ok &= _check(bool(_wait(lambda: state(b).get(hid) and state(a).get(hid), timeout=10)), f"hatch {hid} open on both sides")

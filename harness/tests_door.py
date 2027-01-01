@@ -7,7 +7,7 @@ import time
 import qc
 import winshot
 from pad import Pad
-from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _in_gameplay, _kill_proc, _log, _mp, _new_game, _real_click, _stand_up, _to_menu, _wait, _wait_for_field
+from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _in_gameplay, _kill_proc, _log, _mp, _new_game, _real_click, _skip, _stand_up, _to_menu, _wait, _wait_for_field
 from tests_chat import PROTOCOL, other_versions_turned_away
 from tests_safety import _joined, _mod_log
 
@@ -92,6 +92,7 @@ def _type(proc, ctl, line: str, text: str) -> None:
                 return
     except Exception as e:  # noqa: BLE001
         _log(f"real input on '{line}' failed: {e}")
+    _skip(f"typing with the real keyboard in '{line}'")
     ctl.call("mp_type_password", text=text, enter=True)
 
 

@@ -9,7 +9,7 @@ import time
 import qc
 import winshot
 from pad import Pad, all_off
-from tests import HOST_CTRL, _carrots, _dist, _joined, _log, _new_game, _open_gates, _peer, _stand_up, _world, start_pair
+from tests import HOST_CTRL, _carrots, _dist, _joined, _log, _new_game, _open_gates, _peer, _skip, _stand_up, _world, start_pair
 
 
 def _host_only():
@@ -618,7 +618,7 @@ def test_creatures(keep: bool = False) -> bool:
                 _log("FAIL: both players got the same creature")
                 ok = False
         else:
-            _log("(no second creature nearby: the same-moment catch wasn't tried)")
+            _skip("both catch a creature at the same moment: there is no second one nearby")
         for i, tag in enumerate(("host", "client")):
             winshot.capture_png(winshot.main_window((hp, cp)[i].pid), str(qc.RUNS / tag / "creatures.png"))
     except Exception as e:  # noqa: BLE001
@@ -1024,7 +1024,7 @@ def test_elevator(keep: bool = False) -> bool:
         lift = sorted(usable, key=lambda e: not e["enabled"])[0]
         lid, floors = lift["id"], lift["floors"]
         if not lift["enabled"]:
-            _log("note: this elevator is still switched off (its hatch is closed); positions won't move")
+            _skip("the way of the elevator: all are still switched off (their hatches are closed)")
 
         def agree(who: str, floor: int, timeout=45.0) -> bool:
             def same():

@@ -6,7 +6,7 @@ import time
 
 import qc
 import winshot
-from tests import _log, _peer, start_pair, _dist, _world, _converge
+from tests import _log, _peer, _skip, start_pair, _dist, _world, _converge
 
 def _ic(ctl) -> dict:
     return ctl.call("interactables", timeout_ms=20000)
@@ -61,7 +61,7 @@ def test_interactables(keep: bool = False) -> bool:
         # Doors: host opens, client closes again; hinged doors the other way round.
         d = None
         if not start["door"]:
-            _log("no doors in this world (skipped)")
+            _skip("doors")
         else:
             d, _ = _use_first(h, "host", "door", me, lambda i, s: s.get("open") != i["open"])
             ok &= bool(d)
@@ -72,6 +72,8 @@ def test_interactables(keep: bool = False) -> bool:
         if start["hinge"]:
             hd, _ = _use_first(c, "client", "hinge", me, lambda i, s: s.get("open") != i["open"])
             ok &= bool(hd) and _ic_converge(h, c, "hinge", "hinged door opened by client")
+        else:
+            _skip("hinged doors")
 
         # Coin pile: client takes it; the pile goes for both and the wallet stays shared.
         coins0 = _world(h)["coins"]
@@ -118,7 +120,7 @@ def test_interactables(keep: bool = False) -> bool:
             ok &= _ic_converge(h, c, "rabbithole", "rabbit hole fully fed by client")
             _log(f"rabbit hole now {_ic(h)['rabbithole'].get(hole['id'])}")
         else:
-            _log("no unpurchased rabbit hole")
+            _skip("rabbit holes")
 
         # Chain stones -> energy balls fly into their great gate's sockets in both worlds -> gate opens.
         cst = [i for i in h.call("list2", kind="cstone")["items"] if not i["active"]]

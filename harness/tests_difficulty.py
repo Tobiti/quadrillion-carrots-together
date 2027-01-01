@@ -7,7 +7,7 @@ import time
 import qc
 import winshot
 from pad import Pad, all_off
-from tests import CLIENT_CTRL, HOST_CTRL, _check, _dist, _log, _new_game, _peer, _wait, _wait_intro, _world, start_pair
+from tests import CLIENT_CTRL, HOST_CTRL, _check, _dist, _log, _new_game, _peer, _skip, _wait, _wait_intro, _world, start_pair
 from tests_movers import _creatures, _robots
 
 KEYS = ("coin_multiplier", "price_multiplier", "tool_damage", "creature_toughness", "player_speed", "robot_speed")
@@ -170,7 +170,7 @@ def test_difficulty(keep: bool = False) -> bool:
             paid, asked = before - _world(h)["coins"], raw("sell_point_price_raw")
             ok &= _check(near(paid, asked * LEVELS[name]["price_multiplier"]), f"{name}: a sell point costs {asked:.0f}, paid {paid:.1f}")
         if not spots:
-            _log("(no sell point on sale here: not measured)")
+            _skip("the price of a sell point: none is on sale here")
 
         # Robots on their way: the speed they keep for the faster half of the time they move.
         def robot_speed() -> float:

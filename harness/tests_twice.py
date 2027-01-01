@@ -6,7 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import qc
-from tests import (_check, _comes_back, _converge, _dist, _finish_field, _inv, _log, _objects, _peer, _repaired, _sell_point, _tune,
+from tests import (_check, _comes_back, _converge, _dist, _finish_field, _inv, _log, _objects, _peer, _repaired, _sell_point, _skip, _tune,
                    _wait, _world, start_pair)
 from tests_interactables import _ic
 
@@ -77,9 +77,13 @@ def test_paytwice(keep: bool = False) -> bool:
         robots = near(r for r in h.call("entities", timeout_ms=15000)["robots"] if not r["purchased"])
         if robots:
             ok &= _bought_once(h, c, "a robot", lambda ctl: ctl.call("robot_call", id=robots[0]["id"], method="Interact"))
+        else:
+            _skip("a robot")
         points = near(s for s in h.call("list2", kind="sellpoint")["items"] if not s["unlocked"] and not s["zone_locked"])
         if points:
             ok &= _bought_once(h, c, "a sell point", lambda ctl: ctl.call("use", kind="sellpoint", id=points[0]["id"]))
+        else:
+            _skip("a sell point")
 
         # ---- a tool the other one gets while it still flies to this player's hand
         if len(slots) > 1:
@@ -93,6 +97,8 @@ def test_paytwice(keep: bool = False) -> bool:
             price, paid = _world(h)["coins_paid"] - hw["coins_paid"], hw["coins"] - _world(h)["coins"]
             ok &= _check(price > 0 and abs(paid - price) < 0.01, f"a tool bought a moment later: {paid} coins gone for a price of {price}")
             _delay(h, c, DELAY_MS)
+        else:
+            _skip("a tool bought a moment later")
 
         # ---- not enough for two: what the wallet didn't have must not come back as new money.
         r = h.call("buy_upgrade", look=True)

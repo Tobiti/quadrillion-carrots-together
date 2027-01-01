@@ -104,6 +104,15 @@ def _log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
+SKIPPED: list[str] = []  # of the test that runs
+
+
+def _skip(what: str) -> None:
+    """There is nothing to test that with, or it was done in another way: the results say so instead of passing over it."""
+    SKIPPED.append(what)
+    _log(f"skipped: {what}")
+
+
 def _dist(a, b) -> float:
     return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
 
@@ -661,7 +670,8 @@ def end_shared() -> None:
 
 def test_all(keep: bool = False, names: list[str] | None = None) -> bool:
     """Every test in one go: the shared host and client (launched once) for all of qc.SHARED_TESTS, then the tests
-    that need their own launches (bad settings), then the ones that need no game."""
+    that need their own launches (bad settings), then the ones that need no game. A test that found nothing at all to test
+    returns None: that is no pass. What one left out (_skip) stands behind its result."""
     global SHARED
     names = names or qc.SHARED_TESTS + qc.OWN_LAUNCH_TESTS + qc.OFFLINE_TESTS
     os.environ["QC_SHARED"] = "1"
@@ -676,20 +686,21 @@ def test_all(keep: bool = False, names: list[str] | None = None) -> bool:
             if name not in qc.SHARED_TESTS and SHARED:
                 end_shared()
             _log(f"===== {name}")
+            SKIPPED.clear()
             t0 = time.time()
             try:
                 with groups.HANDS if name in qc.ONLY_ONE else contextlib.nullcontext():
-                    passed = bool(globals()["test_" + name](keep=False))
+                    passed = globals()["test_" + name](keep=False)
             except Exception as e:  # noqa: BLE001
                 _log(f"FAIL: {name} raised {e!r}")
                 passed = False
-            results[name] = (passed, time.time() - t0)
-            _log(f"RESULT {name} {'PASS' if passed else 'FAIL'} {results[name][1]:.0f}s")
+            results[name] = "SKIP" if passed is None else "PASS" if passed else "FAIL"
+            _log(f"RESULT {name} {results[name]} {time.time() - t0:.0f}s" + (f" (skipped: {'; '.join(SKIPPED)})" if SKIPPED else ""))
     finally:
         if not keep:
             end_shared() if SHARED else qc.kill_all()
-    _log("SUMMARY: " + ", ".join(f"{k}={'PASS' if v else 'FAIL'}" for k, (v, _) in results.items()))
-    return all(v for v, _ in results.values())
+    _log("SUMMARY: " + ", ".join(f"{k}={v}" for k, v in results.items()))
+    return "FAIL" not in results.values()
 
 
 def test_popup(keep: bool = False) -> bool:
@@ -877,7 +888,7 @@ def test_ipjoin(keep: bool = False) -> bool:
             _real_click(proc, ctl, label)
             return True
         except Exception as e:  # noqa: BLE001
-            _log(f"real click on '{label}' failed ({e}): pressing it")
+            _skip(f"a real click on '{label}': {e}")
             ctl.call("mp_press", label=label)
             return False
 
@@ -932,6 +943,8 @@ def test_ipjoin(keep: bool = False) -> bool:
             check(typed_real, "typing in the address box with the real keyboard")
             winshot.capture_png(cw, str(qc.RUNS / "ipclient" / "typing.png"))
             winshot.key(cw, 0x0D)
+        else:
+            _skip("typing the address with the real keyboard")
         if not typed_real:
             c.call("mp_type_address", text="127.0.0.1", enter=True)
         s = c.wait_for(lambda s: (s.get("mp") or {}).get("phase") == "Client", "client connecting by IP", timeout=10)
@@ -1316,7 +1329,7 @@ def test_purchases(keep: bool = False) -> bool:
                 how = f"the button to use things (side {side})"
                 break
         if how is None:
-            _log("  the button didn't buy it (blocked view?); using the slot's Interact")
+            _skip("buying a tool with the button (blocked view?): the slot's Interact")
             h.call("buy_tool", tool=slot["tool"])
             if _wait(lambda: slot["tool"] in _objects(h)["tools_unlocked"], timeout=6):
                 how = "Interact call"
@@ -1357,7 +1370,7 @@ def test_purchases(keep: bool = False) -> bool:
                     how = f"the button to use things (side {side})"
                     break
             if how is None:
-                _log("  the button didn't take it; using the pillar's Interact")
+                _skip("taking the field key with the button: the pillar's Interact")
                 c.call("claim_pillar", field=35)
                 if _wait(lambda: _world(c)["keys"] > ck0, timeout=6):
                     how = "Interact call"

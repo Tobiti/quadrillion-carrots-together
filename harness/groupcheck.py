@@ -81,7 +81,9 @@ def _stand_in(name):
         finally:
             qc.kill_all()
             _say(f"end {name} {groups.GROUP}")
-        return ok and name != "beacon"
+        if name == "robots":
+            _skip("half of it")
+        return None if name == "race" else ok and name != "beacon"
     return test
 
 
@@ -204,8 +206,9 @@ def main() -> int:
         check(not [1 for ms, group in fronts for n in by[1] if n in qc.ONLY_ONE and group == 2 and r.tests[n][1] < ms < r.tests[n][2]],
               f"no window of the second group came up during a test with the keys ({len(fronts)} windows)")
         check(not [e for e in r.events if e[2][0] == "port-taken"], "no port was taken twice")
-        check("RESULT beacon FAIL" in r.text and "13/14 passed" in r.text and r.code == 1, "one summary for all, with the one that fails")
-        check(all(f"RESULT {n} PASS" in r.text for n in names if n != "beacon"), "the others pass: nobody closed their games or answered for them")
+        check("RESULT beacon FAIL" in r.text and "12/14 passed" in r.text and r.code == 1, "one summary for all, with the one that fails")
+        check("RESULT race SKIP" in r.text and "1 found nothing to test; 1 of them left something out" in r.text and "(skipped: half of it)" in r.text, "and with what was left out")
+        check(all(f"RESULT {n} PASS" in r.text for n in names if n not in ("beacon", "race")), "the others pass: nobody closed their games or answered for them")
         logs = next((root / "runs").glob("suite-*"))
         check(all((logs / "console.log").read_text(encoding="utf-8").count(f"RESULT {n} ") == 1 for n in names), "and one console.log")
         check(r.monitor == 5 and r.saves == SAVES, "the player's screen settings are back, the saves untouched")

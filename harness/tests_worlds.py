@@ -9,7 +9,7 @@ import qc
 import winshot
 from pad import Pad
 from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _sell_point, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
-                   _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _peer, _repaired, _sold, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
+                   _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _peer, _repaired, _skip, _sold, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
 from tests_movers import _boxes, _flight, _robots
 from tests_safety import _mod_log
 
@@ -564,6 +564,8 @@ def test_alone(keep: bool = False) -> bool:
             ok &= _check(a["carrot_sales"] > 0 and b["carrot_sales_blocked"] > 0, "carrots landed on it on both sides")
             ok &= _check(b["carrot_sales"] == 0, "the client's copies of the host's carrots aren't sold again")
             ok &= _converge(h, c, lambda w: w.get("coins"), "coins")
+        else:
+            _skip("carrots thrown at a sell point: none is open")
 
         h.call("earn", amount=500_000)
         free = sorted((r for r in _robots(h)[0].values() if not r["purchased"]), key=lambda r: _dist(r["pos"], me))
