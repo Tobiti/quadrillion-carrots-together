@@ -302,8 +302,14 @@ internal static unsafe class Il2Cpp
     public static nint NewIntArray(int[] values)
     {
         if (_int32Class == 0) _int32Class = Class("mscorlib", "System", "Int32");
-        var arr = ((delegate* unmanaged<nint, nuint, nint>)Proc("il2cpp_array_new"))(_int32Class, (nuint)values.Length);
-        values.CopyTo(ArraySpan<int>(arr));
+        return NewArray(_int32Class, values.Length, values);
+    }
+
+    /// <summary>A new managed array of plain values (Vector3[], byte[]...) filled from the same bytes.</summary>
+    public static nint NewArray<T>(nint elementClass, int length, T[] data) where T : unmanaged
+    {
+        var arr = ((delegate* unmanaged<nint, nuint, nint>)Proc("il2cpp_array_new"))(elementClass, (nuint)length);
+        data.CopyTo(new Span<T>((void*)ArrayData(arr).items, data.Length));
         return arr;
     }
 

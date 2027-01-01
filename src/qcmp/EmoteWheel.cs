@@ -137,7 +137,7 @@ internal static unsafe partial class Menu
     {
         var klass = Il2Cpp.Class(Core, "UnityEngine", "Texture2D");
         byte yes = 1, no = 0;
-        Il2Cpp.Invoke(Il2Cpp.Method(klass, "LoadRawTextureData", "System.Byte[]"), texture, Unity.NewArray(Il2Cpp.Class("mscorlib", "System", "Byte"), pixels.Length, pixels));
+        Il2Cpp.Invoke(Il2Cpp.Method(klass, "LoadRawTextureData", "System.Byte[]"), texture, Il2Cpp.NewArray(Il2Cpp.Class("mscorlib", "System", "Byte"), pixels.Length, pixels));
         Il2Cpp.Invoke(Il2Cpp.Method(klass, "Apply", "System.Boolean", "System.Boolean"), texture, (nint)(&yes), (nint)(&no));
     }
 
