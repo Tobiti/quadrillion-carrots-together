@@ -8,7 +8,7 @@ namespace Qcmp;
 internal sealed record Option(string Key, string Label, bool Multiplier, float Min, float Max, float Default, float[] Steps)
 {
     public const int Tweaks = 0, Coins = 1, Prices = 2, ToolDamage = 3, Toughness = 4, PlayerSpeed = 5, RobotSpeed = 6,
-        MaxPlayers = 7, BossPlayers = 8, NameTags = 9, Chat = 10, Emotes = 11, OwnBody = 12;
+        MaxPlayers = 7, BossPlayers = 8, NameTags = 9, Chat = 10, Emotes = 11, OwnBody = 12, UpdateCheck = 13;
     /// <summary>The options that follow the host, and only count while Tweaks is on.</summary>
     public const int FirstGameplay = Coins, LastGameplay = RobotSpeed;
 
@@ -29,6 +29,7 @@ internal sealed record Option(string Key, string Label, bool Multiplier, float M
         new("chat", "Chat", false, 0, 1, 1, OffOn),
         new("emotes", "Emotes and interactions", false, 0, 1, 1, OffOn),
         new("own_body", "See your own body", false, 0, 1, 1, OffOn),
+        new("update_check", "Look for updates", false, 0, 1, 1, OffOn),
     ];
 
     /// <summary>Values for Tweaks to LastGameplay, in that order. Normal is the game as it is.</summary>

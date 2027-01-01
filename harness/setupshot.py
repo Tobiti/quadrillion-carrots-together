@@ -151,8 +151,9 @@ def unpack(zip_: bytes, version: str, game: Path) -> None:
 class GitHub:
     """A stand-in for the releases page: `version`, its zip, and what goes wrong with it; or only an `answer` (HTTP status, text)."""
 
-    def __init__(self, version: str = "", zip_: bytes = b"", slow: float = 0, wrong: bool = False, answer: tuple[int, str] | None = None):
+    def __init__(self, version: str = "", zip_: bytes = b"", slow: float = 0, wrong: bool = False, answer: tuple[int, str] | None = None, setup: bytes = b""):
         me = self
+        self.fetched = False  # the setup
         zip_ = stamped(zip_, version) if zip_ else zip_
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -162,7 +163,10 @@ class GitHub:
             def do_GET(self):
                 sha = hashlib.sha256(b"else" if wrong else zip_).hexdigest()
                 body = zip_ if self.path == "/zip" else answer[1].encode() if answer else json.dumps({"tag_name": "v" + version, "assets": [
-                    {"name": "QCMP-mod.zip", "digest": "sha256:" + sha, "browser_download_url": me.url + "/zip"}]}).encode()
+                    {"name": "QCMP-mod.zip", "digest": "sha256:" + sha, "browser_download_url": me.url + "/zip"},
+                    {"name": "QCMP-Setup.exe", "digest": "sha256:" + hashlib.sha256(setup).hexdigest(), "browser_download_url": me.url + "/setup"}]}).encode()
+                if self.path == "/setup":
+                    me.fetched, body = True, setup
                 self.send_response(answer[0] if answer else 200)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()

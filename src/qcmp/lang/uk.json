@@ -421,5 +421,18 @@
  "Type the password": "Ввести пароль",
  "That's not the password.": "Це неправильний пароль.",
  "The host set a password. Click the line below, type it and press Enter.": "Хост встановив пароль. Клацніть рядок нижче, введіть його та натисніть Enter.",
- "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} вилучає вас із гри. Ви можете й далі грати в цьому світі самостійно; ваше збереження повернеться в головному меню."
+ "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} вилучає вас із гри. Ви можете й далі грати в цьому світі самостійно; ваше збереження повернеться в головному меню.",
+ "Look for updates": "Перевіряти оновлення",
+ "Update now": "Оновити зараз",
+ "Update now (version {0})": "Оновити зараз (версія {0})",
+ "Try again": "Спробувати ще раз",
+ "Version {0} is out, you have {1}.": "Вийшла версія {0}, а у вас {1}.",
+ "You're the host: the game ends for {0} too.": "Ви хост: гра закінчиться і для {0}.",
+ "Then the game closes, the update is installed, and the game starts again.": "Потім гра закриється, оновлення встановиться, і гра запуститься знову.",
+ "The update is ready. Go back to the main menu (the game saves your world): there the game closes, the update is installed, and the game starts again.": "Оновлення готове. Вийдіть у головне меню (гра збереже ваш світ): там гра закриється, оновлення встановиться, і гра запуститься знову.",
+ "The update is ready.": "Оновлення готове.",
+ "The game closes now. The update is installed, and then the game starts again.": "Зараз гра закриється. Оновлення встановиться, і гра запуститься знову.",
+ "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows не запустила оновлення. Закрийте гру й запустіть найновіший QCMP-Setup.exe з {0}.",
+ "Couldn't reach GitHub. Check your internet connection and try again.": "Не вдалося зв'язатися з GitHub. Перевірте з'єднання з інтернетом і спробуйте ще раз.",
+ "You have the newest version ({0}). If a friend has another one, they have to update.": "У вас найновіша версія ({0}). Якщо у друга інша, оновитися потрібно йому."
 }

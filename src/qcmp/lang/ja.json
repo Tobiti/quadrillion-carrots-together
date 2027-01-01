@@ -421,5 +421,18 @@
  "Type the password": "パスワードを入力",
  "That's not the password.": "パスワードが違います。",
  "The host set a password. Click the line below, type it and press Enter.": "ホストがパスワードを設定しています。下の行をクリックして入力し、Enterを押してください。",
- "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0}があなたをゲームから退出させました。このワールドは一人で続けられます。自分のセーブはメインメニューに戻ると復元されます。"
+ "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0}があなたをゲームから退出させました。このワールドは一人で続けられます。自分のセーブはメインメニューに戻ると復元されます。",
+ "Look for updates": "アップデートを確認",
+ "Update now": "今すぐ更新",
+ "Update now (version {0})": "今すぐ更新（バージョン{0}）",
+ "Try again": "もう一度試す",
+ "Version {0} is out, you have {1}.": "バージョン{0}が公開されています。現在のバージョンは{1}です。",
+ "You're the host: the game ends for {0} too.": "あなたはホストです。{0}のゲームも終了します。",
+ "Then the game closes, the update is installed, and the game starts again.": "その後ゲームが終了し、アップデートがインストールされ、ゲームが再び起動します。",
+ "The update is ready. Go back to the main menu (the game saves your world): there the game closes, the update is installed, and the game starts again.": "アップデートの準備ができました。メインメニューに戻ってください（ワールドは保存されます）。そこでゲームが終了し、アップデートがインストールされ、ゲームが再び起動します。",
+ "The update is ready.": "アップデートの準備ができました。",
+ "The game closes now. The update is installed, and then the game starts again.": "ゲームを終了します。アップデートをインストールした後、ゲームが再び起動します。",
+ "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windowsがアップデートを起動できませんでした。ゲームを終了し、{0}にある最新のQCMP-Setup.exeを使ってください。",
+ "Couldn't reach GitHub. Check your internet connection and try again.": "GitHubに接続できません。インターネット接続を確認して、もう一度お試しください。",
+ "You have the newest version ({0}). If a friend has another one, they have to update.": "最新バージョン（{0}）です。フレンドのバージョンが違う場合は、フレンド側の更新が必要です。"
 }

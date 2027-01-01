@@ -37,8 +37,9 @@ Play
 Settings are in QCMP\qcmp.ini (role = off turns multiplayer off). Logs are in QCMP\logs; please include them
 when you report a problem.
 
-Updating: run QCMP-Setup.exe again, the one you have: it downloads the newest version (or copy the new files over the old ones; keep your QCMP\qcmp.ini if you
-changed it). If a friend has another version, joining says so: update both to the same one.
+Updating: press "Update now" on the Multiplayer screen in the game, or run QCMP-Setup.exe again, the one you have: it
+downloads the newest version (or copy the new files over the old ones; keep your QCMP\qcmp.ini if you changed it).
+If a friend has another version, joining says so: update both to the same one.
 
 Uninstall
 ---------

@@ -44,6 +44,8 @@ public static unsafe class Mod
 
     public static bool AutoJoin { get => _cfg.AutoJoin; set => _cfg.AutoJoin = value; }
     public static string PlayerName => _cfg.Name;
+    /// <summary>A copy of the game that only runs for a test.</summary>
+    public static bool ForTests => _cfg.SaveDirSet;
     /// <summary>Where this player's own multiplayer files live (player id, inventory copies): the configured save
     /// folder (tests give each copy its own), else the QCMP folder. Never the game's own save folder.</summary>
     public static string PlayerDataDir => _cfg.SaveDir.Length > 0 ? _cfg.SaveDir : _modDir;
@@ -231,6 +233,7 @@ public static unsafe class Mod
                 }
                 catch (Exception e) { Log.Error("Application.Quit hook", e); }
                 if (Session.SaveRedirect.Length > 0) Log.Info($"saves redirected: {_persistentPath} -> {Session.SaveRedirect}");
+                Updates.Init(Repository, Version, Path.GetDirectoryName(_modDir)!);
                 try { Menu.Init(); }
                 catch (Exception e) when (!Session.SteamMode) { Log.Error("multiplayer panel unavailable", e); } // with Steam there is no playing together without it
                 try { OwnBody.Init(); }
@@ -680,6 +683,14 @@ public static unsafe class Mod
                 if (!ok) w.WriteString("error", "no such button");
                 Session.WriteState(w);
                 return ok;
+            }
+            case "update_test":
+            {
+                // {"cmd":"update_test","url":"http://127.0.0.1:1234/latest","folder":"..."}: "Update now" asks a server on this PC. Instead of
+                // starting the setup, only its answer: the note is gone, and the game closes.
+                var folder = req.GetProperty("folder").GetString()!;
+                Updates.Test(req.GetProperty("url").GetString()!, folder, _ => File.Delete(Path.Combine(folder, Releases.HandoverNote)));
+                return true;
             }
             case "mp_button":
             {

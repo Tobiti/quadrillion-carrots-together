@@ -31,6 +31,14 @@ names, when that has a higher version. `harness/` drives two copies of the game 
 takes the version from the tag, which has to be `v` and what is in `VERSION`, and the mod from the file `QCMP-mod.zip`; drafts
 and pre-releases don't count. Without a release, without internet or if the answer is of no use, it installs the version it contains.
 
+The game's **Update now** (src/qcmp/Updates.cs) asks the same repository, but fetches `QCMP-Setup.exe`, the whole setup of the newer version.
+It puts that into `%LOCALAPPDATA%\QCMP-Update` with a note beside it, `game.txt`: its process id and the game's folder. Explorer starts
+the setup, which deletes the note as its answer, waits until the game has closed, installs itself and starts the game through Steam
+(`RunFromGame` in src/installer/Program.cs; what it did is in `QCMP\logs\update.log`). The two are always of different versions, so
+the folder, the names and the note stay as they are, and a release needs both files, `QCMP-Setup.exe` and `QCMP-mod.zip`.
+Both only take a file when it is in a release of that repository, every server on the way is GitHub's, and GitHub's checksum
+fits (src/qcmp/Releases.cs). If the repository is renamed or moves, GitHub's answer names the new one and players have to get the next version by hand.
+
 **In a fork**, put your own repository there, or the setups you give out replace your version with the one they find here. The
 setup and its text then say whose mod it is and whose fork; leave the credits and the [licence](../LICENSE) as they are. Give your
 versions a fourth number (1.0.2.1 is newer than 1.0.2 and older than 1.0.3), so that they don't pass for versions of the
@@ -56,6 +64,8 @@ flying carrots (`test flight`), carrot boxes (`test boxes`, `test boxjoin`), rob
 `test reconnect` crashes and restarts the host, freezes the client and stops hosting; `test safety` checks bad
 settings and the mod switched off; `test install` deploys and undeploys into a scratch folder and checks the zip; `test setup` installs, updates and
 uninstalls with QCMP-Setup.exe in a scratch folder, `test setupover` does so over other versions of the mod and with releases that are of no use.
+`test setupgame` has the setup started as by the game's **Update now**, and `test update` presses that in the game, with a friend connected.
+`dotnet run -c Release --project harness/updatecheck` checks without the game what it makes of every kind of answer, file and redirect. None of them asks GitHub.
 `python harness/setupshot.py FOLDER` drives the setup's window (install, repair, update, a damaged download) on a hidden
 desktop and photographs it. `python harness/film.py movie out.webp 4 walk run wave hug` draws the players' animations
 without the game, with the code and the meshes that the mod uses; harness/avatarcheck checks them.

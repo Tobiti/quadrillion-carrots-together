@@ -34,13 +34,13 @@ internal static unsafe class Window
     private static bool _animate = true;
 
     private static string? _dir, _installed;
-    private static Release.Found? _newest;
+    private static Releases.Found? _newest;
     private static bool _looking = true, _busy;
     private static volatile float _progress = -1;
     private static uint _statusColor = Muted;
     private static readonly Queue<Action> Later = new(); // for the window's thread
 
-    private static string Target => _newest != null && Release.Newer(_newest.Version, Program.Version) ? _newest.Version : Program.Version;
+    private static string Target => _newest != null && Releases.Newer(_newest.Version, Program.Version) ? _newest.Version : Program.Version;
 
     public static int Show(string? dir)
     {
@@ -181,8 +181,8 @@ internal static unsafe class Window
         Text(Latest, (_looking ? Tr("Looking for a newer version...") : _newest != null ? Trf($"Latest version: {Target}")
             : Trf($"Couldn't reach GitHub. This setup contains version {Program.Version}.")));
         Text(Folder, _dir ?? "-");
-        bool any = _installed is { Length: > 0 }, older = any && Release.Newer(Target, _installed!);
-        Text(Primary, older ? Trf($"Update to version {Target}") : !any || Release.Newer(_installed!, Target) ? Trf($"Install version {Target}") : Tr("Repair"));
+        bool any = _installed is { Length: > 0 }, older = any && Releases.Newer(Target, _installed!);
+        Text(Primary, older ? Trf($"Update to version {Target}") : !any || Releases.Newer(_installed!, Target) ? Trf($"Install version {Target}") : Tr("Repair"));
         Enable(Primary, !_busy && !_looking && _dir != null);
         Enable(Remove, !_busy && _installed != null);
         Enable(Change, !_busy);

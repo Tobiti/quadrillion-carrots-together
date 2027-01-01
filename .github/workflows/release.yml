@@ -37,8 +37,10 @@ jobs:
           import os, re
           version = open("VERSION").read().strip()
           text = open("CHANGELOG.md", encoding="utf-8").read()
-          m = re.search(r"^## " + re.escape(version) + r"\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.S | re.M)
-          notes = m.group(1).strip() if m else ""
+          m = re.search(r"^## " + re.escape(version) + r"(?![\d.])[^\n]*\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+          if not m:
+              raise SystemExit(f"CHANGELOG.md says nothing of {version}")
+          notes = m.group(1).strip()
           notes += (
               "\n\n### Install\n"
               "Download **QCMP-Setup.exe** (or **QCMP-Setup-" + version + ".zip** if your browser blocks .exe files) "

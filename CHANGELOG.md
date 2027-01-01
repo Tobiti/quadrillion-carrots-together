@@ -6,11 +6,15 @@
 
 - The emote wheel works with a controller: up on the D-pad opens it, a stick points, A chooses, B closes, LB and RB turn the
   pages. The same button agrees to a high five or a hug. `emote_button` in qcmp.ini sets another one.
-**Everyone needs this version.** It doesn't play together with older ones.
 - Fixed: a box of carrots that two players grabbed and sold at the same moment was paid twice.
 - Fixed: a carrot, key or mandragora picked up just before the connection broke could be lost. It is in your bag when you come
   back, also if the host saved or pulled the lever for lost carrots at that moment.
 - Fixed: coins that were paid twice stayed when the host pulled the lever for lost carrots right after that.
+- New: **Update now**, the last line of the Multiplayer screen. It downloads the newest version; then the game closes, the
+  update is installed, and the game starts again. Your world is saved first, and a host with friends in the game is asked before.
+  The mod asks GitHub once per start whether there is a newer version, when you open that screen. Turn it off with
+  `update_check = 0` in qcmp.ini, or under Options.
+- The setup only downloads from GitHub's own servers, and only files of this project's releases.
 
 ## 1.0.2.3 (2027-01-01)
 

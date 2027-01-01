@@ -35,6 +35,7 @@ internal static class Tweaks
     public static int BossPlayers => (int)_own[Option.BossPlayers];
     public static bool NameTags => _own[Option.NameTags] != 0;
     public static bool OwnBody => _own[Option.OwnBody] != 0;
+    public static bool UpdateCheck => _own[Option.UpdateCheck] != 0;
     public static bool ChatOn => _own[Option.Chat] != 0;
     public static bool EmotesOn => _own[Option.Emotes] != 0;
 
