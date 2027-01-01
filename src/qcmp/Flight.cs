@@ -50,6 +50,8 @@ internal static unsafe partial class Sync
         // state code, so not hookable); each one ends in Robot.CollectCarrot(fieldId), which tells us that one did.
         _robotCollectOrig = Hooks.Install(Il2Cpp.Method(_robotClass, "CollectCarrot", 1),
             (nint)(delegate* unmanaged<nint, int, nint, void>)&RobotCollectHook, "Robot.CollectCarrot");
+        _vacuumOrig = Hooks.Install(Il2Cpp.Method(_cmbClass, "VacuumIntoSellPoint", 6),
+            (nint)(delegate* unmanaged<nint, Vec3*, float, float, float, nint, int*, nint, byte>)&VacuumHook, "CarrotManagerBurst.VacuumIntoSellPoint");
         _trySellCarrotOrig = Hooks.Install(Il2Cpp.Method(_cmbClass, "TrySellDynamicCarrot", 2),
             (nint)(delegate* unmanaged<nint, nint, nint, nint, byte>)&TrySellCarrotHook, "CarrotManagerBurst.TrySellDynamicCarrot");
         _explosionVfx = Il2Cpp.Method(_worldServiceClass, "PlayExplosionVfx", "UnityEngine.Vector3", "UnityEngine.Vector3", "System.Single", "System.Boolean");
@@ -121,9 +123,9 @@ internal static unsafe partial class Sync
         return sold;
     }
 
-    private static nint _robotCollectOrig;
+    private static nint _robotCollectOrig, _vacuumOrig;
     public static long RobotCollects;
-    private static bool _robotCollected; // since the last look
+    private static bool _airTaken; // since the last look: something took carrots that can have been in the air
     /// <summary>Per manager: the carrots in the air a frame ago.</summary>
     private static readonly Dictionary<nint, List<int>> InTheAir = new();
 
@@ -134,19 +136,28 @@ internal static unsafe partial class Sync
     private static void RobotCollectHook(nint self, int fieldId, nint method)
     {
         ((delegate* unmanaged<nint, int, nint, void>)_robotCollectOrig)(self, fieldId, method);
-        _robotCollected = true;
+        _airTaken = true;
         RobotCollects++;
     }
 
-    /// <summary>Once per frame. A robot's pickup of a lying carrot is noticed by SaveDugUpHook, but robots also take carrots
-    /// out of the air, and nothing tells which: one of those that were there a frame ago and are nowhere now. Those of
-    /// another player's blast weren't followed, so they stayed in everyone else's world.</summary>
-    private static void RobotAirTick()
+    /// <summary>A sell point that was just bought sucks in the carrots around it, only in the game of the player who bought it.</summary>
+    [UnmanagedCallersOnly]
+    private static byte VacuumHook(nint self, Vec3* pos, float radius, float damage, float exponent, nint sellPoint, int* budget, nint method)
+    {
+        byte more = ((delegate* unmanaged<nint, Vec3*, float, float, float, nint, int*, nint, byte>)_vacuumOrig)(self, pos, radius, damage, exponent, sellPoint, budget, method);
+        _airTaken = true;
+        return more;
+    }
+
+    /// <summary>Once per frame. A robot's or a sell point's pickup of a lying carrot is noticed by SaveDugUpHook, but they also
+    /// take carrots out of the air, and nothing tells which: one of those that were there a frame ago and are nowhere now. Those
+    /// of another player's blast weren't followed, so they stayed in everyone else's world.</summary>
+    private static void AirTick()
     {
         foreach (var (m, name) in ManagerEntries())
         {
             if (!InTheAir.TryGetValue(m, out var air)) InTheAir[m] = air = new();
-            if (_robotCollected && air.Count > 0)
+            if (_airTaken && air.Count > 0)
             {
                 var moving = LooseMoving(m);
                 foreach (int pid in air) if (!moving.Contains(pid)) FollowCarrot(name, pid, Follow.Blast); // like a blast's own: nothing is sent for one that landed
@@ -154,7 +165,7 @@ internal static unsafe partial class Sync
             air.Clear();
             foreach (var c in MovingCarrots(m)) if (Moves(c) && *(int*)(c + _dynPidOff) is >= 0 and var pid) air.Add(pid);
         }
-        _robotCollected = false;
+        _airTaken = false;
     }
 
     [UnmanagedCallersOnly]
@@ -347,7 +358,7 @@ internal static unsafe partial class Sync
     public static void FlightTick()
     {
         float now = Unity.RealTime;
-        RobotAirTick();
+        AirTick();
         ReplayTick(now);
         if (GoneForAll.Count > 4096) GoneForAll.Clear();
         if (FlungElsewhere.Count > 100_000) FlungElsewhere.Clear(); // the first ones landed long ago

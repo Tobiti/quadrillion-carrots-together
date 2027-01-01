@@ -8,7 +8,7 @@ import time
 import qc
 import winshot
 from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
-                   _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _sold, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
+                   _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _peer, _sold, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
 from tests_movers import _boxes, _flight, _robots
 from tests_safety import _mod_log
 
@@ -481,6 +481,53 @@ def test_handover(keep: bool = False) -> bool:
 
         # 3. What the client had in its pockets.
         ok &= _take_over(hp, h, cp)
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e!r}")
+        ok = False
+    finally:
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
+
+
+def test_buysellpoint(keep: bool = False) -> bool:
+    """A sell point sucks in what is around it when it's bought, only in the buyer's game. What it takes there is gone for both, also
+    what was just in the air from the other player's blast."""
+    ok = True
+    hp, cp, h, c = start_pair()
+    try:
+        c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
+        h.call("earn", amount=200_000)
+
+        def on_sale() -> list:
+            """Those that can be bought and have carrots around them, the ones with the most first."""
+            items = [s for s in h.call("list2", kind="sellpoint")["items"] if not s["unlocked"] and not s["zone_locked"]]
+            return sorted((s for s in ((_flight(h, i["pos"], 5.0)["in_ground"], i["pos"], i["id"]) for i in items) if s[0]), reverse=True)
+        if not on_sale():
+            _open_gates(h)
+        n, at, point = on_sale()[0]
+        for ctl, side in ((h, 8), (c, -8)):
+            ctl.call("teleport", pos=[at[0] + side, at[1] + 2, at[2] + 8])
+        time.sleep(2)
+        told = lambda: h.call("carrots", timeout_ms=15000)["blast_pickups_sent"]  # the host has no blast of its own here
+        before, start = told(), time.time()
+        ok &= _check(bool(h.call("use", kind="sellpoint", id=point)["state"]["unlocked"]), f"the host buys a sell point with {n} carrots around it")
+        while time.time() - start < 6:  # it starts after 2 s and goes on for 3, longer while it still has something to sell
+            for dx, dz in ((3, 0), (-3, 0), (0, 3), (0, -3)):
+                c.call("dig", pos=[at[0] + dx, at[1] - 0.3, at[2] + dz], radius=2.0, impulse=3)
+            time.sleep(0.3)
+
+        def still(ctl) -> tuple | None:
+            """What is left there, once nothing moves and nothing is taken any more."""
+            a = _flight(ctl, at)
+            time.sleep(1)
+            return (a["lying_hash"], a["ground_hash"]) if a["flying"] == 0 and a == _flight(ctl, at) else None
+        _wait(lambda: still(h), 40)
+        alike = _wait(lambda: (left := still(h)) and left == still(c), 8)
+        # The carrot check may have put things right by now. This is what tells whether it had to:
+        ok &= _check(told() > before, f"it took {told() - before} of the client's carrots out of the air")
+        ok &= _check(bool(alike), f"the same carrots are left for both: {_flight(h, at)}, {_flight(c, at)}")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e!r}")
         ok = False
