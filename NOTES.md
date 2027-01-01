@@ -30,7 +30,13 @@ and takes out what isn't so any more.
 - Boxes get net ids `(creator << 24) | counter`; the carrier owns and streams the pose, others hold it kinematic. A sale sets `Coins.Value` directly, so `WorldService.CompleteSale` sends the coin delta.
 - Robots are keyed by Fnv32(SaveId); clients skip `Robot.Update/LateUpdate`, disable the NavMeshAgent and replay two animator layers.
 - Mandragoras: `WorldService._mandragoras` stays empty; the live ones are the `Actor` of `_mandragoraSpawns` entries (key = save id, `runtime/<guid>`, random per machine). A connected client skips `WorldService.SpawnMandragoras` and creates the host's creatures with `SpawnMandragora(pos, GetClosestSpawnArea(pos), id)` from the stream. The game only activates creatures within 90 m of its own player, so the host makes `Character.get_position` answer with another player's place while a creature near them thinks (PlayerPlace.cs, Creatures.cs).
-- Drones: the game ships no `DroneSwarm` (not in the scene, not in loaded assets; only a `Robot_Drone` CollectorDrone prefab), so there is nothing to sync.
+- Drones (Drones.cs): the game ships no `DroneSwarm` tool, but the air strike's ultimate (`AirStrikeUltimate`) releases a `CollectorDrone` per bomb. They
+  fly in the game of whoever called the strike. `CarrotManagerBurst.CollectForDrone` takes loose carrots (never planted ones) past all other hooks;
+  within it `ForgetDugUpCarrot` is called for each, before its field is counted in the drone's list. Each is told as `CarrotTaken`.
+- What drones carry counts in their player's reported bag (`CaptureWithSales`) until they drop it as a box (`SpawnCarrotBoxAt`, also on
+  `OnBeforeExitSave`). A save made meanwhile has a box for each load: a joiner removes those that aren't in `Ev.BoxTable`. Others see copies without a
+  `DroneManager` (stream 8), which do nothing.
+- A rake pulls carrots that already move without `SaveDugUpCarrot`: `PrepareRakeSlide` is hooked for that.
 - What is made while the scene `Intro` is the active one belongs to it and is gone with it. A host's mandragora that came up on the client in that
   second stayed away for good (from one log: 58 ms after the intro began), so `OnCreatureStream` waits for the scene after it. Who joins has no intro.
 

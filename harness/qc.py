@@ -521,7 +521,7 @@ def _common_lock_path() -> str:
 # they can have without one: as_started in tests.py. "two": a host and a client. "one": one big window. "three": three small ones.
 # The longest first, so that two groups end together (groups.Rest); but those that start a game on the way not at the very beginning.
 SHARED = {
-    "two": ["carrotcheck", "takenonce", "alone", "inventory", "boss", "bossloot", "settlebig", "copies", "bossjoin", "soldonce", "lastpickup",
+    "two": ["alltools", "drones", "carrotcheck", "takenonce", "alone", "inventory", "boss", "bossloot", "settlebig", "copies", "bossjoin", "soldonce", "lastpickup",
             "presence", "tweaks", "economy", "hatch", "world", "explosion",  # SAME_WORLD
             "paytwice", "emotes", "update", "door", "contest", "propeller", "interactables", "worlds", "race", "robotrest", "handover", "robots",
             "friendhosts", "tally", "objectives", "ipjoin", "reconnect", "hold", "grenades", "bigjoin", "robotcollect", "boxonce", "pausemenu", "creaturesfar", "join",

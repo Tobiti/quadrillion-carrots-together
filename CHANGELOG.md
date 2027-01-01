@@ -25,6 +25,11 @@
   had no internet for up to about three minutes.
 - Fixed: hosting or joining that was cancelled before Steam had answered could leave you in a Steam lobby that nobody plays in.
 - Friends who play together are one line in the list of games to join, not one for each of them.
+- The drones of the air strike's ultimate (Cleanup Crew) are shared: everybody sees them, and what they collect is there once. Before,
+  carrots that a friend's drones had collected came back and could be collected again, and if somebody joined while the host's drones
+  flew, what those carried was there twice.
+- Fixed: a carrot that was still flying or rolling when a player raked it ended up in different places for different players, and that
+  player couldn't sell it. The same if two players raked the same carrot at once.
 
 ## 1.0.2.5 (2027-01-01)
 

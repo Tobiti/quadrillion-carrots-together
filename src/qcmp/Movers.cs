@@ -42,6 +42,8 @@ internal static unsafe partial class Sync
         InitCarrotCheck();
         InitBoxes();
         InitRobots();
+        InitDrones();
+        Groups.Start(Groups.Drones, InitDroneView);
         Groups.Start(Groups.Elevators, InitElevators);
         Groups.Start(Groups.Propellers, InitPropellers);
         Groups.Start(Groups.Beacon, InitBeacons);
@@ -95,9 +97,7 @@ internal static unsafe partial class Sync
             w.WriteEndObject();
         }
         w.WriteEndArray();
-        w.WriteStartArray("drones");
-        foreach (var d in FindAll(_droneClass)) { w.WriteStartObject(); w.WriteVec("pos", Pos(d)); w.WriteEndObject(); }
-        w.WriteEndArray();
+        WriteDrones(w);
         w.WriteStartArray("boxes");
         foreach (var b in FindAll(_boxClass))
         {
@@ -127,7 +127,7 @@ internal static unsafe partial class Sync
         // Of someone who is away as well: the others need it. Their game hears of that first when they are back: a box or a propeller is
         // out of their hands then, and a robot they still hold is asked for again.
         if (!busy && _net is { IsHost: true } net) ReleaseHeldBy(id => !net.Here(id));
-        if (!busy) { TakeBackBoxes(); RobotTick(dt); CreatureTick(dt); if (Groups.Boss.Off) HoldBoss(); else BossTick(dt); }
+        if (!busy) { TakeBackBoxes(); RobotTick(dt); DroneTick(dt); CreatureTick(dt); if (Groups.Boss.Off) HoldBoss(); else BossTick(dt); }
         WalletTick();
         if (!busy)
         {
@@ -151,6 +151,7 @@ internal static unsafe partial class Sync
         {
             case By.Boxes: OnBoxStream(origin, r); break;
             case By.Robots: OnRobotStream(origin, r); break;
+            case By.Drones: if (!Groups.Drones.Off) OnDroneStream(origin, r); break;
             case By.Creatures: OnCreatureStream(r); break;
             case By.Wallet: OnWalletStream(r); break;
             case By.Elevators: OnElevatorStream(r); break;

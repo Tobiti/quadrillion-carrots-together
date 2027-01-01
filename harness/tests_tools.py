@@ -1,0 +1,282 @@
+"""Every tool as a player uses it, with the controller of pad.py: by the host, by a friend, and by both at once with upgrades and the
+tool's ultimate. What they pull out, push around and pick up has to be the same in both worlds without anything for the checks to put
+right (carrots, fields and the wallet each have one). And the drones of the air strike's ultimate (src/qcmp/Drones.cs)."""
+from __future__ import annotations
+
+import math
+import time
+from typing import NamedTuple
+
+import qc
+import winshot
+from pad import Pad
+from tests import (_all_landed, _begin_client, _blasts, _check, _dist, _inv, _joined, _kill_proc, _log, _objects, _peer, _repaired, _side_by_side,
+                   _skip, _start_client, _wait, _world, start_pair)
+from tests_movers import _boxes
+from tests_worlds import _bag, _carrots_out
+
+
+class Tool(NamedTuple):
+    name: str
+    upgrades: str          # their ids begin with that
+    stand: float           # m from the carrots
+    seconds: float         # upgraded: until its ultimate has come, which takes some hits or a while in one place
+    lying: bool = False    # works on carrots that lie there
+    late: float = 2        # seconds until what flies has come down
+
+
+AIR_STRIKE = 4
+TOOLS = {  # by the game's ToolType
+    0: Tool("the hands", "HandsUpgrades/", 1.6, 10),
+    1: Tool("the fork", "ForkUpgrades/", 2, 10),
+    2: Tool("the vacuum", "VacuumUpgrades/", 3, 5, lying=True),
+    3: Tool("the grenade launcher", "GrenadeUpgrades/", 8, 4, late=7),
+    AIR_STRIKE: Tool("the air strike", "AirStrikeUpgrades/", 4, 1, late=5),  # then its drones are there
+    6: Tool("the rake", "RakeUpgrades/", 3, 8, lying=True),
+    7: Tool("the boomerang", "BoomerangUpgrades/", 6, 5, late=4),
+}
+
+
+def _patches(h):
+    """Places where carrots are planted around the host, as it stands now, one after the other."""
+    x, y, z = h.call("state")["player"]["pos"]
+    for turn in range(0, 3600, 50):
+        pos = [x + math.sin(math.radians(turn)) * 14, y, z + math.cos(math.radians(turn)) * 14]
+        if at := h.call("pull_drop", pos=pos, radius=30, look=True, timeout_ms=30000).get("at"):
+            yield at
+
+
+def _stand_at(ctl, tool: int, at: list, home: list, aside: float = 0) -> None:
+    """The player stands before the carrots with the tool in hand: between them and home, or so many degrees further round."""
+    ctl.call("equip", tool=tool)
+    far, turn = TOOLS[tool].stand, math.atan2(home[0] - at[0], home[2] - at[2]) + math.radians(aside)
+    ctl.call("teleport", pos=[at[0] + math.sin(turn) * far, at[1] + 1 + far / 4, at[2] + math.cos(turn) * far])
+
+
+def _did(ctl, tool: int) -> int:
+    """Grows with everything this player does to carrots, and not with what the other does."""
+    r = ctl.call("carrots", timeout_ms=15000)
+    n = sum(r[k] for k in ("dropped_sent", "harvests_sent", "blast_pickups_sent", "moved_sent")) + _world(ctl)["carrots"]
+    return n + (_blasts(ctl)["sent"] if tool in (3, AIR_STRIKE) else 0)
+
+
+def _use(ctl, tool: int, at: list, seconds: float) -> bool:
+    """Uses what is in the hand for so long, and until it did something: in turns with quick presses and with the trigger held."""
+    pad, was, began = Pad(ctl), _did(ctl, tool), time.time()
+    done = lambda: time.time() - began > seconds and _did(ctl, tool) > was
+    me = ctl.call("state")["player"]["pos"]
+    near = TOOLS[tool].stand < 4 and not TOOLS[tool].lying  # what is planted there is soon out of the ground: on to the next
+    while time.time() - began < seconds + 40 and not done():  # an air strike needs 30 s between two
+        if near:
+            middle = [(a + b) / 2 for a, b in zip(me, at)]
+            at = ctl.call("pull_drop", pos=middle, radius=4, look=True, timeout_ms=30000).get("at") or at
+        pad.look_at(at)
+        pad.dig(done, 6)
+    pad.let_go()
+    return _did(ctl, tool) > was
+
+
+def _put_right(h, c) -> dict:
+    """What the checks for carrots, fields and the wallet have put right until now, and what is still wrong."""
+    res = {"carrots": sum(_repaired(h, c).values()), "restored": 0, "gone but there": 0, "fields": 0, "wallet": 0}
+    for ctl in (h, c):
+        r, w = ctl.call("carrots", timeout_ms=15000), _world(ctl)
+        for k, n in (("restored", r["check_restored"]), ("gone but there", r["gone_but_here"]), ("fields", w["fields_settled"]), ("wallet", w["wallet_fixes"])):
+            res[k] += n
+    return res
+
+
+def _state(ctl) -> dict:
+    """What has to be the same in both worlds: which carrots are dug up and which lie there, the fields, the wallet, the boxes."""
+    w = _world(ctl)
+    bits = {name: {k: b[:2] for k, b in blocks.items()} for name, blocks in ctl.call("carrot_bits", timeout_ms=20000).items() if isinstance(blocks, dict)}
+    return {"carrots": bits, "fields": [(f["id"], f["pulled"], f["sold"]) for f in w["fields"]], "coins": w["coins"],
+            "boxes": {i: b["amount"] for i, b in _boxes(ctl).items()}}
+
+
+def _unaccounted(h, theirs: dict) -> dict:
+    """Carrots that are out of the ground, but were neither sold nor lie there nor have a place in a bag, a robot or a box. Negative: there
+    twice. theirs: what the friend has."""
+    left = {f: n["out"] - n["sold"] - n["loose"] - n["cargo"] - theirs.get(f, 0) for f, n in _carrots_out(h).items()}
+    return {f: n for f, n in left.items() if n}
+
+
+def _drones(ctl) -> tuple:
+    """This player's own, and the others' as they are shown."""
+    e = ctl.call("entities", timeout_ms=15000)
+    return e["drones"], e["drones_shown"]
+
+
+def _same(h, c, what: str, was: dict) -> bool:
+    """Everything has come to rest: both worlds are the same, no carrot is lost or there twice, and no check had to see to that."""
+    _wait(lambda: not any(any(_drones(ctl)) for ctl in (h, c)), 40)
+    _all_landed(h, c)
+    _wait(lambda: not any(ctl.call("carrots", timeout_ms=15000)["followed"] for ctl in (h, c)), 10)
+
+    def differ() -> list:
+        a, b = _state(h), _state(c)
+        return [k for k in a if a[k] != b[k]]
+    _wait(lambda: not differ(), 10)
+    wrong = differ()
+    ok = _check(not wrong, f"{what}: the same in both worlds" + (f", but not {wrong}" if wrong else ""))
+    _wait(lambda: not _unaccounted(h, _bag(_inv(c))), 5)
+    left = _unaccounted(h, _bag(_inv(c)))
+    ok &= _check(not left, f"{what}: every carrot is there once" + (f", but by field there are too few (or too many) {left}" if left else ""))
+    now = _put_right(h, c)
+    return ok & _check(now == was, f"{what}: nothing had to be put right" + (f", but {was} -> {now}" if now != was else ""))
+
+
+def _upgrade(h, c, which: str, levels: int = 3) -> bool:
+    """So many levels of every upgrade whose id begins like that, and the ultimate, for both."""
+    for _ in range(levels):
+        for u in h.call("upgrades", timeout_ms=15000)["items"]:
+            if u["id"].startswith(which) and ("coins" in u or "Ultimate" in u["id"] and not u["level"]):  # without a price: as far as it goes
+                h.call("upgrade", id=u["id"])
+    mine = lambda ctl: {k: n for k, n in _objects(ctl)["upgrades"].items() if k.startswith(which)}
+    _wait(lambda: mine(h) == mine(c), 5)
+    has = mine(c)
+    return _check(has and has == mine(h) and all(has.values()), f"both have {has}")
+
+
+def _start():
+    hp, cp, h, c = start_pair()
+    h.wait_for(lambda s: (p := _peer(s, 1)) is not None and p["in_game"], "host sees client", 30)
+    c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
+    return hp, cp, h, c
+
+
+def test_alltools(keep: bool = False) -> bool:
+    """Each tool as it is bought, in the host's hands and in the friend's, and then in both's at the same carrots, upgraded and with its ultimate."""
+    ok = True
+    hp, cp, h, c = _start()
+    try:
+        home, patches = h.call("state")["player"]["pos"], _patches(h)
+        ok &= _upgrade(h, c, "PlayerUpgrades/InventoryUpgrade", 5)  # room for many carrots
+        for tool, t in TOOLS.items():
+            for who, users in (("the host", (h,)), ("the friend", (c,)), ("both, upgraded", (h, c))):
+                seconds = 1.0
+                if len(users) == 2:
+                    ok &= _upgrade(h, c, t.upgrades)
+                    seconds = t.seconds
+                what, was, at, did = f"{t.name}, {who}", _put_right(h, c), next(patches), {}
+                for n, ctl in enumerate(users):
+                    _stand_at(ctl, tool, at, home, 90 * n)
+                time.sleep(2)  # the fall, and the tool is in the hand
+                if t.lying:
+                    users[0].call("pull_drop", pos=at, radius=8, count=12 * len(users), timeout_ms=30000)
+                    _all_landed(h, c)
+                _side_by_side(*(lambda ctl=ctl: did.update({ctl: _use(ctl, tool, at, seconds)}) for ctl in users))
+                ok &= _check(all(did.values()), f"{what}: used on the carrots at {[round(v, 1) for v in at]}")
+                time.sleep(t.late)
+                ok &= _same(h, c, what, was)
+        for i, tag in enumerate(("host", "client")):
+            winshot.capture_png(winshot.main_window((hp, cp)[i].pid), str(qc.RUNS / tag / "alltools.png"))
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e!r}")
+        ok = False
+    finally:
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
+
+
+def test_drones(keep: bool = False) -> bool:
+    """The drones after an air strike: the other player sees them, and what they collect is gone for both, lies in the same boxes for both, and
+    is there once, also for somebody who comes or goes while they fly."""
+    ok = True
+    hp, cp, h, c = _start()
+    try:
+        home, patches = h.call("state")["player"]["pos"], _patches(h)
+        for ctl in (h, c):
+            ctl.call("equip", tool=AIR_STRIKE)
+        ok &= _upgrade(h, c, "AirStrikeUpgrades/", 1)
+
+        def strike(ctl, at) -> bool:
+            """Until this player's drones fly with something in them."""
+            _stand_at(ctl, AIR_STRIKE, at, home)
+            time.sleep(2)
+            pad, end = Pad(ctl), time.time() + 75
+            while time.time() < end and not _drones(ctl)[0]:
+                pad.look_at(at)
+                pad.dig(lambda: _drones(ctl)[0], 6)
+            pad.let_go()
+            return bool(_wait(lambda: any(d["carrots"] for d in _drones(ctl)[0]), 15, 0.1))
+
+        def watch(what: str, *pairs) -> bool:
+            """Until they have flown away: how the others see them."""
+            most, shown, off = {}, {}, []
+            end = time.time() + 45
+            while time.time() < end:
+                flying = 0
+                for owner, other in pairs:
+                    own, theirs = _drones(owner)[0], _drones(other)[1]
+                    flying += len(own)
+                    most[owner], shown[owner] = max(most.get(owner, 0), len(own)), max(shown.get(owner, 0), len(theirs))
+                    if own:
+                        off += [min(_dist(d["pos"], o["pos"]) for o in own) for d in theirs]
+                if not flying:
+                    break
+                time.sleep(0.1)
+            off = sorted(off)[len(off) // 2] if off else 999
+            good = _check(most == shown and all(most.values()), f"{what}: {list(most.values())} drones, the other sees {list(shown.values())}")
+            good &= _check(off < 5, f"{what}: where they are, give or take {off:.1f} m")  # they fly 20 m/s, and the two games are asked one after the other
+            return good & _check(bool(_wait(lambda: not any(any(_drones(x)) for x in (h, c)), 10)), f"{what}: and they are gone for both")
+
+        for what, owners in (("the host's", (h,)), ("the friend's", (c,)), ("both's", (h, c))):
+            was, boxes = _put_right(h, c), set(_boxes(h))
+            took = lambda: sum(ctl.call("entities", timeout_ms=15000)["drone_carrots"] for ctl in (h, c))
+            before, did = took(), {}
+            places = {ctl: (next(patches), next(patches))[0] for ctl in owners}  # not so near that they take each other's
+            _side_by_side(*(lambda ctl=ctl: did.update({ctl: strike(ctl, places[ctl])}) for ctl in owners))
+            if not _check(all(did.values()), f"{what} drones collect carrots"):
+                ok = False
+                continue
+            if owners == (c,):  # the host's world has them nowhere else: if the friend is gone now, they are in the bag it keeps
+                kept = lambda: [sum(_bag(p).values()) for p in h.call("players")["players"].values()]
+                ok &= _check(bool(_wait(lambda: max(kept(), default=0) > _inv(c)["carrots"], 5, 0.1)), "the host counts what they carry as the friend's")
+            i = owners == (h,)
+            winshot.capture_png(winshot.main_window((hp, cp)[i].pid), str(qc.RUNS / ("host", "client")[i] / "drones.png"))
+            ok &= watch(what, *((ctl, c if ctl is h else h) for ctl in owners))
+            ok &= _same(h, c, f"{what} drones", was)
+            new = {i: b["amount"] for i, b in _boxes(h).items() if i not in boxes}
+            ok &= _check(new and sum(new.values()) == took() - before, f"{what} drones took {took() - before} carrots, and put down {list(new.values())}")
+
+        # Somebody joins: the save they get has a box for what each drone carries, and the drones put down theirs later.
+        _kill_proc(cp)
+        boxes = set(_boxes(h))
+        if _check(strike(h, next(patches)), "the host's drones collect carrots again"):
+            cp, c = _begin_client()
+            left_out = c.call("entities", timeout_ms=15000).get("drone_boxes_left_out", 0)
+            c.wait_for(_joined, "client joined", timeout=240)
+            e = c.call("entities", timeout_ms=15000)
+            if e["drone_boxes_left_out"] == left_out:
+                _skip("somebody joins while drones carry something")
+            time.sleep(1.5)
+            was = _put_right(h, c)
+            ok &= _same(h, c, "joined while they flew", was)
+            ok &= _check(set(_boxes(h)) - boxes and len(c.call("entities", timeout_ms=15000)["boxes"]) == len(_boxes(c)), "every box the friend sees is one of the host's")
+        else:
+            ok = False
+            cp, c = _start_client()
+
+        # The friend goes while theirs fly. What those had is in the host's world or in the bag that it keeps for the friend, not in both.
+        if _check(strike(c, next(patches)), "the friend's drones collect carrots again"):
+            time.sleep(0.6)  # the bag is told four times a second
+            _kill_proc(cp)
+            _all_landed(h)
+            theirs = lambda: next((_bag(p) for p in h.call("players")["players"].values()), {})  # there is only this friend
+            _wait(lambda: not _unaccounted(h, theirs()), 10)
+            ok &= _check(not _unaccounted(h, theirs()), f"every carrot is there once after the friend has left: {_unaccounted(h, theirs())}")
+            cp, c = _start_client()
+            ok &= _same(h, c, "the friend is back", _put_right(h, c))
+        else:
+            ok = False
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e!r}")
+        ok = False
+    finally:
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)

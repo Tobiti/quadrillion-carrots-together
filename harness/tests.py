@@ -1541,6 +1541,7 @@ from tests_difficulty import *  # noqa: E402,F401,F403  what Easy and Hard chang
 from tests_ownbody import *  # noqa: E402,F401,F403  the player's own animal in first person
 from tests_content import *  # noqa: E402,F401,F403  pictures, models and sounds from mods
 from tests_modemotes import *  # noqa: E402,F401,F403  emotes, sounds and messages of mods, with a second player
+from tests_tools import *  # noqa: E402,F401,F403  every tool, upgraded and with its ultimate, and the air strike's drones
 from tests_mods import *  # noqa: E402,F401,F403  the Mods page, same-mods check
 from tests_worlds import *  # noqa: E402,F401,F403  worlds that change under a session, players who go away
 from tests_door import *  # noqa: E402,F401,F403  the password of a game hosted by IP address, removing players
