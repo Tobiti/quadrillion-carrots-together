@@ -21,7 +21,7 @@ internal static unsafe partial class Sync
     private static nint _digUpOrig, _removeCarrotAtOrig, _removeCarrotAt, _harvestOrig;
     private static int _inRemoveAt;
     public static long HarvestsSent;
-    private static int _cmbInteractableOff, _cmbPendingExplOff, _cmbNextPendingOff;
+    private static int _cmbInteractableOff, _cmbPendingExplOff, _cmbNextPendingOff, _pendingPidOff, _pendingSize;
     public static long BlastsReplayed, LyingTakenRemotely, LyingTakenMissed;
 
     /// <summary>Lying carrots another player picked up that we couldn't find yet (still in flight here).</summary>
@@ -32,6 +32,7 @@ internal static unsafe partial class Sync
         _cmbInteractableOff = Il2Cpp.FieldOffset(_cmbClass, "_interactableCarrots");
         _cmbPendingExplOff = Il2Cpp.FieldOffset(_cmbClass, "_pendingExplosionCarrots");
         _cmbNextPendingOff = Il2Cpp.FieldOffset(_cmbClass, "_nextPendingExplosionCarrot");
+        (_pendingPidOff, _pendingSize) = Il2Cpp.StructField(Il2Cpp.Nested(_cmbClass, "PendingExplosionCarrot"), "PersistentId");
         _removeCarrotAt = Il2Cpp.Method(_cmbClass, "RemoveCarrotAt", 5);
         _digUpOrig = Hooks.Install(_digUpInRadius,
             (nint)(delegate* unmanaged<nint, Vec3*, float, float, float, float, nint, float, nint, void>)&DigUpHook,
@@ -405,7 +406,7 @@ internal static unsafe partial class Sync
     }
 
     /// <summary>Carrots in the air right now (launched or waiting to launch).</summary>
-    private static int FlyingCount(nint manager) => MovingCarrots(manager).Length + WaitingToLaunch(manager);
+    private static int FlyingCount(nint manager) => MovingCarrots(manager).Length + WaitingToLaunch(manager).Count;
 
     /// <summary>Dug-up carrots lying on the ground near a point (in chunks, flagged collected).</summary>
     private static (int count, long hash) LyingNear(nint manager, Vec3 pos, float radius)
