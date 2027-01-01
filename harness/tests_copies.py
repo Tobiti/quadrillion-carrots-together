@@ -2,7 +2,9 @@
 Which ones are kept, full disks and the like: harness/emotecheck. Control port only: no real keys or mouse."""
 from __future__ import annotations
 
+import json
 import shutil
+import struct
 import time
 
 import qc
@@ -56,10 +58,12 @@ def test_copies(keep: bool = False) -> bool:
         hp, h = _start_host(fresh=False)
         ok &= _check(bool(_wait(lambda: len(copies()) == 2, 40)), f"hosting again: a second copy ({_mp(h).get('world_copy')})")
         copy = copies()[-1]
-        # The game saves as soon as it goes on with a world. Either save will do, but both files of the same one.
-        held = files(copy)
-        ok &= _check(held in [{n: d for n, d in save_.items() if n in held} for save_ in (saved, files(game))] and [n[:13] for n in sorted(held)] == ["World.bin", "qcmp-players-"],
-                     f"both files, the same as in the save: {sorted(held)}")
+        # The game saves as soon as it goes on with a world. Each file may be of either save, as long as they belong together: the time
+        # played is in both, and is what the mod goes by when it loads them.
+        held, now = files(copy), files(game)
+        ok &= _check([n[:13] for n in sorted(held)] == ["World.bin", "qcmp-players-"] and all(d in (saved[n], now[n]) for n, d in held.items()), f"both files, as they were saved: {sorted(held)}")
+        played = json.loads(held[max(held)])["saves"][0]["play_seconds"]
+        ok &= _check(struct.pack("<d", played) in held["World.bin"], f"and they belong together: {played:.1f} s played")
         then = seen(h)
         _log(f"coins, sold, carrots, keys: {then}")
         cp, c = _start_client()

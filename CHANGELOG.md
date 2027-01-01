@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 1.0.2.4 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones.
 
