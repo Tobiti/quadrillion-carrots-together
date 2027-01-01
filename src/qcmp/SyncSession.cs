@@ -17,7 +17,6 @@ internal static unsafe partial class Sync
         _continueAtFrame = 0;
         JoinStatus = "idle";
         WorldBytesReceived = 0;
-
         ForgetDeeds();
         ForgetLootSession();
         try { if (!WorldBusy()) ReleaseAll(); }

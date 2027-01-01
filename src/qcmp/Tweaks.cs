@@ -17,7 +17,6 @@ internal static class Tweaks
     private static float[] _own = Option.Defaults();
     private static float[]? _host;                      // client: what the host sent
     private static float[] _active = Vanilla();
-
     private static string _ini = "";
     private static (Net? net, int connection) _asked;
 

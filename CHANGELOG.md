@@ -6,6 +6,10 @@ Plays together with 1.0.2 and 1.0.2.1.
 
 - The carrots knocked out of the boss are now always there for everyone, and each can be picked up once. The setting
   `boss_carrots` is gone; the line can stay in qcmp.ini and does nothing.
+- Fixed: now and then a carrot that the boss's exploding carrots had dug up in one game stood in the others for up to ten
+  seconds more.
+- Fixed: a sale was lost if a friend's connection broke just while it went through: the carrots were gone without their
+  coins.
 
 ## 1.0.2.1 (2026-12-31)
 
