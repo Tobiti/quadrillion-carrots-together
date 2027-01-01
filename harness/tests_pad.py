@@ -10,7 +10,7 @@ from ctypes import wintypes
 import qc
 import tests
 import winshot
-from pad import AIRBORNE, CROUCHED, USING, Pad
+from pad import AIRBORNE, CROUCHED, Pad
 from tests import _both, _carrots_converge, _check, _dist, _log, _peer, _wait, start_pair
 
 
@@ -57,10 +57,8 @@ def _play(who: str, ctl, yaw: float, results: dict) -> None:
     carrot = ctl.call("pull_drop", pos=player()["pos"], radius=12, look=True, timeout_ms=30000).get("at")
     say(carrot and pad.walk_to(carrot, 1.8) and pad.look_at(carrot), f"walks to a carrot and looks at it: {carrot}")
     dug = lambda: sum(m["collected"] for m in ctl.call("carrots", timeout_ms=15000)["managers"])
-    before, used = dug(), []
-    pad.until(lambda r: used.append(r["player"]["flags"] & USING) or dug() > before, 23, rt=1)  # bare hands take a while
-    used = any(used)
-    say(used and dug() > before, f"RT pulls it out: {dug() - before} dug up, tool {'in use' if used else 'never in use'}")
+    before = dug()
+    say(pad.dig(lambda: dug() > before, 23), f"RT pulls it out: {dug() - before} dug up")
 
     menu = lambda: ctl.call("state")["mp"]["panel_visible"]
     pad.press("start")

@@ -74,7 +74,7 @@ class PadPlayer(soak.Player):
         if not self.pad.look_at(at, within=5):
             return self.done(what, False, "looking at it")
         had, tool = _world(self.c)["carrots"], self.c.call("state")["player"]["tool"]
-        self.pad.until(lambda _: _world(self.c)["carrots"] > had, seconds, rt=1)
+        self.pad.dig(lambda: _world(self.c)["carrots"] > had, seconds)
         return self.done(what, (got := _world(self.c)["carrots"] - had) > 0, f"tool {tool}: {got} carrots")
 
     def dig(self):

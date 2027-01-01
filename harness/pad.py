@@ -7,7 +7,7 @@ import time
 
 EYES = 1.6          # m above the player's position
 DEAD, FULL = 0.125, 0.925  # the Input System's default dead zone: below that a stick does nothing, above it all it can
-AIRBORNE, USING, CROUCHED = 16, 8, 2  # the player's flags
+AIRBORNE, CROUCHED = 16, 2  # the player's flags
 
 
 def _stick(x: float, y: float) -> list:
@@ -110,13 +110,17 @@ class Pad:
         return self.hold(300, buttons, left=(math.sin(ahead), math.cos(ahead)),
                          right=(max(-1.0, min(1.0, yaw / self.speed[0] * 4)), 0))["player"]
 
-    def until(self, pred, timeout: float, **held) -> bool:
-        """Holds that until pred(what the pad answers)."""
+    def dig(self, done, timeout: float) -> bool:
+        """Uses the tool until done(): bare hands pull with every press, other tools while RT is held, so both in turns."""
         end = time.time() + timeout
         while time.time() < end:
-            if pred(self.hold(300, **held)):
-                self.let_go()
+            for _ in range(15):
+                self.hold(60, rt=1)
+                time.sleep(0.12)
+            if done():
                 return True
-            time.sleep(0.1)
-        self.let_go()
+            self.hold(2500, rt=1)
+            time.sleep(2.6)
+            if done():
+                return True
         return False
