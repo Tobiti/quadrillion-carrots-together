@@ -16,7 +16,7 @@ internal static unsafe partial class Menu
     private static readonly Unity.Color Dark = new(0.224f, 0.365f, 0.247f); // the game's text on light backgrounds
 
     private enum Tab { Play, Character, Difficulty, Options, Mods }
-    private enum View { Main, HostChoice, Join, Absent, Remove, Update, Replace, FriendWorlds } // steps of the Play tab
+    private enum View { Main, HostChoice, Join, Absent, Remove, Update, Replace, FriendWorlds, Contest } // steps of the Play tab
     private enum Kind { Button, Switch, Choice }
 
     /// <summary>A line of a tab. A Switch has two choices (off, on).</summary>
@@ -190,6 +190,7 @@ internal static unsafe partial class Menu
         var removable = net is { IsHost: true } ? net.Peers.Values.ToList() : [];
         if (_view == View.Remove && removable.Count == 0) _view = View.Main;
         if (_view == View.Replace && !Session.CanGoHome && !Session.Copying || _view == View.FriendWorlds && (!inMenu || Session.State != Session.Phase.Idle)) _view = View.Main;
+        if (_view == View.Contest && !Contest.Node.CanStart) _view = View.Main;
         if (_view == View.Remove)
         {
             status = Tr("Choose who has to leave. They can't come back until you let them, or host anew.");
@@ -213,6 +214,10 @@ internal static unsafe partial class Menu
         else if (_view == View.FriendWorlds)
         {
             status = FriendWorldsPage(items);
+        }
+        else if (_view == View.Contest)
+        {
+            status = ContestPage(items);
         }
         else if (Session.Opening)
         {
@@ -280,6 +285,7 @@ internal static unsafe partial class Menu
         if (_view == View.Main)
         {
             status += CarryOnRows(inMenu, items);
+            status += ContestRows(items);
             if (absent.Count > 0) items.Add((Tr("Take over an absent player's things"), () => _view = View.Absent));
             if (removable.Count > 0) items.Add((Tr("Remove a player"), () => _view = View.Remove));
             if (net is { IsHost: true, Removed: > 0 }) items.Add((Tr("Let removed players back in"), net.LetRemovedBack));

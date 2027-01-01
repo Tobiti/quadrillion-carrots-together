@@ -49,6 +49,7 @@ internal static unsafe partial class Sync
         (When.SessionStarts | When.SessionEnds, ForgetLootSession),
         (When.SessionEnds, ForgetFlungElsewhere),
         (When.SessionStarts, ForgetOwnShared),
+        (When.SessionStarts | When.SessionEnds, ForgetContest),
         (When.InventoriesLoad, ForgetPlayers),
         (When.WorldIsOurs, ReleaseAll),
     ];

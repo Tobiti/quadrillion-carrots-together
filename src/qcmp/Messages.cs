@@ -25,6 +25,7 @@ internal enum Ev : byte
     BeaconPlaced = 80, CarrotMoved = 81, CarrotAsk = 82, CarrotBlock = 83, CarrotWant = 84, CarrotRestore = 85, WildCarrotWoke = 86,
     LootShare = 87, LootAsk = 88, LootTaken = 89, Tweaks = 90, Emotes = 91, Mods = 92, LootMoved = 93,
     CarrotLate = 94, CarrotUnsold = 95, CarrotNews = 96, InvShare = 97,
+    Contest = 100, ContestCount = 101,
 }
 
 /// <summary>The streams: what goes on all the time, where the newest counts and one that gets lost doesn't matter.</summary>
@@ -89,7 +90,7 @@ internal enum Twice : byte
 /// <summary>Who applies it: the file of that name, and no other.</summary>
 internal enum By : byte
 {
-    Sync, Join, Players, Chat, Tweaks, EmoteNode, ModsTalk, CarrotCheck,
+    Sync, Join, Players, Chat, Tweaks, EmoteNode, ModsTalk, CarrotCheck, Contest,
     World, Interactables, Creatures, Boss, Taken, Flight, Loot, Boxes, Robots, Elevators, Propellers, Beacons, Expansion, Objectives, Wallet,
 }
 
@@ -246,6 +247,9 @@ internal static class Messages
         new(Ev.Tweaks, ViaHost, Now, CatchUp, No, By.Tweaks, [Rest]),
         new(Ev.Emotes, ViaHost, Now, CatchUp, No, By.EmoteNode, [Rest]),
         new(Ev.Mods, ViaHost, Now, CatchUp, No, By.ModsTalk, [Rest]),
+        // the harvest contest, about once a second: all of it each time, so nobody misses the one before
+        new(Ev.Contest, FromHost, Now, Skip, No, By.Contest, [I32, UpTo3, Size, Size, TimesU8, U8, UpTo3, Amount, Text]),
+        new(Ev.ContestCount, ToHost, Now, Skip, No, By.Contest, [I32, Amount, UpTo3]),
     ];
 
     public static readonly Message[] Streams =

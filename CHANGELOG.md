@@ -4,6 +4,10 @@
 
 **Everyone needs this version.** It doesn't play together with older ones.
 
+- New: a harvest contest. The host starts it on the Multiplayer screen, for 3, 5 or 10 minutes, as soon as a friend is there. After a
+  countdown everyone sees the time left and the ranking at the right edge of the screen, and at the end who got the most carrots out
+  of the ground. Whoever joins later takes part from zero, whoever leaves stays in the ranking. It's only for fun: there are no prizes.
+
 ## 1.0.2.5 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones.

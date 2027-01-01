@@ -364,6 +364,7 @@ public static unsafe class Mod
             Menu.Tick(_scene, frame);
             Menu.PreviewTick();
             Menu.ChatTick();
+            Contest.Tick();
         }
         t = Cost.Lap(Cost.Part.Menu, t);
 
@@ -772,7 +773,7 @@ public static unsafe class Mod
                 Unity.Quit();
                 return true;
             default:
-                if (_cfg.Role != "off" && (Session.HandleCommand(cmd!, req, w) || Chat.HandleCommand(cmd!, req, w) || Emotes.HandleCommand(cmd!, req, w))) return true;
+                if (_cfg.Role != "off" && (Session.HandleCommand(cmd!, req, w) || Chat.HandleCommand(cmd!, req, w) || Emotes.HandleCommand(cmd!, req, w) || Contest.HandleCommand(cmd!, req, w))) return true;
                 if (Probe.Handle(cmd!, req, w, LivePlayer())) return true;
                 return Sync.HandleCommand(cmd!, req, w);
         }
