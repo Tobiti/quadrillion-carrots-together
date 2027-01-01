@@ -35,22 +35,22 @@ internal static unsafe partial class Sync
         _bossAnimatorOff, _bossAgentOff, _bossAudioOff, _bossStompOff, _bossJumpOff, _bossThrowOff, _bossHealingOff, _bossSummonOff, _bossStepOff,
         _bossChainsOff, _bossRewardedOff, _bossDefeatPosOff, _bossPoofOff, _bossHealFxOff, _stompRingOff, _jumpRingOff, _jumpFlyingOff, _throwPrefabOff,
         _summonPrefabOff, _healPullOff, _healPointOff, _wildRobotOff, _toolBossDamageOff, _wsActiveBossOff, _wsRespawnOff, _bossFightOff;
-    private static int[] _bossVoiceOffs = [];
+    private static int[] _bossVoiceOffs = []; // kept: offsets
 
     // Host: who the boss is after. Client: what the host last said about it.
-    private static byte _bossTarget;
+    private static byte _bossTarget; // kept: BossTarget takes another as soon as that one isn't there
     private static float _bossTargetUntil, _nextBossStream, _nextBossLook, _nextBossHit;
     private static int _bossAnim;
     private static readonly Dictionary<int, float> BossParams = [], BossParamsShown = [];
     private static bool _bossFollowed, _bossAirborne;
-    private static Vec3 _bossPos, _bossGround; // of the host's; and where it last stood on the ground
-    private static Quat _bossRot;
+    private static Vec3 _bossPos, _bossGround; // of the host's; and where it last stood on the ground. kept: say nothing unless _bossFollowed
+    private static Quat _bossRot; // kept: as above
     private static Vec3? _bossLook;
-    private static int _bossPlayers = 1;
+    private static int _bossPlayers = 1; // kept: the host says it with all else about the boss
 
     private static double _hitSum;
-    private static Vec3? _hitPoint;
-    private static Vec3 _hitDir;
+    private static Vec3? _hitPoint; // kept: says nothing without _hitSum
+    private static Vec3 _hitDir; // kept: as above
 
     private sealed class BossCarrot { public nint Ptr, Handle; public byte Target; }
     private static readonly Dictionary<int, BossCarrot> BossCarrots = [];
@@ -262,7 +262,7 @@ internal static unsafe partial class Sync
     // ---------------------------------------------------------------- the host's boss and its target
 
     private static int _bossTargetFrame = -1;
-    private static Vec3? _bossTargetPos;
+    private static Vec3? _bossTargetPos; // kept: of that frame
 
     /// <summary>The players in the boss's arena: the host's own (unless on their way back from a fall) and the others.</summary>
     private static List<(byte id, Vec3 pos)> InBossArena(nint boss)

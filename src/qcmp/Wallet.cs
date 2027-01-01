@@ -12,7 +12,7 @@ internal static unsafe partial class Sync
     private const long WalletEveryMs = 2000;
     private static long _nextWalletMs;
     public static long WalletFixes;
-    public static double WalletLastFix;
+    public static double WalletLastFix; // kept: for the tests
 
     private static double Coins(nint inv) => StatFloat(*(nint*)(inv + _invCoinsOff));
 

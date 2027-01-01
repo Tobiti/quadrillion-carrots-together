@@ -286,10 +286,10 @@ internal static unsafe partial class Sync
     /// Else the hashes of all from..to that differ.</summary>
     private static List<(byte origin, string name, int from, int to, Dictionary<int, uint> theirs)> _asks = [];
     private static bool _toldOff; // that the check stopped for a manager
-    public static bool UnreadableForTest;
+    public static bool UnreadableForTest; // kept: a setting of the tests
     private static float _nextLook, _nextAnswer;
-    private static int _messageNo, _fixFrame, _fixedPlanted;
-    private static long _lookTicks, _lookWorst, _looks, _blocksAsked, _blocksSent;
+    private static int _messageNo, _fixFrame, _fixedPlanted; // kept: the last is of that frame
+    private static long _lookTicks, _lookWorst, _looks, _blocksAsked, _blocksSent; // kept: for the tests
 
     private static void ForgetCarrotCheck()
     {

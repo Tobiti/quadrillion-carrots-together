@@ -30,10 +30,10 @@ internal static unsafe partial class Sync
     private static readonly Dictionary<int, byte> _propCarrier = new();
     private static nint _myPropHandle;
     private static int _myPropField = -1;
-    private static bool _propSeeded, _propGranted, _propUsedHere;
-    private static float _propAskUntil, _placeAt;
+    private static bool _propSeeded, _propGranted, _propUsedHere; // kept: the last two are over with the call or the frame
+    private static float _propAskUntil, _placeAt; // kept: times
     private static nint _placePending;
-    private static int _placeField = -1;
+    private static int _placeField = -1; // kept: says nothing without _placePending
     public static int PropTakesAsked, PropTakesGranted, PropTakesRefused, PropPlacesSent, PropInstallsAsked, PropInstallsDone, PropInstallsRefused;
 
     private static void InitPropellers()

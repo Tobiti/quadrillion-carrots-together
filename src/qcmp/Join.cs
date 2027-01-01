@@ -15,7 +15,7 @@ internal static unsafe partial class Sync
     /// <summary>More than any world (they are a few MB): a bad host can't make us unpack or collect without end.</summary>
     private const int MaxWorldBytes = 256 * 1024 * 1024;
     /// <summary>Tests only (control "tune": join_pad_kb): filler sent with the world, as if it were that much bigger.</summary>
-    public static int JoinPadKb;
+    public static int JoinPadKb; // kept: a setting of the tests
 
     private enum JoinState { Idle, Requested, Receiving, Loading }
 
@@ -29,8 +29,8 @@ internal static unsafe partial class Sync
     public static long WorldBytesReceived;
 
     // host
-    private static DateTime _fileBefore;                             // the world file as it was at that capture
-    private static long _fileDeadlineMs, _fileLastSize = -1, _fileStableSinceMs;
+    private static DateTime _fileBefore;                             // the world file as it was at that capture. kept: each capture sets these anew
+    private static long _fileDeadlineMs, _fileLastSize = -1, _fileStableSinceMs; // kept: as above
     public static long WorldsSent;
 
     private static nint _gameGetWorld, _gameGetSave, _worldSaveAsync, _worldIsLoaded, _worldIsLoading,
@@ -78,7 +78,7 @@ internal static unsafe partial class Sync
     }
 
     private static nint _loadWorldOrig;
-    private static bool _loadsHosts; // client: the last world that was loaded comes from the file the host sent
+    private static bool _loadsHosts; // client: the last world that was loaded comes from the file the host sent. kept: set for every world
 
     /// <summary>A world is loaded. Of two presses in the menu the game takes the first: a player's New Game can win from our Continue.
     /// The task it returns is larger than a register, so where it goes comes first.</summary>
@@ -147,12 +147,10 @@ internal static unsafe partial class Sync
     public static void RequestWorld()
     {
         if (_net == null || _net.IsHost || !_net.Connected) return;
+        Forget(When.JoinBegins);
         _join = JoinState.Requested;
         _joinStartMs = _joinRequestMs = NowMs;
-        _incoming = null;
-        _buffered.Clear();
         JoinStatus = "requested";
-        _assigned = _invApplied = false;
         _net.SendEvent(Packet(Ev.WorldRequest, w => w.Write(PlayerId)));
         Log.Info("join: asked the host for its world");
     }
@@ -171,7 +169,7 @@ internal static unsafe partial class Sync
         if (_join != JoinState.Idle)
         {
             Log.Info($"join: reconnected during a join ({JoinStatus}): starting it over");
-            ForgetJoin();
+            Forget(When.JoinGivenUp);
         }
         else Log.Info($"join: reconnected to {(newSession ? "a restarted" : "the")} host: reloading its world");
     }
@@ -183,6 +181,13 @@ internal static unsafe partial class Sync
         _buffered.Clear();
         _continueAtFrame = 0;
         JoinStatus = "idle";
+    }
+
+    private static void ForgetJoinSession()
+    {
+        _resync = false;
+        ForgetJoin();
+        WorldBytesReceived = 0;
     }
 
     private static void LoadMenu()
@@ -221,7 +226,7 @@ internal static unsafe partial class Sync
         {
             Log.Info($"join: in another world than the host's ({JoinStatus}): leaving it");
             Chat.Notice(Tr("This isn't the host's world: going back to load it."));
-            ForgetJoin();
+            Forget(When.JoinGivenUp);
             _resync = true;
         }
         if (_resync && inGameplay && _join == JoinState.Idle && _net!.Connected && WorldReady())
@@ -499,7 +504,7 @@ internal static unsafe partial class Sync
                 if (WorldCheck.Problem(world) is { } problem)
                 {
                     Log.Warn($"join: the host's world is refused: {problem}");
-                    ForgetJoin();
+                    Forget(When.JoinGivenUp);
                     JoinStatus = "refused"; // not asked for again
                     return;
                 }

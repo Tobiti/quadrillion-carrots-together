@@ -169,7 +169,7 @@ internal static unsafe partial class Sync
     /// <summary>Host: carrots the others told they took since the last report of their bag. The next one has them in it.</summary>
     private static readonly List<(byte by, string player, string manager, int pid, int field)> Unreported = [];
     /// <summary>Client: the host waits for a report, also if the bag is as it was (one in, one sold).</summary>
-    private static bool _tookSinceReport;
+    private static bool _tookSinceReport; // kept: at worst one report too many
 
     private static void NowInBagOf(byte player, string manager, int pid, int field)
     {

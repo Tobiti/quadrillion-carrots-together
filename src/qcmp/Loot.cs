@@ -89,7 +89,7 @@ internal static unsafe partial class Sync
 
     // ---------------------------------------------------------------- finding them
 
-    // Kept: with thousands of them lying around, new ones five times a second are a lot to clean up.
+    // Kept: every look empties them. With thousands of carrots lying around, new ones five times a second are a lot to clean up.
     private static readonly HashSet<string> _lootReady = [];
     private static readonly HashSet<int> _lootWaiting = [];
     private static readonly Dictionary<int, nint> _lootFlying = [];

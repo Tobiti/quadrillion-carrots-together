@@ -523,7 +523,7 @@ SHARED_TESTS = ["presence", "economy", "carrots", "carrotcheck", "tool", "join",
                 "purchases", "flight", "boxes", "boxjoin", "boxonce", "robots", "robotcarry", "robotcollect", "propeller", "beacon",
                 "elevator", "elevatorjoin", "hatch", "explosion", "blastpickup", "buysellpoint", "drops", "fieldsettle", "settlebig", "pause",
                 "robotbox", "creatures", "creaturesfar", "expansion", "objectives", "boss", "bossloot", "chat", "tweaks", "emotes", "emotepad", "bigjoin", "pad", "reconnect"]  # reconnect stops the hosting: keep it last
-OWN_LAUNCH_TESTS = ["trio", "safety", "ipjoin", "door", "menu", "looks", "toughness", "ownbody", "mods", "modemotes", "content", "worlds", "lever", "race", "handover", "robotrest", "alone", "soldonce", "takenonce", "lastpickup", "bossjoin", "copies", "update", "lang"]
+OWN_LAUNCH_TESTS = ["trio", "safety", "ipjoin", "door", "menu", "looks", "toughness", "ownbody", "mods", "modemotes", "content", "worlds", "lever", "race", "handover", "robotrest", "alone", "friendhosts", "soldonce", "takenonce", "lastpickup", "bossjoin", "copies", "update", "lang"]
 OFFLINE_TESTS = ["install", "setup", "setupover", "setupgame"]
 GAME_TESTS = SHARED_TESTS + OWN_LAUNCH_TESTS
 

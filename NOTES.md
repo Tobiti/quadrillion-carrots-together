@@ -134,6 +134,8 @@ is game-derived and stays out of the repository.
 - Each game simulates the rolling and flying itself, so a carrot can get into a sell point in one game only, or in several.
   One game may sell it, whoever dug it up or touched it last (the others have it in `FlungElsewhere`), and it tells the
   others at once (`CarrotSold`, CarrotSales.cs): the check would put it back, to be sold again.
+- A friend whose host stopped can host that world from the pause menu, without loading it again: then only `SessionEnds` and
+  `SessionStarts` (Forget.cs) come in between. Until 1.0.2.4 `FlungElsewhere` was left over there, and nobody could sell those carrots.
 - Two players who take the same carrot before they hear of each other (bag, robot, blast, sell point): `CarrotTaken` says who
   took it and what it was sold for, and the host's record `GoneForAll` says who was first (Taken.cs). The other one's game gives
   one of that field back (`CarrotLate`): out of the bag, or, when it is sold or in a box by then, its coins and one of the field's
