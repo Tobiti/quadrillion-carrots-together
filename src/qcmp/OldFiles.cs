@@ -48,8 +48,7 @@ internal static class OldFiles
     public static bool Settings(string ini, string template)
     {
         if (!File.Exists(ini)) return false;
-        var (text, encoding) = ReadText(ini);
-        var newline = text.Contains('\n') && !text.Contains("\r\n") ? "\n" : "\r\n";
+        var (text, encoding, newline) = ReadText(ini);
         var wanted = template.ReplaceLineEndings("\n").TrimEnd().Split('\n');
 
         // From before Steam multiplayer: role = off and name = Player were the defaults, and would hide the Multiplayer screen and
@@ -61,7 +60,7 @@ internal static class OldFiles
                 if (Setting(line, false) is { Length: > 0 } key) chosen[key] = line[(line.IndexOf('=') + 1)..].Trim();
             if (chosen.GetValueOrDefault("role", "").Equals("off", StringComparison.OrdinalIgnoreCase)) chosen.Remove("role");
             if (chosen.GetValueOrDefault("name") == "Player") chosen.Remove("name");
-            var file = wanted.Select(line => chosen.TryGetValue(Setting(line, true), out var value) ? $"{Setting(line, true)} = {value}" : line);
+            var file = wanted.Select(line => Setting(line, true) is var key && chosen.TryGetValue(key, out var value) ? $"{key} = {value}" : line);
             return Replace(ini, Bytes(string.Join(newline, file) + newline));
         }
 
@@ -92,11 +91,13 @@ internal static class OldFiles
         return key.All(c => char.IsAsciiLetter(c) || c == '_') ? key.ToLowerInvariant() : "";
     }
 
-    /// <summary>Without a byte order mark, one byte is one character: whatever the encoding, all of it can go back as it was.</summary>
-    public static (string text, Encoding encoding) ReadText(string path)
+    /// <summary>Without a byte order mark, one byte is one character: whatever the encoding, all of it can go back as it was. newline:
+    /// how its lines end.</summary>
+    public static (string text, Encoding encoding, string newline) ReadText(string path)
     {
         using var r = new StreamReader(path, Encoding.Latin1, detectEncodingFromByteOrderMarks: true);
-        return (r.ReadToEnd(), r.CurrentEncoding);
+        var text = r.ReadToEnd();
+        return (text, r.CurrentEncoding, text.Contains('\n') && !text.Contains("\r\n") ? "\n" : "\r\n");
     }
 
     /// <summary>added: what is new in it, if all the old is still there; else the old file is kept.</summary>

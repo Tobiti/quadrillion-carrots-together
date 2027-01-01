@@ -295,8 +295,10 @@ internal static unsafe class Emotes
             if (typing)
             {
                 if (act == PadWheel.Act.Close && (down & PadWheel.Keys.Close) != 0) Chat.Close();
+                Controller.KeepGameOff();
+                return;
             }
-            else switch (act)
+            switch (act)
             {
                 case PadWheel.Act.Open when _free && Controller.PlayerWalks():
                     if (Node.Question != null) _picked = Accept;
@@ -310,8 +312,7 @@ internal static unsafe class Emotes
             }
             if (!(_open && _byPad) && !off) return;
             var (x, y) = Controller.Stick(pad);
-            if (typing) Controller.KeepGameOff();
-            else if (_open && _byPad)
+            if (_open && _byPad)
             {
                 Controller.KeepGameOff();
                 if (PadWheel.Slice(x, y, Slices) is int slice) _point = slice < OnPage.Length ? slice : Empty;

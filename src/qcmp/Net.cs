@@ -375,7 +375,7 @@ internal sealed class Net : IDisposable
     {
         if (p.EndPoint is { } ep) SendBundle(ep, p.Bundle); // why it has to go may be in there
         Peers.Remove(p.Id);
-        Log.Info($"net: player {p.Id} ({p.Name}) {why}");
+        Log.Info($"net: {Who(p)} {why}");
         if (IsHost) Broadcast(Build(MsgType.Bye, w => w.Write(p.Id)), except: null);
     }
 
@@ -561,7 +561,7 @@ internal sealed class Net : IDisposable
                 }
                 else if (peer.Connection != connection)
                 {
-                    Log.Info($"net: player {peer.Id} ({peer.Name}) reconnected");
+                    Log.Info($"net: {Who(peer)} reconnected");
                     (peer.Connection, peer.Link) = (connection, new ReliableLink());
                     peer.Bundle = new Bundle(); // what it holds was for the old connection
                 }
@@ -590,7 +590,7 @@ internal sealed class Net : IDisposable
                 MyId = id;
                 Peers.Remove(id); // our own name got here before the Welcome
                 HostSession = session;
-                if (reconnect && !newSession && !HostLeft) HeardHost();
+                if (reconnect && !newSession && !HostLeft) Breaks.Heard("the host", NowMs - _lastStateFromHostMs);
                 HostLeft = Lost = false;
                 _lastStateFromHostMs = NowMs;
                 if (reconnect)

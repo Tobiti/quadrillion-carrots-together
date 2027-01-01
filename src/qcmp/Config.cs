@@ -177,8 +177,7 @@ internal sealed class Config
     /// <summary>Changes these values in qcmp.ini and nothing else in it (keys it doesn't have go at the end).</summary>
     public static void SetValues(string ini, IEnumerable<(string key, string value)> changes)
     {
-        var (text, encoding) = File.Exists(ini) ? OldFiles.ReadText(ini) : ("", Encoding.Latin1);
-        var newline = text.Contains('\n') && !text.Contains("\r\n") ? "\n" : "\r\n";
+        var (text, encoding, newline) = File.Exists(ini) ? OldFiles.ReadText(ini) : ("", Encoding.Latin1, "\r\n");
         var lines = text.Split('\n').ToList();
         foreach (var (key, plain) in changes)
         {

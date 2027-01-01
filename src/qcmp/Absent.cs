@@ -23,18 +23,19 @@ internal static unsafe partial class Sync
         return res;
     }
 
-    /// <summary>Everything a player who isn't here has goes to this game's own player.</summary>
-    public static void TakeOver(string id)
+    /// <summary>Everything a player who isn't here has goes to this game's own player. False if that can't be now.</summary>
+    public static bool TakeOver(string id)
     {
         var (found, name, things) = Absent().Find(a => a.Id == id);
-        if (found == null || CaptureInv() is not { } own) return;
+        if (found == null || CaptureInv() is not { } own) return false;
         var p = _players[id];
-        if (!ApplyInv(own.WithAllOf(p))) return; // more carrots than there is room for: no new ones until some are sold
+        if (!ApplyInv(own.WithAllOf(p))) return false; // more carrots than there is room for: no new ones until some are sold
         // A new one: the old one belongs to the last save of the world. With the next save this player's inventory and the empty
         // one are written together, so after a crash before that everything is as it was.
         var empty = _players[id] = new PlayerInv { Rev = p.Rev, Name = p.Name, Gifts = p.Gifts, InWorld = true };
         empty.Outrank(); // the copy on their own PC still has everything
         Log.Info($"players: took over what {name} ({id}) had: {things}");
         Chat.Notice(Trf($"You now have what {name} had: {things}."));
+        return true;
     }
 }

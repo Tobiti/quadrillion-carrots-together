@@ -121,6 +121,8 @@ def test_door(keep: bool = False) -> bool:
         # A controller doesn't get at the menu while an address is typed. B closes the box like Esc, and then the menu has it back.
         press = lambda *b, **kw: (c.call("pad", ms=150, buttons=list(b), **kw), time.sleep(0.5))
         press()
+        c.call("mp_button", label="Join by IP address")
+        ok &= _check(bool(_wait(lambda: _mp(c).get("panel_open"))), "the screen opens")
         c.call("mp_type_address", text="10.0.0.1")
         off = lambda: c.call("chat_state")["chat"]["actions_off"]
         ok &= _check(bool(_wait(off, 4)), "while an address is typed, the menu gets nothing of a controller")

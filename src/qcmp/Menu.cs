@@ -143,7 +143,7 @@ internal static unsafe partial class Menu
             null => "",
             { IsCompleted: false } => "\n" + Tr("Packing the logs..."),
             { IsCompletedSuccessfully: true } p => "\n" + Trf($"The logs are in {p.Result} now. Names, addresses, Steam numbers and the chat aren't in them: you can send this file to others."),
-            var p => "\n" + Trf($"The logs couldn't be packed: {p.Exception!.InnerException!.Message}"),
+            var p => "\n" + Trf($"The logs couldn't be packed: {Session.Why(p.Exception!.InnerException!)}"),
         });
     }
 
@@ -159,7 +159,7 @@ internal static unsafe partial class Menu
         if (Mod.ForTests || !Directory.Exists(folder) || NativeLibrary.TryGetExport(NativeLibrary.Load("ntdll"), "wine_get_version", out _)) folder = Mod.PlayerDataDir;
         _packing = Task.Run(() =>
         {
-            try { LogPack.Write(Path.Combine(folder, name), Mod.Folder, Path.GetDirectoryName(Log.FileName)!, own.Where(w => w.Length > 0)); }
+            try { LogPack.Write(Path.Combine(folder, name), Mod.Folder, Path.GetDirectoryName(Log.FileName)!, own); }
             catch (Exception e) { Log.Error("packing the logs", e); throw; }
             Log.Info($"logs packed: {folder}\\{name}");
             return Path.GetFileName(folder) + "\\" + name;

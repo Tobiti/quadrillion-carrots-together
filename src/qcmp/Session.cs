@@ -112,6 +112,7 @@ internal static class Session
     public static string Password => _cfg.Password;
     private static long _ipJoinStartMs;
     private static string _lastAddress = "";
+    private static string AddressFile => Path.Combine(Mod.PlayerDataDir, "last-address.txt");
 
     /// <summary>The address typed last time (kept in QCMP\last-address.txt).</summary>
     public static string LastAddress
@@ -119,13 +120,13 @@ internal static class Session
         get
         {
             if (_lastAddress.Length == 0)
-                try { var f = Path.Combine(_cfg.SaveDir.Length > 0 ? _cfg.SaveDir : _modDir, "last-address.txt"); if (File.Exists(f)) _lastAddress = File.ReadAllText(f).Trim(); } catch { }
-            return Log.Private(_lastAddress);
+                try { if (File.Exists(AddressFile)) _lastAddress = Log.Private(File.ReadAllText(AddressFile).Trim()); } catch { }
+            return _lastAddress;
         }
         set
         {
             _lastAddress = Log.Private(value);
-            try { File.WriteAllText(Path.Combine(_cfg.SaveDir.Length > 0 ? _cfg.SaveDir : _modDir, "last-address.txt"), value); } catch (Exception e) { Log.Error("saving the address", e); }
+            try { File.WriteAllText(AddressFile, value); } catch (Exception e) { Log.Error("saving the address", e); }
         }
     }
 
@@ -350,13 +351,13 @@ internal static class Session
     }
 
     /// <summary>What went wrong with a file, in Windows' own words: .NET's are left out of the mod (UseSystemResourceKeys).</summary>
-    private static string Why(Exception e) => (e.HResult & 0xFFFF0000) == 0x80070000 ? new System.ComponentModel.Win32Exception(e.HResult & 0xFFFF).Message : e.Message;
+    public static string Why(Exception e) => (e.HResult & 0xFFFF0000) == 0x80070000 ? new System.ComponentModel.Win32Exception(e.HResult & 0xFFFF).Message : e.Message;
 
     /// <summary>A copy of the world from before friends come in. Not of a friend's world that goes on here after they left: that isn't
     /// the player's own, and the next one they join replaces it.</summary>
     private static void CopyTick()
     {
-        if (State != Phase.Hosting || _clientWorld || !Mod.InGameplay) return;
+        if (State != Phase.Hosting || _clientWorld || WorldCopies.Idle || !Mod.InGameplay) return;
         if (WorldCopies.Tick(Mod.WorldSavePath, Path.Combine(Mod.PlayerDataDir, "world-copies")) is not { } problem) return;
         LastError = Trf($"Your world couldn't be copied as a backup ({Why(problem)}) You can play on: the game saves it as always.");
         Chat.Notice(LastError); // the Multiplayer screen shows it too

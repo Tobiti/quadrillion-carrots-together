@@ -47,19 +47,29 @@ internal sealed partial class LogPack
     /// <summary>Writes the zip: the newest logs of the game's starts, and those of version.dll and the setup.</summary>
     public static void Write(string zip, string modDir, string logDir, IEnumerable<string> privately)
     {
-        // A log of an older version doesn't say which names are in it.
-        var logs = new DirectoryInfo(logDir).GetFiles("qcmp-*.log").OrderByDescending(f => f.LastWriteTimeUtc).Take(MostLogs).Select(f => f.FullName)
-            .Where(f => Lines(f).Take(50).Any(l => Parts(l).text.StartsWith(Log.PrivateLine))).ToList();
-        var others = new[] { Path.Combine(modDir, "boot.log"), Path.Combine(logDir, "update.log") }.Where(File.Exists).ToList();
-        var pack = new LogPack(logs.Concat(others).SelectMany(Lines), privately, Path.GetDirectoryName(modDir) ?? modDir);
-        using (var z = new ZipArchive(File.Create(zip + ".tmp"), ZipArchiveMode.Create))
-            foreach (var file in logs.Concat(others))
-            {
-                using var w = new StreamWriter(z.CreateEntry(pack.Clean(Path.GetFileName(file))).Open(), new UTF8Encoding(false));
-                foreach (var line in logs.Contains(file) ? Lines(file) : Lines(file).TakeLast(MostLines))
-                    if (pack.Line(line) is { } clean) w.WriteLine(clean);
-            }
-        File.Move(zip + ".tmp", zip, overwrite: true);
+        // Read only once: the log of this start goes on meanwhile, and a name that came in between would be in a line but not among the names.
+        static (string File, List<string> Lines, int Most) Read(string file, int most) => (file, Lines(file).ToList(), most);
+        var logs = new DirectoryInfo(logDir).GetFiles("qcmp-*.log").OrderByDescending(f => f.LastWriteTimeUtc).Take(MostLogs).Select(f => Read(f.FullName, int.MaxValue))
+            .Where(f => f.Lines.Take(50).Any(l => Parts(l).text.StartsWith(Log.PrivateLine))) // one of an older version doesn't say which names are in it
+            .Concat(new[] { Path.Combine(modDir, "boot.log"), Path.Combine(logDir, "update.log") }.Where(File.Exists).Select(f => Read(f, MostLines))).ToList();
+        var pack = new LogPack(logs.SelectMany(f => f.Lines), privately, Path.GetDirectoryName(modDir) ?? modDir);
+        var tmp = zip + ".tmp";
+        try
+        {
+            using (var z = new ZipArchive(File.Create(tmp), ZipArchiveMode.Create))
+                foreach (var (file, lines, most) in logs)
+                {
+                    using var w = new StreamWriter(z.CreateEntry(pack.Clean(Path.GetFileName(file))).Open(), new UTF8Encoding(false));
+                    foreach (var line in lines.TakeLast(most))
+                        if (pack.Line(line) is { } clean) w.WriteLine(clean);
+                }
+            File.Move(tmp, zip, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(tmp); } catch (Exception) { } // it's on the player's desktop
+            throw;
+        }
     }
 
     private static IEnumerable<string> Lines(string path)
