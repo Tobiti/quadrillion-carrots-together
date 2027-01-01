@@ -67,7 +67,6 @@ internal static unsafe partial class Sync
     private static void ForgetLootSession()
     {
         foreach (var l in Loot.Values) (l.Awaited, l.Target) = (false, null); // nobody says any more where they come to rest
-        FlungElsewhere.RemoveWhere(f => f.pid <= Guard.FirstLoot);
         LootNumbered.Clear();
         LootUntold.Clear();
         _lootAsked = false;
@@ -291,7 +290,7 @@ internal static unsafe partial class Sync
         if (m == 0 || !Loot.TryAdd(pid, new LootCarrot { Manager = name, Field = pose.Field, Moving = flies, Awaited = flies })) return;
         RestoreLying(m, pid, pose, flies);
         if (!flies) return;
-        FlungElsewhere.Add((m, pid)); // it can hit a sell point in both games: the host's sells it
+        FlungElsewhere[(m, pid)] = 0; // it can hit a sell point in both games: the host's sells it
         foreach (var c in MovingCarrots(m))
         {
             if (c == 0 || *(int*)(c + _dynPidOff) != pid) continue;

@@ -7,7 +7,8 @@ namespace Qcmp;
 /// Carrots that are sold while they move: they roll or fly into a sell point, or fall out of the world, for which the game
 /// pays as well. Every game moves the loose carrots itself, so the same one can get there in several games, or in one only.
 /// It is paid once:
-/// 1. One game may sell it: the one whose player dug it up or touched it last. The others have it in FlungElsewhere.
+/// 1. One game may sell it: the one whose player dug it up or touched it last. The others have it in FlungElsewhere. If that player
+///    is gone, it is the host's.
 /// 2. That game tells the others at once. The carrot check would put it back otherwise, to be sold again.
 /// 3. Both touched it at the same moment, and both sold it before they heard of each other: one of them is paid back (Taken.cs).
 /// </summary>
@@ -27,7 +28,7 @@ internal static unsafe partial class Sync
     /// <summary>Whether this game sells a moving carrot. While it still loads the host's world it sells none: those in the air
     /// there are another player's (FlyingIsTheirs).</summary>
     private static bool MaySell(nint manager, int pid) =>
-        _net == null || _join != JoinState.Loading && !FlungElsewhere.Contains((manager, pid));
+        _net == null || _join != JoinState.Loading && (!FlungElsewhere.TryGetValue((manager, pid), out byte by) || _net.IsHost && by != Nobody && !_net.Here(by));
 
     /// <summary>Client, in the host's world at last: what was in the air when that was saved flies here once more, but whoever
     /// dug it up sells it.</summary>
@@ -35,7 +36,7 @@ internal static unsafe partial class Sync
     {
         RefreshManagers(fresh: true);
         foreach (var (m, _) in ManagerEntries())
-            foreach (int pid in LooseMoving(m)) if (pid >= 0) FlungElsewhere.Add((m, pid));
+            foreach (int pid in LooseMoving(m)) if (pid >= 0) FlungElsewhere[(m, pid)] = 0;
     }
 
     /// <summary>This game sold a moving carrot. The boss's have no id of the game's: Loot.cs tells about them.</summary>

@@ -891,6 +891,16 @@ def test_soldonce(keep: bool = False) -> bool:
         time.sleep(6)
         settled("while a friend joins", was, name, ids, lambda d, n: d["client"] == 0 and d["sold"] == n, "and the friend's game sold none")
         ok &= _check(gone_there() > before, f"though they flew there as well: {gone_there() - before} were refused at the sell point or taken out of the air")
+
+        # 7. The friend leaves while some that the friend knocked out still roll. Nobody else's game may sell them, so it's the host's now.
+        name, ids = _knock_out(c, both, me, 5)
+        c.call("mp_leave")
+        ok &= _check(bool(_wait(lambda: not h.call("state")["net"]["peers"], 20)), "the friend has left")
+        before = _robots(h)[1]["carrot_sales"]
+        _where(h, name, ids, at=over(ids))
+        time.sleep(3)
+        gone, now = _where(h, name, ids).count("gone"), _robots(h)[1]["carrot_sales"] - before
+        ok &= _check(gone == now > 0, f"the host sells what the friend left rolling: {now} of {len(ids)}")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e!r}")
         ok = False

@@ -13,6 +13,7 @@ internal static unsafe partial class Sync
 {
     private static Net? _net; // kept: Attach and Detach
     private static bool _applyingRemote; // kept: true within one call
+    private static byte _remoteBy = Nobody; // kept: so is this: the player whose event it is, if it is one
 
     private static nint _inventoryClass, _fieldClass;
     private static int _invCoinsOff, _invCarrotsOff, _invKeysOff, _fieldIdOff, _fieldTargetOff;
@@ -219,7 +220,7 @@ internal static unsafe partial class Sync
             case By.ModsTalk: Mods.Receive(origin, payload); return;
             case By.CarrotCheck: ApplyCarrotCheck(origin, kind, r); return;
         }
-        _applyingRemote = true;
+        (_applyingRemote, _remoteBy) = (true, origin);
         try
         {
             switch (kind)
@@ -257,7 +258,7 @@ internal static unsafe partial class Sync
             EventsApplied++;
             if (by is By.World or By.Interactables) WorldEventsApplied++;
         }
-        finally { _applyingRemote = false; }
+        finally { (_applyingRemote, _remoteBy) = (false, Nobody); }
     }
 
     private static bool ApplyToWorld(By by, byte origin, Ev kind, BinaryReader r) => by switch
