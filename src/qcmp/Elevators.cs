@@ -17,8 +17,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvElevatorCall = (Ev)71, EvHatchOpened = (Ev)72;
-    private const byte StreamElevators = 5;
 
     private sealed class Lift
     {
@@ -156,7 +154,7 @@ internal static unsafe partial class Sync
         var ms = new MemoryStream();
         using (var w = new BinaryWriter(ms))
         {
-            w.Write(StreamElevators);
+            w.Write((byte)StreamKind.Elevators);
             w.Write((ushort)lifts.Count);
             foreach (var (key, _, el) in lifts)
             {
@@ -176,13 +174,13 @@ internal static unsafe partial class Sync
     // The sends below are methods of their own so that the ticks don't allocate their closures for every object, every frame.
     private static void CallElevator(uint key, int floor, bool enabled)
     {
-        Send(EvElevatorCall, w => { w.Write(key); w.Write((byte)floor); w.Write(enabled); });
+        Send(Ev.ElevatorCall, w => { w.Write(key); w.Write((byte)floor); w.Write(enabled); });
         ElevatorCallsSent++;
     }
 
     private static void AnnounceHatch(string id)
     {
-        SendWorld(EvHatchOpened, w => w.Write(id));
+        SendWorld(Ev.HatchOpened, w => w.Write(id));
         HatchesSent++;
         Log.Info($"elevator hatch {id} opened here");
     }
@@ -239,7 +237,7 @@ internal static unsafe partial class Sync
 
     private static bool ApplyElevatorEvent(Ev kind, BinaryReader r)
     {
-        if (kind == EvHatchOpened)
+        if (kind == Ev.HatchOpened)
         {
             var id = r.ReadString();
             var h = Hatches().FirstOrDefault(x => Il2Cpp.ReadString(x.id) == id).hatch;
@@ -252,7 +250,7 @@ internal static unsafe partial class Sync
             }
             return true;
         }
-        if (kind != EvElevatorCall) return false;
+        if (kind != Ev.ElevatorCall) return false;
         uint key = r.ReadUInt32();
         int index = r.ReadByte();
         bool enabled = r.ReadBoolean();

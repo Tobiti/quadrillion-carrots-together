@@ -25,8 +25,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const byte EvInvReport = 30, EvInvAssign = 31; // keep clear of the Ev values other features use
-
     private sealed class PlayerInv
     {
         public long Rev;
@@ -178,14 +176,6 @@ internal static unsafe partial class Sync
         _statisticsOff = Il2Cpp.FieldOffset(_worldSaveClass, "Statistics");
         _playSecondsOff = Il2Cpp.FieldOffset(Il2Cpp.Class(asm, ns, "StatisticsSave"), "TotalPlaySeconds");
     }
-
-    private static bool NotRelayed(byte[] payload) => payload.Length > 0 && (payload[0] == EvInvReport || payload[0] == (byte)Ev.WorldRequest || payload[0] == (byte)EvElevatorCall
-        || payload[0] == (byte)EvPropTakeAsk || payload[0] == (byte)EvPropInstallAsk
-        // Only the host sends these, so one from a client is never passed on to the others.
-        || payload[0] == EvInvAssign || payload[0] is (byte)Ev.WorldSnapshot or (byte)Ev.WorldChunk or (byte)Ev.WorldDone or (byte)EvWorldPad
-        || payload[0] == (byte)EvCarrotAsk || payload[0] == (byte)EvCarrotWant || payload[0] == (byte)EvBossHit
-        // The host decides about these and tells the others itself.
-        || payload[0] is (byte)EvLootShare or (byte)EvLootAsk or (byte)EvLootTaken or (byte)EvLootMoved);
 
     // ---------------------------------------------------------------- game inventory <-> PlayerInv
 
@@ -426,13 +416,22 @@ internal static unsafe partial class Sync
         // This world only went on since the player's last report: that's what they get. If the world was loaded since then,
         // the client's own copy may be newer than the world: it decides, by the higher revision.
         if (stored is { InWorld: true }) stored.Outrank();
-        _net!.SendEventTo(peer.Id, Packet((Ev)EvInvAssign, w =>
+        _net!.SendEventTo(peer.Id, Packet(Ev.InvAssign, w =>
         {
             w.Write(_runId);
             w.Write(stored != null);
             stored?.Write(w);
         }));
         Log.Info($"players: assigned {(stored == null ? "a fresh inventory" : $"stored inventory rev {stored.Rev}{(stored.InWorld ? "" : ", or its own if that is newer")}")} to player {peer.Id} ({peer.PlayerId ?? "no id"})");
+    }
+
+    private static void ApplyInventoryEvent(byte origin, Ev kind, BinaryReader r)
+    {
+        switch (kind)
+        {
+            case Ev.InvReport: OnInvReport(origin, r); break;
+            case Ev.InvAssign: OnInvAssign(r); break;
+        }
     }
 
     private static void OnInvReport(byte origin, BinaryReader r)
@@ -584,7 +583,7 @@ internal static unsafe partial class Sync
 
     /// <summary>What changes an inventory by more than a carrot, or moves it all into a box.</summary>
     private static bool ChangesInventory(Ev kind) => kind is Ev.GateUnlocked or Ev.FieldKeyClaimed or Ev.UpgradeUnlocked
-        or Ev.TeleportStoneActivated or Ev.ChainStoneActivated or Ev.RabbitHoleFed or EvMandraCaught or EvBoxSpawn;
+        or Ev.TeleportStoneActivated or Ev.ChainStoneActivated or Ev.RabbitHoleFed or Ev.MandraCaught or Ev.BoxSpawn;
 
     private static void StoreInventory()
     {
@@ -599,7 +598,7 @@ internal static unsafe partial class Sync
         _tookSinceReport = false;
         SaveLocalInv(cur);
         if (_net is { Connected: true })
-            _net.SendEvent(Packet((Ev)EvInvReport, cur.Write));
+            _net.SendEvent(Packet(Ev.InvReport, cur.Write));
     }
 
     // ---------------------------------------------------------------- giving carrots (EmoteNode.cs)

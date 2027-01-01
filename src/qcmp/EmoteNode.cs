@@ -175,7 +175,6 @@ internal interface IEmoteGame
 /// </summary>
 internal sealed class EmoteNode(IEmoteGame game)
 {
-    public const byte Event = 91;
     public const int GiftSize = 10, MaxPerSecond = 3, AskMs = 6000;
     private const int DealMs = 60_000, MaxField = 4096;
 
@@ -574,7 +573,7 @@ internal sealed class EmoteNode(IEmoteGame game)
     private static byte[] Pack(Msg kind, Action<BinaryWriter> body)
     {
         var ms = new MemoryStream(32);
-        using (var w = new BinaryWriter(ms)) { w.Write(Event); w.Write((byte)kind); body(w); }
+        using (var w = new BinaryWriter(ms)) { w.Write((byte)Ev.Emotes); w.Write((byte)kind); body(w); }
         return ms.ToArray();
     }
 

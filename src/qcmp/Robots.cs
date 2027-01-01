@@ -16,9 +16,7 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvRobotPurchased = (Ev)66, EvRobotCarry = (Ev)69, EvRobotRelease = (Ev)70;
     private const byte Nobody = 255;
-    private const byte StreamRobots = 2;
 
     private sealed class Puppet
     {
@@ -239,7 +237,7 @@ internal static unsafe partial class Sync
     {
         var id = RobotId(robot);
         if (id.Length == 0 || !_robotsBought.Add(Fnv32(id)) || _applyingRemote) return;
-        SendWorld(EvRobotPurchased, w => w.Write(id));
+        SendWorld(Ev.RobotPurchased, w => w.Write(id));
         RobotPurchasesSent++;
         Log.Info($"robot {id} bought here ({how}): telling the others");
     }
@@ -374,7 +372,7 @@ internal static unsafe partial class Sync
                 (outgoing ??= new()).Add(new(key, pos, q, tellLook ? p.SentLook : null));
             }
             if (outgoing == null) return;
-            foreach (var packet in Poses.Packets(StreamRobots, outgoing, 20, static (p, w) => p.Write(w))) _net.SendStream(packet);
+            foreach (var packet in Poses.Packets((byte)StreamKind.Robots, outgoing, 20, static (p, w) => p.Write(w))) _net.SendStream(packet);
         }
     }
 
@@ -472,7 +470,7 @@ internal static unsafe partial class Sync
                 p.HasTarget = false;
                 p.ReleaseAt = 0;
                 var id = RobotId(r);
-                Send(EvRobotCarry, w => { w.Write(id); w.Write(MyId); });
+                Send(Ev.RobotCarry, w => { w.Write(id); w.Write(MyId); });
                 RobotCarriesSent++;
                 Log.Info($"robot {id}: picked up here");
             }
@@ -499,7 +497,7 @@ internal static unsafe partial class Sync
         var id = RobotId(robot);
         var t = Unity.ComponentTransform(robot);
         var pos = Unity.GetPosition(t); var q = Unity.GetRotation(t);
-        Send(EvRobotRelease, w => { w.Write(id); w.WriteVec(pos); w.WriteQuat(q); });
+        Send(Ev.RobotRelease, w => { w.Write(id); w.WriteVec(pos); w.WriteQuat(q); });
     }
 
     /// <summary>Another player had this robot first: out of our hands.</summary>
@@ -518,7 +516,7 @@ internal static unsafe partial class Sync
 
     private static bool ApplyRobotEvent(Ev kind, BinaryReader r)
     {
-        if (kind == EvRobotCarry || kind == EvRobotRelease)
+        if (kind == Ev.RobotCarry || kind == Ev.RobotRelease)
         {
             var rid = r.ReadString();
             var table = RobotTable();
@@ -528,7 +526,7 @@ internal static unsafe partial class Sync
                 return true;
             }
             var bot = Il2Cpp.Target(p.Handle);
-            if (kind == EvRobotCarry)
+            if (kind == Ev.RobotCarry)
             {
                 byte by = r.ReadByte();
                 bool ours = *(byte*)(bot + _robotCarriedOff) != 0;
@@ -536,7 +534,7 @@ internal static unsafe partial class Sync
                 // holds hears it from the host.
                 if (ours && MyId < by)
                 {
-                    if (_net!.IsHost) SendFromHost(EvRobotCarry, w => { w.Write(rid); w.Write(MyId); });
+                    if (_net!.IsHost) SendFromHost(Ev.RobotCarry, w => { w.Write(rid); w.Write(MyId); });
                     return true;
                 }
                 if (ours) LoseRobot(bot);
@@ -562,7 +560,7 @@ internal static unsafe partial class Sync
             Log.Info($"robot {rid}: put down at {pos.X:0.0},{pos.Y:0.0},{pos.Z:0.0}");
             return true;
         }
-        if (kind != EvRobotPurchased) return false;
+        if (kind != Ev.RobotPurchased) return false;
         var id = r.ReadString();
         var robot = FindRobot(id);
         if (robot == 0) { Log.Warn($"robot '{id}' not found"); return true; }

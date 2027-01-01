@@ -13,7 +13,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe class Chat
 {
-    public const byte EvChat = 32;   // payload: [32][sender name][text]
     public const int MaxLength = 200;
     private const int MaxLines = 60;
 
@@ -38,7 +37,7 @@ internal static unsafe class Chat
         var ms = new MemoryStream(text.Length * 2 + 32);
         using (var w = new BinaryWriter(ms, Encoding.UTF8))
         {
-            w.Write(EvChat);
+            w.Write((byte)Ev.Chat);
             w.Write(text);
         }
         net.SendEvent(ms.ToArray());

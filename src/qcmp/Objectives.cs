@@ -11,7 +11,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvObjective = (Ev)26, EvPickedUp = (Ev)27, EvZoneUnlocked = (Ev)28, EvPropPulled = (Ev)29;
 
     // TutorialCondition
     private const int CarrotsPicked = 0, CarrotsSold = 1, UpgradeBought = 2, FieldKeyTaken = 4, PlaceKeyTaken = 6, GateOpened = 7, StoodUp = 11;
@@ -130,7 +129,7 @@ internal static unsafe partial class Sync
                 if (steps[i].Value - (i < known ? before[i] : 0) is > 0 and var more) (added ??= []).Add((Il2Cpp.ReadString(steps[i].Key) ?? "", more));
             if (added == null) return;
             _applyingRemote = false;
-            SendWorld(EvObjective, w =>
+            SendWorld(Ev.Objective, w =>
             {
                 w.Write(condition == GateOpened ? Il2Cpp.ReadString(gate) ?? "" : "");
                 w.Write((byte)added.Count);
@@ -202,7 +201,7 @@ internal static unsafe partial class Sync
     {
         bool before = *(byte*)(self + takenOff) != 0;
         ((delegate* unmanaged<nint, nint, void>)orig)(self, method);
-        try { if (!before && *(byte*)(self + takenOff) != 0) SendWorld(EvPickedUp, w => { w.Write(tool); w.Write(ObjectName(self)); }); }
+        try { if (!before && *(byte*)(self + takenOff) != 0) SendWorld(Ev.PickedUp, w => { w.Write(tool); w.Write(ObjectName(self)); }); }
         catch (Exception e) { Log.Error("pickup hook", e); }
     }
 
@@ -211,7 +210,7 @@ internal static unsafe partial class Sync
     {
         bool before = *(byte*)(self + _zoneUnlockedOff) != 0;
         ((delegate* unmanaged<nint, float, nint, void>)_zoneUnlockOrig)(self, delay, method);
-        try { if (!before && *(byte*)(self + _zoneUnlockedOff) != 0) SendWorld(EvZoneUnlocked, w => { w.Write(ObjectName(self)); w.Write(delay); }); }
+        try { if (!before && *(byte*)(self + _zoneUnlockedOff) != 0) SendWorld(Ev.ZoneUnlocked, w => { w.Write(ObjectName(self)); w.Write(delay); }); }
         catch (Exception e) { Log.Error("Zone hook", e); }
     }
 
@@ -240,7 +239,7 @@ internal static unsafe partial class Sync
         var prop = _prop == 0 ? 0 : Il2Cpp.Target(_prop);
         float damage = _propDamage;
         (_propDamage, _nextPropSend) = (0, now + 0.2f);
-        if (Unity.Alive(prop)) SendWorld(EvPropPulled, w => { w.Write(ObjectName(prop)); w.Write(damage); w.Write(harvested); });
+        if (Unity.Alive(prop)) SendWorld(Ev.PropPulled, w => { w.Write(ObjectName(prop)); w.Write(damage); w.Write(harvested); });
     }
 
     // ---------------------------------------------------------------- the others'
@@ -249,7 +248,7 @@ internal static unsafe partial class Sync
     {
         switch (kind)
         {
-            case EvObjective:
+            case Ev.Objective:
             {
                 var gate = r.ReadString();
                 var added = new List<(string, int)>();
@@ -258,21 +257,21 @@ internal static unsafe partial class Sync
                 if (service != 0 && *(nint*)(service + _tutorialRunOff) is not 0 and var run) AddToSteps(run, added, gate);
                 return true;
             }
-            case EvPickedUp:
+            case Ev.PickedUp:
             {
                 bool tool = r.ReadBoolean(); // the tool itself comes as ToolUnlocked
                 var it = FindNamed(tool ? _toolPickupClass : _collectableClass, r.ReadString(), tool ? "tool to pick up" : "collectable");
                 if (it != 0 && *(byte*)(it + (tool ? _toolTakenOff : _collectedOff)) == 0) Il2Cpp.Invoke(tool ? _toolHide : _collect, it);
                 return true;
             }
-            case EvZoneUnlocked:
+            case Ev.ZoneUnlocked:
             {
                 var zone = FindNamed(_zoneClass, r.ReadString(), "zone");
                 float delay = r.ReadSingle();
                 if (zone != 0 && *(byte*)(zone + _zoneUnlockedOff) == 0) Il2Cpp.Invoke(_zoneUnlock, zone, (nint)(&delay));
                 return true;
             }
-            case EvPropPulled:
+            case Ev.PropPulled:
             {
                 var prop = FindNamed(_propClass, r.ReadString(), "giant carrot");
                 float damage = r.ReadSingle();

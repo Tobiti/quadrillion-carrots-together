@@ -11,14 +11,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    // Event ids 60-79 belong to Flight.cs, Boxes.cs and Robots.cs (things that move on their own), 34 and 50-59 to
-    // Expansion.cs and Boss.cs, 26-29 to Objectives.cs.
-    private enum Ev : byte { CoinsDelta = 1, FieldCollect = 2, CarrotDug = 4, // each needs a rule in Guard.cs
-        WorldRequest = 10, WorldSnapshot = 11, WorldChunk = 12, WorldDone = 13,
-        GateUnlocked = 20, ChestOpened = 21, FieldKeyClaimed = 22, LooseKeyTaken = 23, ToolUnlocked = 24, UpgradeUnlocked = 25,
-        DoorState = 40, HingeDoorState = 41, CoinPileTaken = 42, SellPointUnlocked = 43, TeleportStoneActivated = 44,
-        ChainStoneActivated = 45, RabbitHoleFed = 46, GreatGateOpened = 47, SafeOpened = 48 }
-
     private static Net? _net;
     private static bool _applyingRemote;
 
@@ -121,7 +113,7 @@ internal static unsafe partial class Sync
         _fieldWatch.Clear(); // nobody looked since the last session
         ForgetLootSession();
         net.OnEvent = OnEvent;
-        net.ShouldRelay = p => !NotRelayed(p) && p[0] is not (Tweaks.EvTweaks or EmoteNode.Event or Mods.Event); // these only ever come from the host itself
+        net.ShouldRelay = p => Messages.Event(p[0]) is { Way: Way.Everyone };
         net.OnStream = OnStream;
         net.OnReconnected = OnHostReconnected;
         Emotes.Start(net);
@@ -207,12 +199,13 @@ internal static unsafe partial class Sync
 
     private static void OnEvent(byte origin, byte[] payload)
     {
-        using (var jr = new BinaryReader(new MemoryStream(payload)))
+        var m = Messages.Of((Ev)payload[0]);
+        if (m.Joining != Joining.Now)
         {
-            var kind = (Ev)jr.ReadByte();
-            if (JoinFilter(origin, kind, jr, payload) || OnCarrotCheck(origin, kind, jr)) return;
+            if (HeldBack(m, origin, payload)) return;
+            if (m.By != By.CarrotCheck) _messageNo++; // what the carrot check saw is old now
+            CheckTwice(origin, payload);
         }
-        CheckTwice(origin, payload);
         ApplyEvent(origin, payload);
     }
 
@@ -220,6 +213,18 @@ internal static unsafe partial class Sync
     {
         using var r = new BinaryReader(new MemoryStream(payload));
         var kind = (Ev)r.ReadByte();
+        var by = Messages.Of(kind).By;
+        switch (by)
+        {
+            // The mod's own. Only what comes below is done to the world for another player, and not told to the others again.
+            case By.Join: ApplyJoinEvent(origin, kind, r, payload); return;
+            case By.Players: ApplyInventoryEvent(origin, kind, r); return;
+            case By.Chat: Chat.Receive(origin, r); return;
+            case By.Tweaks: Tweaks.Receive(origin, r); return;
+            case By.EmoteNode: Emotes.Node.Receive(origin, payload); return;
+            case By.ModsTalk: Mods.Receive(origin, payload); return;
+            case By.CarrotCheck: ApplyCarrotCheck(origin, kind, r); return;
+        }
         _applyingRemote = true;
         try
         {
@@ -252,13 +257,33 @@ internal static unsafe partial class Sync
                     break;
                 }
                 default:
-                    if (!ApplyWorldEvent(kind, r) && !ApplyCreatureEvent(origin, kind, r) && !ApplyBossEvent(origin, kind, r) && !ApplyMoverEvent(origin, kind, r)) { Log.Warn($"unknown event {kind} from {origin}"); return; }
+                    if (!ApplyToWorld(by, origin, kind, r)) { Log.Warn($"unknown event {kind} from {origin}"); return; }
                     break;
             }
             EventsApplied++;
+            if (by is By.World or By.Interactables) WorldEventsApplied++;
         }
         finally { _applyingRemote = false; }
     }
+
+    private static bool ApplyToWorld(By by, byte origin, Ev kind, BinaryReader r) => by switch
+    {
+        By.World => ApplyWorldEvent(kind, r),
+        By.Interactables => ApplyInteractableEvent(kind, r),
+        By.Creatures => ApplyCreatureEvent(origin, kind, r),
+        By.Boss => ApplyBossEvent(origin, kind, r),
+        By.Taken => ApplyTakenEvent(origin, kind, r),
+        By.Flight => ApplyFlightEvent(kind, r),
+        By.Loot => ApplyLootEvent(origin, kind, r),
+        By.Boxes => ApplyBoxEvent(origin, kind, r),
+        By.Robots => ApplyRobotEvent(kind, r),
+        By.Elevators => ApplyElevatorEvent(kind, r),
+        By.Propellers => ApplyPropellerEvent(kind, r),
+        By.Beacons => ApplyBeaconEvent(origin, kind, r),
+        By.Expansion => ApplyExpansionEvent(kind, r),
+        By.Objectives => ApplyObjectiveEvent(kind, r),
+        _ => false,
+    };
 
     // ---------------------------------------------------------------- lookups
 

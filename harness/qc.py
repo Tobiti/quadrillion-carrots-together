@@ -297,13 +297,13 @@ CANT_COME = {"LooseKeyTaken"}  # this version of the game has no loose keys
 
 
 def never_came(log: str) -> list[str]:
-    """The events and streams that none of the run's games got from another: no test has tried them. harness/guardcheck knows them all."""
+    """The events and streams that none of the run's games got from another: no test has tried them."""
     heard = [json.loads(line) for line in re.findall(r"^HEARD (.*)", log, re.M)]
-    table, out = (ROOT / "harness" / "guardcheck" / "Program.cs").read_text(encoding="utf-8"), []
-    for what in ("events", "streams"):
-        came = {int(kind) for h in heard for kind in h[what]}
-        kinds = re.findall(r'new\((\d+), "([^"]+)"', table.split(f"Message[] {what} =", 1)[1].split("\n];", 1)[0])
-        out += [f"{what[:-1]} {n} ({name})" for n, name in kinds if int(n) not in came and name not in CANT_COME]
+    table, out = (ROOT / "src" / "qcmp" / "Messages.cs").read_text(encoding="utf-8"), []
+    for what, kinds in (("event", "Ev"), ("stream", "StreamKind")):
+        came = {int(kind) for h in heard for kind in h[what + "s"]}
+        kinds = re.findall(r"(\w+) = (\d+)", re.search(rf"enum {kinds} : byte\s*\{{(.*?)\}}", table, re.S)[1])
+        out += [f"{what} {n} ({name})" for name, n in kinds if int(n) not in came and name not in CANT_COME]
     return out
 
 

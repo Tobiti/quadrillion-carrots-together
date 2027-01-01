@@ -18,7 +18,7 @@ byte[] Msg(int kind, params object[] parts)
 {
     var ms = new MemoryStream();
     var w = new BinaryWriter(ms);
-    w.Write(EmoteNode.Event);
+    w.Write((byte)Ev.Emotes);
     w.Write((byte)kind);
     foreach (var p in parts)
         if (p is int b) w.Write((byte)b); else if (p is ulong u) w.Write(u); else if (p is string s) w.Write(s); else if (p is ushort f) w.Write(f);
@@ -101,7 +101,7 @@ byte[] Msg(int kind, params object[] parts)
     {
         var m = new byte[rnd.Next(40)];
         rnd.NextBytes(m);
-        if (m.Length > 1) { m[0] = EmoteNode.Event; m[1] = (byte)rnd.Next(1, 7); }
+        if (m.Length > 1) { m[0] = (byte)Ev.Emotes; m[1] = (byte)rnd.Next(1, 7); }
         h.Node.Receive((byte)rnd.Next(1, 4), m);
         if (i % 50 == 0) { s.Now += 500; s.Settle(); }
     }
@@ -495,7 +495,7 @@ sealed class Sim
         if (!Wire(from, to).TryDequeue(out var m)) return false;
         Arrive(from, to, m);
         // Not the client's hello (6) and reports: the reliable channel delivers once, and these describe a moment.
-        if (Repeats && m[0] == EmoteNode.Event && m[1] is 3 or 4 or 5 or 22 or 23) _old.Add((from, to, m));
+        if (Repeats && m[0] == (byte)Ev.Emotes && m[1] is 3 or 4 or 5 or 22 or 23) _old.Add((from, to, m));
         // One frame delivers all that has arrived; the reports come right before what they belong to. Rarely the datagram
         // with the rest comes later, or not at all.
         if (m[0] == Report && HostsCopy && !Sales && _rnd.Next(8) == 0) return true;

@@ -15,7 +15,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvLootShare = (Ev)87, EvLootAsk = (Ev)88, EvLootTaken = (Ev)89, EvLootMoved = (Ev)93;
     private const float LootEvery = 0.2f, LootSamePlace = 0.05f;
 
     private sealed class LootCarrot
@@ -178,7 +177,7 @@ internal static unsafe partial class Sync
         if (!pids.All(flying.ContainsKey)) (_, waiting, flying, lying) = FindLoot(); // a boss's new ones all fly: no need to walk the world
         foreach (int pid in pids) if (waiting.Contains(pid)) foreach (byte id in to) LootUntold.Add((id, pid));
         foreach (var group in pids.Where(p => flying.ContainsKey(p) || lying.ContainsKey(p)).GroupBy(p => Loot[p].Manager))
-            TellLoot(EvLootShare, group, 14, to, (w, pid) =>
+            TellLoot(Ev.LootShare, group, 14, to, (w, pid) =>
             {
                 w.Write(pid);
                 bool flies = flying.TryGetValue(pid, out var c);
@@ -191,10 +190,10 @@ internal static unsafe partial class Sync
     }
 
     private static void TellTaken(List<(int pid, int field)> taken, IEnumerable<byte> to) =>
-        TellLoot(EvLootTaken, taken, 100, to, (w, t) => { w.Write(t.pid); w.Write(t.field); });
+        TellLoot(Ev.LootTaken, taken, 100, to, (w, t) => { w.Write(t.pid); w.Write(t.field); });
 
     private static void TellMoved(List<(int pid, Pose pose)> moved) =>
-        TellLoot(EvLootMoved, moved, 24, LootSharers(), (w, t) => { w.Write(t.pid); WritePose(w, t.pose); });
+        TellLoot(Ev.LootMoved, moved, 24, LootSharers(), (w, t) => { w.Write(t.pid); WritePose(w, t.pose); });
 
     // ---------------------------------------------------------------- watching
 
@@ -206,7 +205,7 @@ internal static unsafe partial class Sync
         else if (!_lootAsked && CanCheck())
         {
             _lootAsked = true;
-            net.SendEvent([(byte)EvLootAsk]);
+            net.SendEvent([(byte)Ev.LootAsk]);
         }
         if (Unity.RealTime >= _nextLootLook) LootLook();
     }
@@ -304,18 +303,17 @@ internal static unsafe partial class Sync
 
     private static bool ApplyLootEvent(byte origin, Ev kind, BinaryReader r)
     {
-        if (kind is not (EvLootShare or EvLootAsk or EvLootTaken or EvLootMoved)) return false;
         // Also while this world is still being loaded: it isn't asked a second time, and gets them as they are given their ids.
-        if (kind == EvLootAsk && _net!.Peers.TryGetValue(origin, out var peer)) peer.SharesLoot = true;
+        if (kind == Ev.LootAsk && _net!.Peers.TryGetValue(origin, out var peer)) peer.SharesLoot = true;
         if (!Mod.InGameplay || WorldBusy()) return true; // on its way out of this world
         // Whatever was picked up here until now was before this. Between two messages of the same frame nobody picks up anything.
         if (_lootLookFrame != Unity.FrameCount) LootLook();
         switch (kind)
         {
-            case EvLootAsk:
+            case Ev.LootAsk:
                 ShareLoot(Loot.Keys, [origin]);
                 break;
-            case EvLootShare:
+            case Ev.LootShare:
             {
                 var name = r.ReadString();
                 for (int n = r.ReadUInt16(); n > 0; n--)
@@ -327,7 +325,7 @@ internal static unsafe partial class Sync
                 }
                 break;
             }
-            case EvLootTaken:
+            case Ev.LootTaken:
             {
                 var told = new List<(int pid, int field)>();
                 for (int n = r.ReadUInt16(); n > 0; n--) told.Add((r.ReadInt32(), r.ReadInt32()));
@@ -340,7 +338,7 @@ internal static unsafe partial class Sync
                 foreach (var (_, field) in tooLate) TooLate(origin, field, 0);
                 break;
             }
-            case EvLootMoved:
+            case Ev.LootMoved:
             {
                 var place = new List<(int, Pose)>();
                 for (int n = r.ReadUInt16(); n > 0; n--)

@@ -15,8 +15,6 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvMandraDamage = (Ev)67, EvMandraCaught = (Ev)68;
-    private const byte StreamCreatures = 3;
 
     private static readonly Dictionary<nint, Puppet> MandraPuppets = new();
     /// <summary>Creatures caught lately, by anyone: when, and whether it was the player here who got it.</summary>
@@ -114,7 +112,7 @@ internal static unsafe partial class Sync
         MandrasCaught[id] = (Unity.RealTime, true);
         CatchesAnnounced++;
         Log.Info($"creature {id} caught here: telling the others");
-        Send(EvMandraCaught, w => w.Write(id));
+        Send(Ev.MandraCaught, w => w.Write(id));
     }
 
     /// <summary>The save entries of the creatures, by id; also those not spawned here because nobody is near them.</summary>
@@ -264,7 +262,7 @@ internal static unsafe partial class Sync
         try
         {
             if (_net == null || _net.IsHost || _applyingRemote || LiveMandragoras().FirstOrDefault(kv => kv.Value == self).Key is not string id) return false;
-            Send(EvMandraDamage, w => { w.Write(id); w.Write(damage); w.Write(lethal); });
+            Send(Ev.MandraDamage, w => { w.Write(id); w.Write(damage); w.Write(lethal); });
             CreatureHitsForwarded++;
             if (*(byte*)(self + _mandraSleepingOff) == 0 || DugUpHere(id)) return true;
             _dugUpHere[id] = Unity.RealTime;
@@ -426,7 +424,7 @@ internal static unsafe partial class Sync
         {
             var near = places.Where(c => c.pos.DistanceTo(at) < CreatureReleaseDistance + 10f).OrderBy(c => c.pos.DistanceTo(at)).Take(16)
                 .Select(c => poses.TryGetValue(c.m, out var pose) ? pose : poses[c.m] = PoseOfCreature(c.id, c.m, c.pos)).ToList();
-            foreach (var packet in Poses.Packets(StreamCreatures, near, 16, static (c, w) => c.Write(w))) _net!.SendStreamTo(peer, packet);
+            foreach (var packet in Poses.Packets((byte)StreamKind.Creatures, near, 16, static (c, w) => c.Write(w))) _net!.SendStreamTo(peer, packet);
         }
     }
 
@@ -526,7 +524,7 @@ internal static unsafe partial class Sync
     {
         switch (kind)
         {
-            case EvMandraDamage:
+            case Ev.MandraDamage:
             {
                 var id = r.ReadString();
                 float damage = r.ReadSingle();
@@ -543,7 +541,7 @@ internal static unsafe partial class Sync
                 finally { _dugUpElsewhere = false; if (aimed) PlayerSeemsAt = null; }
                 return true;
             }
-            case EvMandraCaught:
+            case Ev.MandraCaught:
             {
                 var id = r.ReadString();
                 if (CaughtLately(id) && MandrasCaught[id].Here)

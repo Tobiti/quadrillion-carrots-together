@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/qcmp/EmoteNode.cs" />
+    <Compile Include="../../src/qcmp/Messages.cs" />
     <Compile Include="../../src/qcmp/ModEmotes.cs" />
     <Compile Include="../../src/qcmp/ContentFiles.cs" />
     <Compile Include="../../src/qcmp/Lang.cs" />
