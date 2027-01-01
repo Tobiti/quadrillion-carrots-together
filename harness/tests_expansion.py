@@ -167,7 +167,7 @@ def test_expansion(keep: bool = False) -> bool:
 def _start_three(prefix: str):
     """A host and two friends who joined its world by IP, in small windows: (tag, process, control) of each. Whoever calls
     this puts qcmp.ini back afterwards."""
-    env = {"QCMP_PORT": "23456", "QCMP_TIMEOUT": "8"}
+    env = {"QCMP_PORT": str(qc.IP_PORT), "QCMP_TIMEOUT": "8"}
     games = []
     for n, tag in enumerate(("host", "first", "second")):
         shutil.rmtree(qc.RUNS / f"{prefix}-{tag}", ignore_errors=True)

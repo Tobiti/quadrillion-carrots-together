@@ -10,7 +10,7 @@ from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _in_gameplay, 
 from tests_chat import PROTOCOL, other_versions_turned_away
 from tests_safety import _joined, _mod_log
 
-PORT, PASSWORD = 23456, "Möhre 7!"
+PORT, PASSWORD = qc.IP_PORT, "Möhre 7!"
 TURNED_AWAY, OTHER_MODS, PASSWORD_ASKED, WRONG_PASSWORD = 11, 2, 3, 4  # Net.MsgType and Net.Refusal
 SETS, CHANGES, TYPES = "Set a password", "Change the password", "Type the password"
 REMOVES, BACK = "Remove a player", "Let removed players back in"
