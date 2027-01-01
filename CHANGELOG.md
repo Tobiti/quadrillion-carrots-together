@@ -9,6 +9,14 @@
   Who leaves and comes back goes on counting, and the page stays until the next session, also at the main menu.
 - New: your friends are on the game's map, each with an arrow in their colour that shows where they look, and their name. As with
   everything on it, you see them on the layer they are in: the surface, the cave or the island.
+- When the host's Steam loses its connection for a while, everyone played on, but new friends didn't find the game any more and
+  invitations led nowhere. Now the host's game goes back into its Steam lobby by itself, or makes a new one and the friends come along.
+  Who is in the game notices nothing. An invitation from before leads to the friend's present game, if Steam says whose it was.
+- Who tries to join while Steam has lost the host for a moment is told so, rather than that the game has ended.
+- A host who can't be reached counts as gone a minute later than before. So friends still come back by themselves if the host's PC slept or
+  had no internet for up to about three minutes.
+- Fixed: hosting or joining that was cancelled before Steam had answered could leave you in a Steam lobby that nobody plays in.
+- Friends who play together are one line in the list of games to join, not one for each of them.
 
 ## 1.0.2.5 (2027-01-01)
 

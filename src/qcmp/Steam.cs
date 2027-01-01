@@ -17,9 +17,12 @@ internal static unsafe class Steam
     public const uint AppId = 5152560;
 
     // Callback ids (k_iCallback).
+    private const int CbServersConnected = 101, CbServersDisconnected = 103; // SteamServersConnected_t, SteamServersDisconnected_t
     private const int CbApiCallCompleted = 703;          // SteamAPICallCompleted_t
     public const int CbLobbyEnter = 504;                  // LobbyEnter_t
     public const int CbLobbyCreated = 513;                // LobbyCreated_t
+    private const int CbLobbyChatUpdate = 506;            // LobbyChatUpdate_t
+    private const int CbLobbyKicked = 512;                // LobbyKicked_t
     private const int CbLobbyJoinRequested = 333;        // GameLobbyJoinRequested_t
     private const int CbRichPresenceJoinRequested = 337;  // GameRichPresenceJoinRequested_t
     private const int CbSessionRequest = 1251;            // SteamNetworkingMessagesSessionRequest_t
@@ -37,6 +40,7 @@ internal static unsafe class Steam
 
     private static delegate* unmanaged<int> _getPipe;
     private static delegate* unmanaged<nint, ulong> _getSteamId;
+    private static delegate* unmanaged<nint, byte> _loggedOn;
     private static delegate* unmanaged<nint, int, int, ulong> _createLobby;
     private static delegate* unmanaged<nint, ulong, ulong> _joinLobby;
     private static delegate* unmanaged<nint, ulong, void> _leaveLobby;
@@ -44,7 +48,6 @@ internal static unsafe class Steam
     private static delegate* unmanaged<nint, ulong, byte*, nint> _getLobbyData;
     private static delegate* unmanaged<nint, ulong, int> _numLobbyMembers;
     private static delegate* unmanaged<nint, ulong, int, ulong> _lobbyMember;
-    private static delegate* unmanaged<nint, ulong, ulong> _lobbyOwner;
     private static delegate* unmanaged<nint, byte*, byte*, byte> _setRichPresence;
     private static delegate* unmanaged<nint, ulong, void> _inviteDialog;
     private static delegate* unmanaged<nint, int, int> _friendCount;
@@ -74,13 +77,22 @@ internal static unsafe class Steam
 
     /// <summary>A lobby the player asked to join through Steam (invite accepted, "Join game" in the friends list).</summary>
     public static ulong RequestedLobby;
+    /// <summary>The friend through whom, 0: not known.</summary>
+    public static ulong RequestedVia;
+    /// <summary>What Steam said about its connection and our lobby. Session empties it each frame.</summary>
+    public static readonly Queue<(LobbyNews What, ulong Lobby)> News = new();
     /// <summary>Friends asking for a session over Steam networking (host side; Session decides who's allowed).</summary>
     public static readonly Queue<ulong> SessionRequests = new();
 
-    /// <summary>Try every frame until Steam is up. Cheap once ready.</summary>
+    private static long _triedMs;
+
+    /// <summary>Try until Steam is up. Cheap once ready, and twice a second before: it may never be, as the game starts Steam's side only
+    /// once, when it starts itself (SteamRuntimeModule.InitializeAsync, read in its code).</summary>
     public static bool TryInit()
     {
         if (Ready) return true;
+        if (_hooked && Environment.TickCount64 - _triedMs < 500) return false;
+        _triedMs = Environment.TickCount64;
         try
         {
             if (_dll == 0) _dll = GetModuleHandleW("steam_api64.dll");
@@ -92,7 +104,7 @@ internal static unsafe class Steam
                 _hooked = true;
             }
             _user = ((delegate* unmanaged<nint>)Proc("SteamAPI_SteamUser_v023"))();
-            if (_user == 0) { Error = "Steam is not running"; return false; }
+            if (_user == 0) { Error = Tr("start Steam first, then the game"); return false; }
             _friends = ((delegate* unmanaged<nint>)Proc("SteamAPI_SteamFriends_v018"))();
             _mm = ((delegate* unmanaged<nint>)Proc("SteamAPI_SteamMatchmaking_v009"))();
             _utils = ((delegate* unmanaged<nint>)Proc("SteamAPI_SteamUtils_v010"))();
@@ -103,6 +115,7 @@ internal static unsafe class Steam
 
             _getPipe = (delegate* unmanaged<int>)Proc("SteamAPI_GetHSteamPipe");
             _getSteamId = (delegate* unmanaged<nint, ulong>)Proc("SteamAPI_ISteamUser_GetSteamID");
+            _loggedOn = (delegate* unmanaged<nint, byte>)Proc("SteamAPI_ISteamUser_BLoggedOn");
             _createLobby = (delegate* unmanaged<nint, int, int, ulong>)Proc("SteamAPI_ISteamMatchmaking_CreateLobby");
             _joinLobby = (delegate* unmanaged<nint, ulong, ulong>)Proc("SteamAPI_ISteamMatchmaking_JoinLobby");
             _leaveLobby = (delegate* unmanaged<nint, ulong, void>)Proc("SteamAPI_ISteamMatchmaking_LeaveLobby");
@@ -110,7 +123,6 @@ internal static unsafe class Steam
             _getLobbyData = (delegate* unmanaged<nint, ulong, byte*, nint>)Proc("SteamAPI_ISteamMatchmaking_GetLobbyData");
             _numLobbyMembers = (delegate* unmanaged<nint, ulong, int>)Proc("SteamAPI_ISteamMatchmaking_GetNumLobbyMembers");
             _lobbyMember = (delegate* unmanaged<nint, ulong, int, ulong>)Proc("SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex");
-            _lobbyOwner = (delegate* unmanaged<nint, ulong, ulong>)Proc("SteamAPI_ISteamMatchmaking_GetLobbyOwner");
             _setRichPresence = (delegate* unmanaged<nint, byte*, byte*, byte>)Proc("SteamAPI_ISteamFriends_SetRichPresence");
             _inviteDialog = (delegate* unmanaged<nint, ulong, void>)Proc("SteamAPI_ISteamFriends_ActivateGameOverlayInviteDialog");
             _friendCount = (delegate* unmanaged<nint, int, int>)Proc("SteamAPI_ISteamFriends_GetFriendCount");
@@ -168,6 +180,8 @@ internal static unsafe class Steam
     }
 
     public static ulong MySteamId { get; private set; }
+    /// <summary>Steam runs and has a connection to its servers.</summary>
+    public static bool Online => _loggedOn(_user) != 0;
     public static string PersonaName => Log.Private(Str(_personaName(_friends)) ?? "Player");
     public static string FriendName(ulong id) => Log.Private(Str(_friendName(_friends, id)) ?? id.ToString());
 
@@ -210,15 +224,26 @@ internal static unsafe class Steam
                 }
                 case CbLobbyJoinRequested:
                     // GameLobbyJoinRequested_t { CSteamID m_steamIDLobby; CSteamID m_steamIDFriend; }
-                    RequestedLobby = *(ulong*)param;
-                    Log.Info($"steam: join requested for lobby {RequestedLobby} (friend {*(ulong*)(param + 8)})");
+                    (RequestedLobby, RequestedVia) = (*(ulong*)param, *(ulong*)(param + 8));
+                    Log.Info($"steam: join requested for lobby {RequestedLobby} (friend {RequestedVia})");
+                    break;
+                case CbServersConnected: News.Enqueue((LobbyNews.Online, 0)); break;
+                case CbServersDisconnected: News.Enqueue((LobbyNews.Offline, 0)); break;
+                case CbLobbyKicked:
+                    // LobbyKicked_t { uint64 m_ulSteamIDLobby; uint64 m_ulSteamIDAdmin; uint8 m_bKickedDueToDisconnect; }
+                    News.Enqueue((LobbyNews.Out, *(ulong*)param));
+                    break;
+                case CbLobbyChatUpdate:
+                    // LobbyChatUpdate_t { uint64 m_ulSteamIDLobby; uint64 m_ulSteamIDUserChanged; uint64 m_ulSteamIDMakingChange;
+                    // uint32 m_rgfChatMemberStateChange; }: 1 entered, 2 left, 4 disconnected, 8 kicked, 16 banned
+                    if (*(ulong*)(param + 8) == MySteamId && (*(uint*)(param + 24) & 0x1E) != 0) News.Enqueue((LobbyNews.Out, *(ulong*)param));
                     break;
                 case CbRichPresenceJoinRequested:
                 {
                     // GameRichPresenceJoinRequested_t { CSteamID m_steamIDFriend; char m_rgchConnect[256]; }
                     var connect = Marshal.PtrToStringUTF8(param + 8) ?? "";
                     Log.Info($"steam: rich presence join '{connect}'");
-                    if (ParseConnect(connect) is ulong lobby) RequestedLobby = lobby;
+                    if (ParseConnect(connect) is ulong lobby) (RequestedLobby, RequestedVia) = (lobby, *(ulong*)param);
                     break;
                 }
                 case CbSessionRequest:
@@ -290,10 +315,10 @@ internal static unsafe class Steam
 
     // ---------------------------------------------------------------- lobbies
 
-    public static ulong CreateLobby(int maxMembers) => Expect(_createLobby(_mm, 1 /* FriendsOnly */, maxMembers), CbLobbyCreated, 16);
+    public const int LobbyCreatedSize = 16;
+    public static ulong CreateLobby(int maxMembers) => Expect(_createLobby(_mm, 1 /* FriendsOnly */, maxMembers), CbLobbyCreated, LobbyCreatedSize);
     public static ulong JoinLobby(ulong lobby) => Expect(_joinLobby(_mm, lobby), CbLobbyEnter, 24);
     public static void LeaveLobby(ulong lobby) => _leaveLobby(_mm, lobby);
-    public static ulong LobbyOwner(ulong lobby) => _lobbyOwner(_mm, lobby);
 
     public static void SetLobbyData(ulong lobby, string key, string value)
     {
@@ -305,12 +330,13 @@ internal static unsafe class Steam
         fixed (byte* k = Utf8(key)) return Str(_getLobbyData(_mm, lobby, k)) ?? "";
     }
 
-    public static List<ulong> LobbyMembers(ulong lobby)
+    public static int LobbyMembers(ulong lobby) => _numLobbyMembers(_mm, lobby);
+
+    public static bool InLobby(ulong lobby, ulong who)
     {
-        var list = new List<ulong>();
-        int n = _numLobbyMembers(_mm, lobby);
-        for (int i = 0; i < n; i++) list.Add(_lobbyMember(_mm, lobby, i));
-        return list;
+        for (int i = LobbyMembers(lobby) - 1; i >= 0; i--)
+            if (_lobbyMember(_mm, lobby, i) == who) return true;
+        return false;
     }
 
     public static void SetRichPresence(string key, string value)
@@ -320,20 +346,23 @@ internal static unsafe class Steam
 
     public static void OpenInviteDialog(ulong lobby) => _inviteDialog(_friends, lobby);
 
-    /// <summary>Friends currently in a lobby of this game (FriendGameInfo_t: gameID, ip, ports, lobby).</summary>
+    /// <summary>The lobby of this game that a friend is in, 0: none (FriendGameInfo_t: gameID, ip, ports, lobby).</summary>
+    public static ulong LobbyOf(ulong friend)
+    {
+        byte* info = stackalloc byte[24];
+        return _friendGamePlayed(_friends, friend, info) != 0 && (*(ulong*)info & 0xFFFFFF) == AppId ? *(ulong*)(info + 16) : 0;
+    }
+
+    /// <summary>Friends currently in a lobby of this game.</summary>
     public static List<(ulong friend, string name, ulong lobby)> FriendsInLobbies()
     {
         var list = new List<(ulong, string, ulong)>();
         const int Immediate = 4;
         int n = _friendCount(_friends, Immediate);
-        byte* info = stackalloc byte[24];
         for (int i = 0; i < n; i++)
         {
             var f = _friendByIndex(_friends, i, Immediate);
-            if (_friendGamePlayed(_friends, f, info) == 0) continue;
-            ulong game = *(ulong*)info, lobby = *(ulong*)(info + 16);
-            if ((game & 0xFFFFFF) != AppId || lobby == 0) continue;
-            list.Add((f, FriendName(f), lobby));
+            if (LobbyOf(f) is not 0 and var lobby) list.Add((f, FriendName(f), lobby));
         }
         return list;
     }
@@ -391,6 +420,33 @@ internal static unsafe class Steam
         byte* id = stackalloc byte[IdentitySize];
         Identity(id, with);
         _closeSession(_msgs, id);
+    }
+}
+
+/// <summary>For the LobbyKeeper (Lobby.cs).</summary>
+internal sealed class SteamLobbies : ILobbies
+{
+    public ulong Me => Steam.MySteamId;
+    public bool Online => Steam.Online;
+    public ulong Create() => Steam.CreateLobby(Tweaks.MaxPlayers);
+    public ulong Enter(ulong lobby) => Steam.JoinLobby(lobby);
+    public void Leave(ulong lobby) => Steam.LeaveLobby(lobby);
+    public bool IsIn(ulong lobby, ulong who) => Steam.InLobby(lobby, who);
+    public string Data(ulong lobby, string key) => Steam.LobbyData(lobby, key);
+    public void SetData(ulong lobby, string key, string value) => Steam.SetLobbyData(lobby, key, value);
+    public ulong LobbyOf(ulong friend) => Steam.LobbyOf(friend);
+
+    public bool Answered(ulong question, out LobbyAnswer answer)
+    {
+        answer = default;
+        if (!Steam.TryGetCallResult(question, out bool failed, out var data)) return false;
+        if (failed) return true;
+        answer = data.Length == Steam.LobbyCreatedSize
+            // LobbyCreated_t { EResult m_eResult; uint64 m_ulSteamIDLobby; }
+            ? new(BitConverter.ToInt32(data, 0), BitConverter.ToUInt64(data, 8))
+            // LobbyEnter_t { uint64 m_ulSteamIDLobby; uint32 m_rgfChatPermissions; bool m_bLocked; uint32 m_EChatRoomEnterResponse; }
+            : new(BitConverter.ToInt32(data, 16), BitConverter.ToUInt64(data, 0));
+        return true;
     }
 }
 

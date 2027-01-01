@@ -18,13 +18,18 @@ internal static partial class Session
     public static Net? Net { get; private set; }
     public static Phase State { get; private set; } = Phase.Idle;
     public static bool SteamMode { get; private set; }
-    public static ulong Lobby { get; private set; }
+    private static readonly LobbyKeeper Lobbies = new(new SteamLobbies(), Net.ProtocolVersion.ToString());
+    /// <summary>The Steam lobby of this game, also while Steam has us out of it. 0: none.</summary>
+    public static ulong Lobby => Lobbies.Lobby;
+    /// <summary>Hosting, and new friends can find the game.</summary>
+    public static bool Findable => State == Phase.Hosting && Lobbies.In;
     public static ulong HostSteamId { get; private set; }
     public static string HostName = "";
     public static string LastError = "";
 
     /// <summary>A lobby to join once we're back at the main menu.</summary>
     public static ulong PendingLobby;
+    private static ulong _pendingVia; // and the friend who led us there, if known
     public static string PendingName = "";
 
     /// <summary>Where the game's save files go right now ("" = the normal place).</summary>
@@ -50,9 +55,8 @@ internal static partial class Session
 
     private static Config _cfg = new();
     private static string _modDir = "";
-    private static ulong _call;
     private static bool _clientWorld; // we're (or were) in a host's world: keep saves redirected until the main menu
-    private static long _lastFriendScanMs, _lastHostCheckMs;
+    private static long _lastFriendScanMs;
     public static List<(ulong friend, string name, ulong lobby)> Friends = new();
 
     public static string ClientSaveDir => Path.Combine(_modDir, "client-save");
@@ -259,34 +263,34 @@ internal static partial class Session
         if (!SteamMode || State != Phase.Idle) return;
         if (!Steam.TryInit()) { LastError = Steam.Error; return; }
         LastError = "";
-        _call = Steam.CreateLobby(Tweaks.MaxPlayers);
-        State = _call != 0 ? Phase.CreatingLobby : Phase.Idle;
-        if (_call == 0) LastError = Tr("Steam refused to create a lobby");
+        // Other versions of the mod, the original's too, look at "qcmp" and "proto" and then show their player "version": these stay.
+        bool asked = Lobbies.Open([("qcmp", "1"), ("proto", Net.ProtocolVersion.ToString()), ("version", Mod.VersionAndHome), ("host_name", MyName),
+            ("host_id", Steam.MySteamId.ToString())], Environment.TickCount64);
+        if (asked) State = Phase.CreatingLobby;
+        else LastError = Tr("Steam refused to create a lobby");
         Log.Info("session: creating a Steam lobby");
     }
 
-    /// <summary>Joins a friend's lobby, right away at the main menu, else after the player goes back to it.</summary>
-    public static void Join(ulong lobby, string name)
+    /// <summary>Joins a friend's lobby, right away at the main menu, else after the player goes back to it. via: that friend, if known.</summary>
+    public static void Join(ulong lobby, string name, ulong via = 0)
     {
         if (!SteamMode || lobby == 0) return;
         if (State is Phase.Hosting or Phase.CreatingLobby) Leave();
         if (State != Phase.Idle) return;
         if (!Steam.TryInit()) { LastError = Steam.Error; return; }
         LastError = "";
-        PendingLobby = lobby;
-        PendingName = name;
+        (PendingLobby, PendingName, _pendingVia) = (lobby, name, via);
         Log.Info($"session: want to join lobby {lobby} ({name})");
     }
 
     public static void CancelPending()
     {
-        PendingLobby = 0;
-        PendingName = "";
+        (PendingLobby, PendingName, _pendingVia) = (0, "", 0);
     }
 
     public static void Invite()
     {
-        if (State == Phase.Hosting && Lobby != 0) Steam.OpenInviteDialog(Lobby);
+        if (Findable) Steam.OpenInviteDialog(Lobby);
     }
 
     public static string OtherVersion(string host, string version) =>
@@ -308,12 +312,10 @@ internal static partial class Session
         }
         if (Lobby != 0)
         {
-            Steam.LeaveLobby(Lobby);
             Steam.SetRichPresence("connect", "");
             Steam.SetRichPresence("status", "");
-            Lobby = 0;
         }
-        _call = 0;
+        Lobbies.Stop();
         HostSteamId = 0;
         IpSession = false;
         State = Phase.Idle;
@@ -370,137 +372,133 @@ internal static partial class Session
     private static void SteamTick(string scene)
     {
         if (!Steam.TryInit()) return;
-        if (IpSession) return; // playing over an IP address: no lobby to look after
+        long now = Environment.TickCount64;
+        LobbyTick(now); // over an IP address too: an answer can still come that nobody waits for any more
+        if (IpSession) return;
 
         if (Steam.RequestedLobby != 0)
         {
             var lobby = Steam.RequestedLobby;
             Steam.RequestedLobby = 0;
-            if (lobby != Lobby) Join(lobby, Tr("a friend"));
+            if (!Lobbies.IsOurs(lobby)) Join(lobby, Tr("a friend"), Steam.RequestedVia);
         }
 
         if (PendingLobby != 0 && State == Phase.Idle && scene == "Menu" && !_clientWorld) // else saves go home first, see Tick
         {
-            _call = Steam.JoinLobby(PendingLobby);
+            bool asked = Lobbies.Join(PendingLobby, _pendingVia, now);
             HostName = PendingName;
             CancelPending();
-            State = _call != 0 ? Phase.JoiningLobby : Phase.Idle;
-            if (_call == 0) LastError = Tr("Steam refused to join that lobby");
+            if (asked) State = Phase.JoiningLobby;
+            else LastError = Tr("Steam refused to join that lobby");
         }
 
-        if (_call != 0 && Steam.TryGetCallResult(_call, out bool failed, out var data))
-        {
-            _call = 0;
-            if (State == Phase.CreatingLobby) OnLobbyCreated(failed, data);
-            else if (State == Phase.JoiningLobby) OnLobbyEntered(failed, data);
-        }
-
-        long now = Environment.TickCount64;
         if (Net != null && State == Phase.Client)
         {
             if (Net.InTouch) LastError = "";
             else if (HostSteamId != 0)
                 LastError = Net.Lost ? Trf($"Lost the connection to {HostName}. Reconnecting...") : Trf($"Can't reach {HostName}. Still trying...");
-            // The host stopped hosting or quit: it said goodbye, or it isn't in the lobby any more (Steam would
-            // otherwise hand the lobby to one of us, and friends would try to join a player who isn't hosting). One who was only away
-            // for a while can be missing there too, as Steam takes whoever loses the connection out of the lobby: as long as Net keeps
-            // the connection (Net.HoldMs) they may come back.
-            bool gone = Net.HostLeft;
-            if (!gone && !Net.Connected && Net.HostSilentMs > 5000 && now - _lastHostCheckMs > 2000)
-            {
-                _lastHostCheckMs = now;
-                try { var m = Lobby != 0 ? Steam.LobbyMembers(Lobby) : []; gone = m.Count > 0 && !m.Contains(HostSteamId); }
-                catch (Exception e) { Log.Error("host check", e); }
-            }
-            if (gone) HostGone();
+            // The host stopped hosting or quit: it said goodbye, or it can't be reached and isn't in the lobby any more. As long as Net
+            // keeps the connection (Net.HoldMs) they may come back.
+            if (Net.HostLeft || Lobbies.HostGone(Net.Connected || Net.HostSilentMs <= 5000, now)) HostGone();
         }
         if (now - _lastFriendScanMs > 3000 && State == Phase.Idle)
         {
             _lastFriendScanMs = now;
-            try { Friends = Steam.FriendsInLobbies(); }
+            try
+            {
+                // One line for each game, whoever of them are in it: every lobby is one of this mod, or of another version of it.
+                Friends = Steam.FriendsInLobbies().GroupBy(f => f.lobby)
+                    .Select(g => (g.First().friend, string.Join(", ", g.Take(3).Select(f => f.name)) + (g.Count() > 3 ? "..." : ""), g.Key)).ToList();
+            }
             catch (Exception e) { Log.Error("friend scan", e); }
         }
     }
 
-    private static void OnLobbyCreated(bool failed, byte[] data)
+    // ---------------------------------------------------------------- the lobby
+
+    /// <summary>What the LobbyKeeper has come to (Lobby.cs). Once the game runs that is only Back, and nobody in it notices.</summary>
+    private static void LobbyTick(long now)
     {
-        // LobbyCreated_t { EResult m_eResult; uint64 m_ulSteamIDLobby; }
-        int result = BitConverter.ToInt32(data, 0);
-        ulong lobby = BitConverter.ToUInt64(data, 8);
-        if (failed || result != 1 || lobby == 0)
+        while (Steam.News.TryDequeue(out var news)) Lobbies.Heard(news.What, news.Lobby, now);
+        switch (Lobbies.Tick(now))
         {
-            LastError = Trf($"Couldn't create a Steam lobby (result {result})");
-            Log.Warn("session: " + LastError);
-            State = Phase.Idle;
-            return;
+            case LobbyKeeper.Did.In when State == Phase.CreatingLobby: OnLobbyCreated(); break;
+            case LobbyKeeper.Did.In when State == Phase.JoiningLobby: OnLobbyEntered(); break;
+            case LobbyKeeper.Did.Refused: OnLobbyRefused(); break;
+            case LobbyKeeper.Did.Back: ShowLobby(); break;
         }
-        Lobby = lobby;
-        // Other versions of the mod, the original's too, look at "qcmp" and "proto" and then show their player "version": these stay.
-        Steam.SetLobbyData(lobby, "qcmp", "1");
-        Steam.SetLobbyData(lobby, "proto", Net.ProtocolVersion.ToString());
-        Steam.SetLobbyData(lobby, "version", Mod.VersionAndHome);
-        Steam.SetLobbyData(lobby, "host_name", MyName);
-        Steam.SetLobbyData(lobby, "host_id", Steam.MySteamId.ToString());
-        Steam.SetRichPresence("connect", $"+connect_lobby {lobby}");
-        Steam.SetRichPresence("status", Tr("Hosting a multiplayer game"));
-        // Steam takes whoever loses the connection out of the lobby, but here their place may still be kept.
-        var t = new SteamTransport { Allow = who => Lobby != 0 && (Steam.LobbyMembers(Lobby).Contains(who) || Net?.Has(who) == true) };
-        Start(new Net(t, true, 0, MyName));
-        State = Phase.Hosting;
-        HostSteamId = Steam.MySteamId;
-        Log.Info($"session: hosting Steam lobby {lobby}");
+        TellLobby();
     }
 
-    private static void OnLobbyEntered(bool failed, byte[] data)
+    /// <summary>In the Steam friends list: what "Join game" on us leads to.</summary>
+    private static void ShowLobby()
     {
-        // LobbyEnter_t { uint64 m_ulSteamIDLobby; uint32 m_rgfChatPermissions; bool m_bLocked; uint32 m_EChatRoomEnterResponse; }
-        ulong lobby = BitConverter.ToUInt64(data, 0);
-        int response = BitConverter.ToInt32(data, 16);
-        if (failed || response != 1 || lobby == 0)
+        Steam.SetRichPresence("connect", $"+connect_lobby {Lobby}");
+        Steam.SetRichPresence("status", State == Phase.Hosting ? Tr("Hosting a multiplayer game") : Trf($"Playing with {HostName}"));
+    }
+
+    /// <summary>Host: whoever is in the world hears once which lobby this game has, and again when it is another one: their own friends find the
+    /// game by them.</summary>
+    private static void TellLobby()
+    {
+        if (!Findable || Net is not { } net) return;
+        foreach (var peer in net.Peers.Values)
         {
-            LastError = response switch
+            if (!peer.HasWorld) peer.ToldLobby = 0; // it may have a new connection, and what was on its way in the old one is lost
+            else if (!peer.Away && peer.ToldLobby != Lobby)
             {
-                2 => Tr("That game doesn't exist any more"),
+                peer.ToldLobby = Lobby;
+                net.SendEventTo(peer.Id, [(byte)Ev.Lobby, .. BitConverter.GetBytes(Lobby)]);
+            }
+        }
+    }
+
+    /// <summary>Client: Ev.Lobby. Only for a game that we joined by Steam.</summary>
+    public static void LobbyMoved(BinaryReader r)
+    {
+        if (State == Phase.Client) Lobbies.Moved(r.ReadUInt64());
+    }
+
+    private static void OnLobbyCreated()
+    {
+        Start(new Net(new SteamTransport { Allow = Lobbies.LetsIn }, true, 0, MyName));
+        State = Phase.Hosting;
+        HostSteamId = Steam.MySteamId;
+        ShowLobby();
+        Log.Info($"session: hosting Steam lobby {Lobby}");
+    }
+
+    private static void OnLobbyRefused()
+    {
+        const string offline = "offline"; // as Steam itself calls it, in every language
+        LastError = !Steam.Online ? Trf($"Steam isn't available ({offline}), but you can play over an IP address.")
+            : State == Phase.CreatingLobby ? Trf($"Couldn't create a Steam lobby (result {Lobbies.Result})") : Lobbies.Why switch
+        {
+            LobbyKeeper.Reason.NoGame => Tr("That friend isn't hosting a multiplayer game"),
+            LobbyKeeper.Reason.OtherVersion => OtherVersion(Tr("The host"), Net.CleanName(Lobbies.Version)),
+            LobbyKeeper.Reason.HostLeft => Tr("The host isn't there: they stopped hosting, or Steam lost them for a moment. If they are still playing, try again in a minute."),
+            _ => Lobbies.Result switch
+            {
+                LobbyAnswer.Gone => Tr("That game doesn't exist any more"),
                 4 => Tr("That game is full"),
                 5 => Tr("Steam said no (error)"),
-                _ => Trf($"Couldn't join that game (response {response})"),
-            };
-            Log.Warn("session: " + LastError);
-            State = Phase.Idle;
-            return;
-        }
-        Lobby = lobby;
-        if (Steam.LobbyData(lobby, "qcmp") != "1")
-        {
-            Leave();
-            LastError = Tr("That friend isn't hosting a multiplayer game");
-            return;
-        }
-        var proto = Steam.LobbyData(lobby, "proto");
-        if (proto != Net.ProtocolVersion.ToString())
-        {
-            Leave();
-            var v = Net.CleanName(Steam.LobbyData(lobby, "version"));
-            LastError = OtherVersion(Tr("The host"), v);
-            Log.Warn("session: " + LastError);
-            return;
-        }
-        HostSteamId = Steam.LobbyOwner(lobby);
-        // The host who made the lobby must still own it: if it left, Steam handed the lobby to another player.
-        if (ulong.TryParse(Steam.LobbyData(lobby, "host_id"), out var hostId) && hostId != HostSteamId)
-        {
-            Leave();
-            LastError = Tr("That game has ended (the host left)");
-            return;
-        }
-        var name = Log.Private(Net.CleanName(Steam.LobbyData(lobby, "host_name")));
+                var response => Trf($"Couldn't join that game (response {response})"),
+            },
+        };
+        Log.Warn("session: " + LastError);
+        State = Phase.Idle;
+    }
+
+    private static void OnLobbyEntered()
+    {
+        HostSteamId = Lobbies.Host;
+        var name = Log.Private(Net.CleanName(Steam.LobbyData(Lobby, "host_name")));
         if (name.Length > 0) HostName = name;
         SavesForJoining(byIp: false);
-        Steam.SetRichPresence("connect", $"+connect_lobby {lobby}");
-        Steam.SetRichPresence("status", Trf($"Playing with {HostName}"));
         Start(new Net(new SteamTransport(), false, HostSteamId, MyName));
         State = Phase.Client;
-        Log.Info($"session: in lobby {lobby}, host {HostSteamId} ({HostName}); saves -> {SaveRedirect}");
+        ShowLobby();
+        Log.Info($"session: in lobby {Lobby}, host {HostSteamId} ({HostName}); saves -> {SaveRedirect}");
     }
 
     // ---------------------------------------------------------------- control port
@@ -513,6 +511,7 @@ internal static partial class Session
             case "mp_join": Join(ulong.Parse(req.GetProperty("lobby").GetString()!), "test"); break;
             case "mp_leave": Leave(); break;
             case "mp_invite": Invite(); break;
+            case "mp_lose_lobby": if (Lobby != 0) Steam.LeaveLobby(Lobby); break; // as if Steam had taken us out of it, and hadn't said so
             case "mp_host_ip": HostByIp(); break;
             case "mp_start":
                 // {"cmd":"mp_start","role":"steam","port":1234,"host":"127.0.0.1"}: as if the game had just started with these in qcmp.ini
@@ -558,8 +557,11 @@ internal static partial class Session
         w.WriteString("lobby", Lobby.ToString());
         if (Lobby != 0)
         {
-            w.WriteString("lobby_qcmp", Steam.LobbyData(Lobby, "qcmp"));
-            w.WriteNumber("lobby_members", Steam.LobbyMembers(Lobby).Count);
+            w.WriteBoolean("lobby_in", Lobbies.In);
+            w.WriteStartObject("lobby_data");
+            foreach (var key in new[] { "qcmp", "proto", "version", "host_name", "host_id" }) w.WriteString(key, Steam.LobbyData(Lobby, key));
+            w.WriteEndObject();
+            w.WriteNumber("lobby_members", Steam.LobbyMembers(Lobby));
         }
         w.WriteString("host", HostSteamId.ToString());
         w.WriteString("pending", PendingLobby.ToString());

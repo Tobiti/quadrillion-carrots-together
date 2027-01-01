@@ -77,6 +77,7 @@ JOBS = {
     "emotecheck": ([], project("emotecheck")),
     "tallycheck": ([], project("tallycheck")),
     "avatarcheck": (["mod"], project("avatarcheck", str(qc.BUILD / "qcmp" / "qcmp.dll"))),
+    "lobbycheck": ([], project("lobbycheck")),
     "updatecheck": ([], project("updatecheck")),
     "modcheck": ([], cmd("modcheck")),
     "hookcheck": (["proxy"], cmd("hookcheck")),

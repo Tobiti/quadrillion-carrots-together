@@ -153,9 +153,15 @@ and takes out what isn't so any more.
   requested again instead (its copy on disk is stale).
 - Tests that share their games run with `hold` 0. One about a crashed host needs `_tune(ctl, hold=120)` to be like a real game.
 - For the tests: `sim_loss` only loses what one game sends. To cut a line both ways, tune both.
-- Steam: lobby data `host_id`; clients leave when the host says goodbye, or leaves the lobby and isn't connected
-  any more (Steam also takes whoever loses the connection out of it), and refuse a lobby whose
-  owner isn't its host. `Application.Quit` is hooked to say goodbye.
+- Steam takes whoever loses the connection out of the lobby and doesn't put them back. If others are in it, one of them owns it then; with
+  the last one it ends. So `Lobby.cs` puts the host back into the same one, or makes a new one and tells the friends (`Ev.Lobby`). Who joins
+  checks that `host_id` is a member, not that it is the owner. Clients leave when the host says goodbye, or can't be reached and has been
+  missing from the lobby for 60 s. `Application.Quit` is hooked to say goodbye.
+- Only a lobby's owner can set its data. After the host is back in a lobby that a friend owns, the host can't change it any more.
+- The game calls `SteamAPI.Init` once at its start and never again (`SteamRuntimeModule.InitializeAsync`). If Steam wasn't there then, the
+  game has to be started again. By that code the same goes for a Steam that was closed meanwhile (not tried).
+- Steam's documentation says `m_bKickedDueToDisconnect` is unused, its header says it is always true: don't rely on it.
+- `mp_lose_lobby` (control port) leaves the lobby behind the mod's back, to try all this with one account.
 - A friend whose host stopped can host that world from the pause menu, without loading it again: then only `SessionEnds` and
   `SessionStarts` (Forget.cs) come in between. Until 1.0.2.4 `FlungElsewhere` was left over there, and nobody could sell those carrots.
 - Steam takes every program that a game starts for a part of it (`logs/gameprocess_log.txt` in Steam's folder: "adding PID ... as a tracked
