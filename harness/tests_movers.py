@@ -86,7 +86,7 @@ def test_flight(keep: bool = False) -> bool:
             taker.call("teleport", pos=[at[0] - 1.5, at[1] + 0.5, at[2]])
             taker.call("look", yaw=90.0, pitch=55.0)
             time.sleep(1.0)
-            Pad(taker).use_tool(lambda: _flight(taker, at)["lying"] < before)
+            Pad(taker).dig(lambda: _flight(taker, at)["lying"] < before)
             time.sleep(1.5)
             a = _flight(taker, at)
             _log(f"{who} picked up {before - a['lying']} landed carrots with the tool")

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import qc
 import winshot
-from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _converge, _in_gameplay, _log, _new_game, _stand_up, _world
+from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _converge, _in_gameplay, _log, _new_game, _skip, _stand_up, _world
 
 
 def _net(ctl) -> dict:
@@ -546,9 +546,12 @@ def test_setup(keep: bool = False) -> bool:
         left = sorted(str(p.relative_to(tmp / "QCMP")).replace("\\", "/") for p in (tmp / "QCMP").rglob("*") if p.is_file())
         ok &= _check(left == ["client-save/Game/World.bin", "mods/mine.zip"], f"the player's zips stay, the loader's own files go: {left}")
 
-        r = _setup("/S", "/find", log=log)
-        found = [ln for ln in log.read_text().splitlines() if "game: " in ln]
-        ok &= _check(r == 0 and found and found[-1].lower().endswith(str(qc.GAME_DIR).lower()), f"finds the game through Steam: {found[-1:] }")
+        if qc.EXE.exists():
+            r = _setup("/S", "/find", log=log)
+            found = [ln for ln in log.read_text().splitlines() if "game: " in ln]
+            ok &= _check(r == 0 and found and found[-1].lower().endswith(str(qc.GAME_DIR).lower()), f"finds the game through Steam: {found[-1:] }")
+        else:
+            _skip(f"that the setup finds the game through Steam: there is no game in {qc.GAME_DIR}")
         ok &= _check(_setup("/S", f"/D={tmp / 'nope'}", "/noregistry", log=log) == 1, "a folder without the game is refused")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e}")

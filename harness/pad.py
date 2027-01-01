@@ -7,7 +7,7 @@ import time
 
 EYES = 1.6          # m above the player's position
 DEAD, FULL = 0.125, 0.925  # the Input System's default dead zone: below that a stick does nothing, above it all it can
-AIRBORNE, USING, CROUCHED = 16, 8, 2  # the player's flags
+AIRBORNE, CROUCHED = 16, 2  # the player's flags
 
 
 def _stick(x: float, y: float) -> list:
@@ -47,21 +47,6 @@ class Pad:
     def press(self, button: str, ms: int = 80) -> None:
         self.hold(ms, [button]) if button != "rt" else self.hold(ms, rt=1)
         time.sleep(ms / 1000 + 0.08)  # the game has to see that it is let go, too
-
-    def use_tool(self, done, timeout: float = 25) -> bool:
-        """Uses the tool on what the player looks at until done(). Bare hands do one hit a press until an upgrade is bought
-        (ToolStats.HoldToHarvest), other tools work while the trigger is held: both in turns."""
-        end = time.time() + timeout
-        while time.time() < end:
-            for _ in range(15):
-                self.press("rt")
-            if done():
-                return True
-            self.hold(1500, rt=1)
-            time.sleep(1.6)
-            if done():
-                return True
-        return False
 
     def pause_menu(self, want: bool) -> bool:
         """Opens the pause menu or closes it."""
@@ -140,6 +125,21 @@ class Pad:
         ahead = math.radians(yaw)
         return self.hold(300, buttons, left=(math.sin(ahead), math.cos(ahead)),
                          right=(max(-1.0, min(1.0, yaw / self.speed[0] * 4)), 0))["player"]
+
+    def dig(self, done, timeout: float = 25) -> bool:
+        """Uses the tool until done(): bare hands pull with every press, other tools while RT is held, so both in turns."""
+        end = time.time() + timeout
+        while time.time() < end:
+            for _ in range(15):
+                self.hold(60, rt=1)
+                time.sleep(0.12)
+            if done():
+                return True
+            self.hold(2500, rt=1)
+            time.sleep(2.6)
+            if done():
+                return True
+        return False
 
 
 def all_off(*ctls) -> None:

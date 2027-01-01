@@ -1,0 +1,62 @@
+# Builds the mod and the setup and runs every check that needs no game (harness/checks.py), for every push and every pull request.
+# release.yml runs it too, and publishes the files that were built and checked here. There is no game on GitHub's PCs, so nothing
+# in them can come from it.
+name: Checks
+
+on:
+  push:
+    branches: ['**'] # not for tags: release.yml does those
+  pull_request:
+  workflow_call:
+    inputs:
+      for_release:
+        description: Keep the setup and the zips for the release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      # Actions are named by their commit: a tag can be moved to other code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Pillow, for the checks that look at windows
+        run: python -m pip install --only-binary=pillow pillow==13.0.0
+
+      - name: Build and check
+        run: python harness/checks.py
+
+      - name: Keep what the checks said
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checks-output
+          path: runs/
+          retention-days: 14
+
+      - name: Keep the files of the release
+        if: inputs.for_release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            build/QCMP-Setup.exe
+            build/QCMP-Setup-*.zip
+            build/QCMP-mod.zip
+          if-no-files-found: error
+          retention-days: 14

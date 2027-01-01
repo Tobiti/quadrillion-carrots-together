@@ -1,7 +1,7 @@
 """Quadrillion Carrots multiplayer mod: deploy + test harness.
 
 Usage (from the repo root):
-  python harness/qc.py build              # build proxy + mod
+  python harness/qc.py build              # build proxy + mod + setup, or only the parts named: build proxy mod
   python harness/qc.py deploy             # copy mod into the game folder (backs up anything replaced)
   python harness/qc.py undeploy           # remove the mod, restore backups
   python harness/qc.py package            # build/QCMP-mod.zip for players (unzip into the game folder);
@@ -70,17 +70,23 @@ VS_INSTALLER = r"C:\Program Files (x86)\Microsoft Visual Studio\Installer"
 
 # ---------------------------------------------------------------- build / deploy
 
-def build() -> None:
+PARTS = ("proxy", "mod", "setup")
+
+
+def build(parts: tuple | list = PARTS) -> None:
     env = dict(os.environ)
     env["PATH"] = env["PATH"] + os.pathsep + VS_INSTALLER
-    subprocess.run(["cmd", "/c", str(ROOT / "src" / "proxy" / "build.cmd")], check=True, env=env)
-    subprocess.run([str(DOTNET), "publish", str(ROOT / "src" / "qcmp" / "qcmp.csproj"), "-c", "Release",
-                    "-o", str(BUILD / "qcmp"), "--nologo", "-v", "q"], check=True, env=env)
-    mod_zip()  # the setup embeds it, so the setup comes last
-    subprocess.run([str(DOTNET), "publish", str(ROOT / "src" / "installer" / "installer.csproj"), "-c", "Release",
-                    "-o", str(BUILD / "installer"), "--nologo", "-v", "q"], check=True, env=env)
-    shutil.copy2(BUILD / "installer" / "QCMP-Setup.exe", SETUP)
-    print(f"build ok (mod {mod_version()}, {SETUP})")
+    if "proxy" in parts:
+        subprocess.run(["cmd", "/c", str(ROOT / "src" / "proxy" / "build.cmd")], check=True, env=env)
+    if "mod" in parts:
+        subprocess.run([str(DOTNET), "publish", str(ROOT / "src" / "qcmp" / "qcmp.csproj"), "-c", "Release",
+                        "-o", str(BUILD / "qcmp"), "--nologo", "-v", "q"], check=True, env=env)
+    if "setup" in parts:
+        mod_zip()  # the setup embeds it, so the setup comes last
+        subprocess.run([str(DOTNET), "publish", str(ROOT / "src" / "installer" / "installer.csproj"), "-c", "Release",
+                        "-o", str(BUILD / "installer"), "--nologo", "-v", "q"], check=True, env=env)
+        shutil.copy2(BUILD / "installer" / "QCMP-Setup.exe", SETUP)
+    print(f"build ok (mod {mod_version()}, {SETUP if 'setup' in parts else ' '.join(parts)})")
 
 
 def mod_version() -> str:
@@ -548,7 +554,7 @@ def _run_tests(names: list[str] | None, log: Path, group: int = 0, saves_copy: P
         for line in proc.stdout:
             f.write(line)
             f.flush()
-            if "=====" in line or "RESULT" in line or "FAIL" in line or "SUMMARY" in line:
+            if any(word in line for word in ("=====", "RESULT", "FAIL", "SKIPPED", "SUMMARY")):
                 print(line.rstrip() + (f"   (group {group})" if group else "") + "\n", end="", flush=True)  # in one piece: the other group prints too
         return proc.wait()
 
@@ -676,7 +682,8 @@ def suite(names: list[str] | None, build_first: bool, two_groups: bool = False, 
 def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("build")
+    p = sub.add_parser("build")
+    p.add_argument("parts", nargs="*", default=PARTS, help="only these, of proxy, mod and setup (which contains the other two)")
     sub.add_parser("deploy")
     sub.add_parser("undeploy")
     sub.add_parser("package")
@@ -708,7 +715,9 @@ def main() -> None:
     a = ap.parse_args()
 
     if a.cmd == "build":
-        build()
+        if unknown := set(a.parts) - set(PARTS):
+            ap.error(f"no such part: {' '.join(unknown)}")
+        build(a.parts)
     elif a.cmd == "deploy":
         with test_lock("deploy"):
             deploy()

@@ -110,7 +110,7 @@ SKIPPED: list[str] = []  # of the test that runs
 def _skip(what: str) -> None:
     """There is nothing to test that with, or it was done in another way: the results say so instead of passing over it."""
     SKIPPED.append(what)
-    _log(f"skipped: {what}")
+    _log(f"SKIPPED: {what}")
 
 
 def _dist(a, b) -> float:
@@ -422,7 +422,7 @@ def test_tool(keep: bool = False) -> bool:
             # The starting hand pulls one carrot slowly; keep going in bursts until one comes out.
             after = before
             if ctl is c:
-                Pad(c).use_tool(lambda: sum(m["collected"] for m in c.call("carrots")["managers"]) > before)
+                Pad(c).dig(lambda: sum(m["collected"] for m in c.call("carrots")["managers"]) > before)
                 time.sleep(1.5)
                 after = sum(m["collected"] for m in ctl.call("carrots")["managers"])
             else:
