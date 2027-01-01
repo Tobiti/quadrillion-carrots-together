@@ -196,7 +196,7 @@ internal static unsafe class Chat
             bool free = inWorld && net!.Connected && (CursorLocked() || Emotes.WheelOpen);
             _canOpen = free && Tweaks.ChatOn;
             Emotes.SetFree(free && !_open);
-            Emotes.PadTick();
+            Emotes.PadTick(typing: _open);
             Emotes.PointTick(_hwnd, Mod.InGameplay && !panelOpen); // also when the session has just ended
             _walking = Mod.InGameplay && !panelOpen && !_open && CursorLocked();
             if (_canOpen && !_hinted) { _hinted = true; Notice(Tr("Press Enter to chat.")); }
@@ -408,6 +408,7 @@ internal static unsafe class Chat
         w.WriteBoolean("hooked", _hwnd != 0);
         w.WriteBoolean("broken", _broken);
         w.WriteBoolean("input_off", _devicesOff);
+        w.WriteBoolean("actions_off", Controller.GameIsOff);
         w.WriteBoolean("can_open", _canOpen);
         w.WriteString("draft", _draft);
         w.WriteString("input_text", Menu.ChatInputText); // what the typing line shows ("" once it's closed)

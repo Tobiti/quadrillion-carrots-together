@@ -15,8 +15,8 @@ names, when that has a higher version. `harness/` drives two copies of the game 
    `python harness/qc.py undeploy` puts everything back). By hand: put `version.dll` next to
    `Quadrillion_Carrots.exe` and `qcmp.dll` + `qcmp.ini` into a `QCMP` folder beside it.
 3. `python harness/qc.py build` also makes `build/QCMP-Setup.exe` (src/installer);
-   `python harness/qc.py package` makes `build/QCMP-mod.zip` for players. Deploying over a settings file from
-   before Steam multiplayer (it had `role = off`) upgrades it and keeps the old one as `qcmp.ini.old`.
+   `python harness/qc.py package` makes `build/QCMP-mod.zip` for players. Neither touches a `qcmp.ini` that is there: when the mod starts, it adds the settings
+   of `dist/qcmp.ini` that the player's own doesn't have (`OldFiles.Settings`). So a new setting needs its lines there, and no more.
 4. Releasing: change `VERSION` (MAJOR.MINOR.PATCH, in a fork a fourth number: see below), add a `CHANGELOG.md` entry, build, test, package, commit and
    tag `v<version>`. Pushing the tag to GitHub builds the setup and the zip there and publishes them as a Release
    with that version's changelog (`.github/workflows/release.yml`). The mod, the setup and Windows' Installed apps all take the version from that file. Bump
@@ -96,7 +96,7 @@ The mod gives each test game a controller of its own for that (`{"cmd":"pad"}`, 
 `python harness/padplay.py MINUTES SEED` has three players play by controller only and compares their worlds after every round, as
 `harness/soak.py` does for players who do far more, but by commands.
 `dotnet run -c Release --project harness/emotecheck` checks their messages and thousands of cut-off gifts without the game,
-the emotes that mods bring, and that files of older versions (`OldFiles.cs`) keep everyone's inventory. `test modemotes` plays
+the emotes that mods bring, and that files of older versions (`OldFiles.cs`) keep everyone's inventory and settings. `test modemotes` plays
 mods' emotes with two players: the wheel's pages, sounds, messages between mods.
 `test avatar` checks the other player's figure (walk, crouch, jump, pulling, held tools) and saves screenshots of each pose.
 `test worlds` has the host change worlds under a friend and a friend start one of their own while waiting, `test handover`

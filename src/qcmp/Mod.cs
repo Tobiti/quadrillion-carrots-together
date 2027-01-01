@@ -30,11 +30,11 @@ public static unsafe class Mod
         .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Mod).Assembly)?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
     /// <summary>Where this mod is on GitHub: OWNER/NAME, from the REPOSITORY file.</summary>
-    private static readonly string Repository = ReadRepository();
-    private static string ReadRepository()
+    private static readonly string Repository = Resource("REPOSITORY").Trim();
+    private static string Resource(string name)
     {
-        using var r = new StreamReader(typeof(Mod).Assembly.GetManifestResourceStream("REPOSITORY")!);
-        return r.ReadToEnd().Trim();
+        using var r = new StreamReader(typeof(Mod).Assembly.GetManifestResourceStream(name)!);
+        return r.ReadToEnd();
     }
     /// <summary>Where players get it. The original's setup brings the original's version, and the two don't play together.</summary>
     public static string Home => "github.com/" + Repository;
@@ -62,6 +62,7 @@ public static unsafe class Mod
             _modDir = modDir;
             _cfg = Config.Load(modDir);
             Log.Init(modDir, _cfg.Tag);
+            if (UpdateSettings(Path.Combine(modDir, "qcmp.ini"))) _cfg = Config.Load(modDir);
             Log.Info($"QCMP {Version} starting (protocol {Net.ProtocolVersion}), {_cfg}");
             if (_cfg.Warning.Length > 0) Log.Warn(_cfg.Warning);
             Net.TimeoutMs = _cfg.TimeoutSec * 1000;
@@ -83,6 +84,12 @@ public static unsafe class Mod
             TellNotStarted(NormalSaves());
             return 1;
         }
+    }
+
+    private static bool UpdateSettings(string ini)
+    {
+        try { return OldFiles.Settings(ini, Resource("qcmp.ini")); }
+        catch (Exception e) { Log.Error("the settings stay as they are", e); return false; }
     }
 
     /// <summary>The game runs without us: nothing sends its saves elsewhere, so it must be able to write them where it always does.

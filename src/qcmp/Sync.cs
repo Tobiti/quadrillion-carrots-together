@@ -407,6 +407,7 @@ internal static unsafe partial class Sync
                 }
                 return true;
             case "carrots":
+                if (req.TryGetProperty("unreadable", out var unreadable)) UnreadableForTest = unreadable.GetBoolean();
                 if (req.TryGetProperty("near", out var near))
                     WriteCarrots(w, near.ReadVec(), req.TryGetProperty("radius", out var rad) ? rad.GetSingle() : 20f);
                 else WriteCarrots(w);

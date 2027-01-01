@@ -273,11 +273,12 @@ internal static unsafe class Emotes
     private static bool _padBroken;
 
     /// <summary>Every frame, after SetFree. A controller sends the window no messages, so it is asked, but only while the wheel can be
-    /// opened or was opened with it.</summary>
-    public static void PadTick()
+    /// opened or was opened with it. typing: in the chat or a box. The game gets nothing of the controller then either, and B is Esc:
+    /// without it, somebody with only a controller would be stuck.</summary>
+    public static void PadTick(bool typing)
     {
-        bool mine = _open && _byPad;
-        if (_padBroken || OpenButton < 0 || !mine && !Controller.GameIsOff && (_open || !_free)) { PadKeys.Forget(); return; }
+        bool mine = _open && _byPad, off = typing || Controller.GameIsOff;
+        if (_padBroken || !off && (OpenButton < 0 || !mine && (_open || !_free))) { PadKeys.Forget(); return; }
         try
         {
             long now = Environment.TickCount64;
@@ -289,8 +290,13 @@ internal static unsafe class Emotes
                 Controller.GameBack();
                 return;
             }
-            var down = Controller.Down(pad, OpenButton, all: mine || Controller.GameIsOff);
-            switch (PadKeys.Step(mine, down, now))
+            var down = Controller.Down(pad, OpenButton, all: mine || off);
+            var act = PadKeys.Step(mine || typing, down, now);
+            if (typing)
+            {
+                if (act == PadWheel.Act.Close && (down & PadWheel.Keys.Close) != 0) Chat.Close();
+            }
+            else switch (act)
             {
                 case PadWheel.Act.Open when _free && Controller.PlayerWalks():
                     if (Node.Question != null) _picked = Accept;
@@ -302,9 +308,10 @@ internal static unsafe class Emotes
                 case PadWheel.Act.Before: Turn(-1); break;
                 case PadWheel.Act.Next: Turn(1); break;
             }
-            if (!(_open && _byPad) && !Controller.GameIsOff) return;
+            if (!(_open && _byPad) && !off) return;
             var (x, y) = Controller.Stick(pad);
-            if (_open && _byPad)
+            if (typing) Controller.KeepGameOff();
+            else if (_open && _byPad)
             {
                 Controller.KeepGameOff();
                 if (PadWheel.Slice(x, y, Slices) is int slice) _point = slice < OnPage.Length ? slice : Empty;

@@ -136,23 +136,10 @@ def deploy() -> None:
         manifest["created"].append("steam_appid.txt")
         print("created steam_appid.txt (lets the exe start without relaunching through Steam)")
     ini = qdir / "qcmp.ini"
-    template = (ROOT / "dist" / "qcmp.ini").read_text()
-    if not ini.exists():
+    if not ini.exists():  # else it is the player's: the mod adds what is new in it when it starts (OldFiles.Settings)
         shutil.copy2(ROOT / "dist" / "qcmp.ini", ini)
         manifest["created"].append(str(ini.relative_to(GAME_DIR)))
-    else:
-        old = ini.read_text()
-        new = upgrade_ini(old, template)
-        if new != old:
-            shutil.copy2(ini, ini.with_name("qcmp.ini.old"))
-            if "QCMP\\qcmp.ini.old" not in manifest["created"]:
-                manifest["created"].append("QCMP\\qcmp.ini.old")
-            ini.write_text(new)
-            print("upgraded QCMP/qcmp.ini to the current settings file (Steam multiplayer on; old one in qcmp.ini.old)")
     MANIFEST.write_text(json.dumps(manifest, indent=2))
-
-
-INI_KEYS = ("role", "host", "port", "name", "control_port", "join", "save_dir")
 
 
 def parse_ini(text: str) -> dict:
@@ -164,27 +151,6 @@ def parse_ini(text: str) -> dict:
         k, v = line.split("=", 1)
         values[k.strip().lower()] = v.strip()
     return values
-
-
-def upgrade_ini(old: str, template: str) -> str:
-    """Settings files written before Steam multiplayer (header "# role: off | host | client") defaulted to
-    role = off and name = Player, which hide the Multiplayer panel and the Steam name. Rewrite them from the
-    current template, keeping what the player chose (UDP host/client, address, port, name, ...)."""
-    if "# role: off | host | client" not in old:
-        return old  # current format: the player's own file, leave it alone
-    keep = parse_ini(old)
-    if keep.get("role", "off").lower() == "off":
-        keep.pop("role", None)  # the old default, not a choice
-    if keep.get("name") == "Player":
-        keep.pop("name", None)
-    out = []
-    for line in template.splitlines():
-        s = line.strip()
-        key = s.lstrip("#").split("=", 1)[0].strip().lower() if "=" in s else ""
-        if key in INI_KEYS and key in keep and (not s.startswith("#") or key == "save_dir"):
-            line = f"{key} = {keep[key]}"
-        out.append(line)
-    return "\n".join(out) + "\n"
 
 
 PACKAGE = BUILD / "QCMP-mod.zip"
@@ -237,7 +203,8 @@ def undeploy() -> None:
         print("nothing deployed")
         return
     manifest = json.loads(MANIFEST.read_text())
-    for rel in manifest["created"]:
+    kept = (GAME_DIR / "QCMP").glob("qcmp.ini.*old") if r"QCMP\qcmp.ini" in manifest["created"] else []
+    for rel in [*manifest["created"], *(p.relative_to(GAME_DIR) for p in kept)]:
         p = GAME_DIR / rel
         if p.exists():
             p.unlink()

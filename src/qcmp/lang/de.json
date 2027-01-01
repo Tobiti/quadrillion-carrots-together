@@ -39,6 +39,7 @@
  "Press a key": "Taste drücken",
  "Not that one": "Diese nicht",
  "Carrots of a field that got lost on the way: {0}. They count as sold, so the field can finish.": "Unterwegs verloren gegangene Karotten eines Feldes: {0}. Sie gelten als verkauft, damit das Feld abgeschlossen werden kann.",
+ "The mod can't compare the carrots with the other players' any more. If some are missing, or only you see them, go back to the main menu and into this world again.": "Die Mod kann die Karotten nicht mehr mit denen der anderen Spieler vergleichen. Fehlen welche oder siehst nur du sie, geh ins Hauptmenü und dann wieder in diese Welt.",
  "This isn't the host's world: going back to load it.": "Das ist nicht die Welt des Hosts: Das Spiel geht zurück, um sie zu laden.",
  "Only the host can pull this lever.": "Nur der Host kann diesen Hebel ziehen.",
  "The lever changed the whole world: the others load it again now.": "Der Hebel hat die ganze Welt verändert: Die anderen laden sie jetzt neu.",

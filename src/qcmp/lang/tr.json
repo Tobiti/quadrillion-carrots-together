@@ -39,6 +39,7 @@
  "Press a key": "Bir tuşa bas",
  "Not that one": "Bu tuş olmaz",
  "Carrots of a field that got lost on the way: {0}. They count as sold, so the field can finish.": "Bir tarladan yolda kaybolan havuç sayısı: {0}. Tarla tamamlanabilsin diye satılmış sayılırlar.",
+ "The mod can't compare the carrots with the other players' any more. If some are missing, or only you see them, go back to the main menu and into this world again.": "Mod, havuçları artık diğer oyuncularınkilerle karşılaştıramıyor. Eksik olan varsa ya da bazılarını yalnızca sen görüyorsan ana menüye dön ve bu dünyaya yeniden gir.",
  "This isn't the host's world: going back to load it.": "Bu, kurucunun dünyası değil: onu yüklemek için geri dönülüyor.",
  "Only the host can pull this lever.": "Bu kolu yalnızca kurucu çekebilir.",
  "The lever changed the whole world: the others load it again now.": "Kol tüm dünyayı değiştirdi: diğerleri dünyayı şimdi yeniden yüklüyor.",

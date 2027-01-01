@@ -707,6 +707,13 @@ def test_carrotcheck(keep: bool = False) -> bool:
             r = ctl.call("carrots", timeout_ms=15000)
             _log(f"{who}: {({k: r[k] for k in ('looks', 'look_ms', 'look_worst_ms', 'blocks_asked', 'blocks_sent')})}")
             ok &= _check(r["look_ms"] < 2, f"{who}: a look takes {r['look_ms']} ms")
+
+        # If the game's own list can't be read any more, the check gives up after ten tries. The player has to hear of it, once.
+        c.call("carrots", unreadable=True)
+        said = lambda: [ln for ln in c.call("chat_state")["chat"]["lines"] if "can't compare the carrots" in ln["text"]]
+        ok &= _check(bool(_wait(said, 40)), "the client's list can't be read: the player is told that the check is off")
+        time.sleep(15)
+        ok &= _check(len(said()) == 1 and not [ln for ln in h.call("chat_state")["chat"]["lines"] if "can't compare" in ln["text"]], "once, and the host isn't")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e!r}")
         ok = False

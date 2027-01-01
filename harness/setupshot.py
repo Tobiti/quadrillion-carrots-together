@@ -226,12 +226,15 @@ def main(out: Path) -> int:
         s.click(PRIMARY)
         done(s)
         check(s.text(STATUS).startswith("Done!") and dll.exists(), "installs it")
+        ini = game / "QCMP" / "qcmp.ini"
+        check(ini.read_bytes() == (qc.ROOT / "dist" / "qcmp.ini").read_bytes(), "with its settings")
+        ini.write_bytes(mine_ini := "role = off\nname = Möhre\n".encode())
         check(s.text(PRIMARY) == "Repair" and s.enabled(REMOVE), "then offers to repair or uninstall")
         s.picture(out / "2-installed.png")
         dll.write_bytes(b"broken")
         s.click(PRIMARY)
         s.wait(lambda: dll.stat().st_size > 1000 and s.enabled(PRIMARY), "the repair")
-        check(True, "repairs a broken file")
+        check(ini.read_bytes() == mine_ini, "repairs a broken file, and leaves the player's settings alone")
 
     nothing = GitHub(answer=(404, '{"message": "Not Found"}'))
     for other, offer in (("0.9.9", "Update to"), (newer, "Install")):  # an older one, and one of another project that counts on its own

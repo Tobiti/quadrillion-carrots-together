@@ -92,7 +92,7 @@ def above(a: int, b: int) -> bool:
 # ---------------------------------------------------------------- the check's side
 
 class Game:
-    def __init__(self, scratch: Path, what: str = "", assembly: bytes | None = None, mod: bytes | None = None, folder: bool = True, locked: bool = False, setup: bool = False, **env):
+    def __init__(self, scratch: Path, what: str = "", assembly: bytes | None = None, mod: bytes | None = None, folder: bool = True, locked: bool = False, setup: bool = False, ini: str = "", **env):
         self.dir = Path(tempfile.mkdtemp(dir=scratch))
         shutil.copy2(qc.BUILD / "version.dll", self.dir)
         if folder:
@@ -100,6 +100,8 @@ class Game:
         if mod:
             (self.dir / "QCMP" / "qcmp.dll").write_bytes(mod)
         self.lock = k.CreateFileW(str(self.dir / "QCMP" / "qcmp.ini"), 0x40000000, 0, None, 1, 0, None) if locked else None
+        if ini:
+            (self.dir / "QCMP" / "qcmp.ini").write_text(ini)
         if setup:
             (self.dir / "QCMP" / "QCMP-Setup.exe").write_bytes(b"")
         if assembly:
@@ -227,6 +229,15 @@ def main(pictures: Path | None) -> int:
             check(g.text() == told("de", UPDATED) + "\n\n" + told("de", "You get it with").replace("{0}", "github.com/" + qc.repository()) and g.once(),
                   "another build of the game: only told that, and where there is a newer version")
             picture(g, "updated-by-hand-de")
+        with Game(scratch, "", other, mod, ini="role = off\nname = Player\n# role: off | host | client\nhost = 10.1.2.3\n") as g:
+            check(g.text().startswith(UPDATED), "a qcmp.ini from before Steam multiplayer: its role = off was nobody's choice, so this is told")
+            now = (g.dir / "QCMP" / "qcmp.ini").read_text()
+            check("\nrole = steam\n" in now and "\nhost = 10.1.2.3\n" in now and "\nupdate_check = 1\n" in now and len(list((g.dir / "QCMP").glob("qcmp.ini.*.old"))) == 1, "the mod made a new one of it and kept the old")
+            check("role=steam host=10.1.2.3" in g.log().read_text(encoding="utf-8"), "and goes by it at once")
+        with Game(scratch, "", other, mod, ini="role = steam\nport = 4321\n", ROLE="off") as g:
+            g.said("loader")
+            now = (g.dir / "QCMP" / "qcmp.ini").read_text()
+            check(now.startswith("role = steam\nport = 4321\n\n# New since") and "emote_button = dpad_up" in now and "\nport = 1234" not in now, "a qcmp.ini of an older version gets the settings that are new")
         for answer, c in ((6, "de"), (7, "en")):  # Yes, No
             with Game(scratch, "yes", other, mod, setup=True, LANG=c) as g:
                 check(g.text() == told(c, UPDATED) + "\n\n" + told(c, "Look for a newer version") and g.once(), "the same with the setup beside the mod: asked whether to look")

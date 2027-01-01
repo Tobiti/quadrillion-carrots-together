@@ -39,6 +39,7 @@
  "Press a key": "请按下一个键",
  "Not that one": "这个键不能用",
  "Carrots of a field that got lost on the way: {0}. They count as sold, so the field can finish.": "田地里有胡萝卜在途中丢失：{0} 根。它们会算作已出售，不影响清空田地。",
+ "The mod can't compare the carrots with the other players' any more. If some are missing, or only you see them, go back to the main menu and into this world again.": "模组无法再将胡萝卜与其他玩家的进行比对。如果有胡萝卜缺失，或只有你能看到某些胡萝卜，请返回主菜单，然后重新进入这个世界。",
  "This isn't the host's world: going back to load it.": "这不是房主的世界，正在返回并重新加载。",
  "Only the host can pull this lever.": "只有房主可以拉动这个拉杆。",
  "The lever changed the whole world: the others load it again now.": "拉杆改变了整个世界：其他玩家正在重新加载。",

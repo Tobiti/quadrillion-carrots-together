@@ -39,6 +39,7 @@
  "Press a key": "キーを押してください",
  "Not that one": "そのキーは使えません",
  "Carrots of a field that got lost on the way: {0}. They count as sold, so the field can finish.": "途中で行方不明になった畑のニンジン：{0}本。売却済みとして数えるので、畑はクリアできます。",
+ "The mod can't compare the carrots with the other players' any more. If some are missing, or only you see them, go back to the main menu and into this world again.": "MODは、ほかのプレイヤーとニンジンを比較できなくなりました。足りないニンジンや自分にしか見えないニンジンがあるときは、メインメニューに戻ってから、もう一度このワールドに入ってください。",
  "This isn't the host's world: going back to load it.": "ホストのワールドではないため、戻って読み込み直します。",
  "Only the host can pull this lever.": "このレバーを引けるのはホストだけです。",
  "The lever changed the whole world: the others load it again now.": "レバーでワールド全体が変わりました。ほかのプレイヤーは今、ワールドを読み込み直しています。",

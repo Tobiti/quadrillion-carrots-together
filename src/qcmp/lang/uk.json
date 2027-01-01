@@ -39,6 +39,7 @@
  "Press a key": "Натисніть клавішу",
  "Not that one": "Ця не підходить",
  "Carrots of a field that got lost on the way: {0}. They count as sold, so the field can finish.": "Морква з поля, загублена дорогою: {0}. Вона вважається проданою, тож поле можна завершити.",
+ "The mod can't compare the carrots with the other players' any more. If some are missing, or only you see them, go back to the main menu and into this world again.": "Мод більше не може порівнювати моркву з морквою інших гравців. Якщо якоїсь бракує або її бачите лише ви, поверніться до головного меню і знову зайдіть у цей світ.",
  "This isn't the host's world: going back to load it.": "Це не світ хоста: повертаємося, щоб завантажити потрібний.",
  "Only the host can pull this lever.": "Лише хост може потягнути цей важіль.",
  "The lever changed the whole world: the others load it again now.": "Важіль змінив увесь світ: інші гравці зараз завантажують його знову.",
