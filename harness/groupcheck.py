@@ -31,7 +31,7 @@ class Game : Form {
     static void Main() {
         Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\@@", "UnitySelectMonitor", 77);
         if (Env("CONTROL_PORT") != "") try {
-            if (Env("ROLE") == "host") new UdpClient(new IPEndPoint(IPAddress.Any, int.Parse(Env("PORT") == "" ? "31234" : Env("PORT"))));
+            if (Env("ROLE") == "host") new UdpClient(new IPEndPoint(IPAddress.Loopback, int.Parse(Env("PORT") == "" ? "31234" : Env("PORT"))));
             var tcp = new TcpListener(IPAddress.Loopback, int.Parse(Env("CONTROL_PORT")));
             tcp.ExclusiveAddressUse = true;
             tcp.Start();
