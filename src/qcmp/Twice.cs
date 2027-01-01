@@ -46,6 +46,7 @@ internal static unsafe partial class Sync
             // Each mandragora given gives an ultimate point.
             case Ev.TeleportStoneActivated or Ev.ChainStoneActivated or Ev.RabbitHoleFed: d.Mandragoras = -1; d.Ultimate = 1; break;
             case Ev.UpgradeUnlocked: d.Ultimate = -_ultimatePaid; break;
+            case EvCarrotTaken when _soldFor is { } coins: d.Coins = coins; break;
             case Ev.ChestOpened or Ev.CoinPileTaken or Ev.ToolUnlocked or Ev.SellPointUnlocked or EvRobotPurchased: break;
             default: return;
         }

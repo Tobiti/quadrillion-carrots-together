@@ -260,7 +260,7 @@ internal static unsafe partial class Sync
     /// harvest: just gone).</summary>
     private const byte DugPicked = 0, DugDropped = 1, DugLaunched = 2, DugPlain = 3;
 
-    private static void ApplyCarrotDug(string managerName, int pid, int fieldId, byte how = DugPlain)
+    private static void ApplyCarrotDug(string managerName, int pid, int fieldId, byte how = DugPlain, byte origin = byte.MaxValue)
     {
         // Launched by a blast, and the replay of it here left it in the ground (it had taken less damage here): knock
         // it out now. If the blast picked it up, a CarrotTaken follows.
@@ -270,6 +270,7 @@ internal static unsafe partial class Sync
         if (manager == 0) { Log.Warn($"carrot {pid}: no manager '{managerName}'"); return; }
         if (IsCollected(manager, pid))
         {
+            if (origin < MyId || how == DugPicked) FlungElsewhere.Add((manager, pid)); // both dug it up at once: theirs is the one to be sold
             // Already out of the ground here: we dug it too, or our replay of the sender's blast launched it. If the
             // sender's blast picked it up straight away, the copy our replay launched must not land and lie here
             // (those pickups reach us as CarrotDug, not CarrotTaken): take it like a CarrotTaken.

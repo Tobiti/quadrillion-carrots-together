@@ -239,7 +239,7 @@ internal static unsafe partial class Sync
                     var name = r.ReadString();
                     int pid = r.ReadInt32(), fieldId = r.ReadInt32();
                     byte how = r.BaseStream.Position < r.BaseStream.Length ? r.ReadByte() : DugPlain;
-                    ApplyCarrotDug(name, pid, fieldId, how);
+                    ApplyCarrotDug(name, pid, fieldId, how, origin);
                     break;
                 }
                 default:
@@ -504,6 +504,7 @@ internal static unsafe partial class Sync
                 // carrots up: try the player's tools until a knocked-out carrot stays out of the inventory.
                 var tools = FindAll(_toolClass).ToList();
                 int ti = Math.Max(0, tools.IndexOf(DropTool())), pickedUp = 0;
+                var ids = new List<(string name, int pid)>();
                 if (req.TryGetProperty("tool", out var tq))
                     ti = Math.Max(0, tools.FindIndex(t => Il2Cpp.UnboxValue<int>(Il2Cpp.Invoke(_toolGetType, t)) == tq.GetInt32()));
                 if (tools.Count == 0) { w.WriteString("error", "no tools"); return false; }
@@ -512,6 +513,7 @@ internal static unsafe partial class Sync
                     var (bestM, bestC, bestI) = NearestPlanted(at, reach);
                     if (bestI < 0) break;
                     if (first == null) { var q = (float*)*(nint*)*(nint*)(bestC + _chunkQueryPosOff); first = new Vec3(q[bestI * 3], q[bestI * 3 + 1], q[bestI * 3 + 2]); }
+                    ids.Add((ManagerName(bestM), ChunkPid(bestC, bestI)));
                     byte force = 1;
                     int before = LocalCarrotCount();
                     Il2Cpp.Invoke(_removeCarrotAt, bestM, bestC, (nint)(&bestI), (nint)(&force), tools[ti], 0);
@@ -519,11 +521,15 @@ internal static unsafe partial class Sync
                     if (LocalCarrotCount() > before) { pickedUp++; if (ti + 1 < tools.Count) ti++; }
                 }
                 w.WriteNumber("pulled", done);
+                w.WriteStartObject("ids"); // by manager, for "loose"
+                foreach (var g in ids.GroupBy(i => i.name, i => i.pid)) { w.WriteStartArray(g.Key); foreach (int pid in g) w.WriteNumberValue(pid); w.WriteEndArray(); }
+                w.WriteEndObject();
                 w.WriteNumber("picked_up", pickedUp);
                 if (first is Vec3 fp) w.WriteVec("at", fp);
                 w.WriteNumber("tool", Il2Cpp.UnboxValue<int>(Il2Cpp.Invoke(_toolGetType, tools[ti])));
                 return true;
             }
+            case "loose": return LooseCommand(req, w);
             case "lose_planted":
             {
                 // Test helper: the planted carrots nearest to a point vanish from this game without anyone being told; dug:
