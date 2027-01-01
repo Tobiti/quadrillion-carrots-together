@@ -319,7 +319,6 @@ internal static unsafe partial class Sync
             case Ev.PropTakeAsk:
             {
                 int fid = r.ReadInt32(); byte by = r.ReadByte();
-                if (!net.IsHost) return true;
                 var p = FieldPropeller(fid);
                 // by itself: it just put it down, and its word of that is still on the way.
                 bool free = p != 0 && _propCarrier.GetValueOrDefault(fid, by) == by && _propAway.GetValueOrDefault(fid, by) == by
@@ -384,7 +383,6 @@ internal static unsafe partial class Sync
             case Ev.PropInstallAsk:
             {
                 var rid = r.ReadString(); int fid = r.ReadInt32(); byte by = r.ReadByte();
-                if (!net.IsHost) return true;
                 // Those that belong to no field (-1) aren't asked for when they are picked up, so nobody is known to have them.
                 bool has = fid < 0 || _propCarrier.TryGetValue(fid, out var carrier) && carrier == by;
                 if (!has) Log.Warn($"robot {rid}: player {by} doesn't have the propeller of field {fid}");

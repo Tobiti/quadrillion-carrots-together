@@ -436,8 +436,7 @@ internal static unsafe partial class Sync
 
     private static void OnInvReport(byte origin, BinaryReader r)
     {
-        if (!_net!.IsHost) return;
-        if (!_net.Peers.TryGetValue(origin, out var peer) || peer.PlayerId is not { } pid) return;
+        if (!_net!.Peers.TryGetValue(origin, out var peer) || peer.PlayerId is not { } pid) return;
         var inv = PlayerInv.Read(r);
         if (_players.TryGetValue(pid, out var old) && old.Rev > inv.Rev) return;
         TakeTold(); // whose its carrots are came before it

@@ -196,9 +196,8 @@ internal static unsafe partial class Sync
         Log.Info($"elevator {Il2Cpp.ReadString(id)}: {off:0.0} m off the host's, moved to {p}");
     }
 
-    private static void OnElevatorStream(byte origin, BinaryReader r)
+    private static void OnElevatorStream(BinaryReader r)
     {
-        if (_net == null || _net.IsHost || origin != 0) return;
         int n = r.ReadUInt16();
         float now = Unity.RealTime;
         for (int i = 0; i < n; i++)
@@ -244,7 +243,6 @@ internal static unsafe partial class Sync
         uint key = r.ReadUInt32();
         int index = r.ReadByte();
         bool enabled = r.ReadBoolean();
-        if (_net == null || !_net.IsHost) return true; // calls go to the host only
         var (_, lid, el) = Elevators().FirstOrDefault(x => x.key == key);
         if (el == 0) { Log.Warn($"elevator {key:x8} not found"); return true; }
         if (enabled && !LiftEnabled(el)) SetLiftEnabled(el, true);

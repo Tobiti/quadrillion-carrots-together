@@ -440,9 +440,8 @@ internal static unsafe partial class Sync
     /// <summary>Client: the ids of the creatures that the host told of, by what it calls them in between.</summary>
     private static readonly Dictionary<uint, string> CreatureIds = new();
 
-    private static void OnCreatureStream(byte origin, BinaryReader r)
+    private static void OnCreatureStream(BinaryReader r)
     {
-        if (origin != 0 || _net == null || _net.IsHost || WorldBusy()) return;
         int n = r.ReadUInt16();
         Dictionary<string, nint>? live = null;
         HashSet<string>? known = null;
@@ -527,9 +526,8 @@ internal static unsafe partial class Sync
                 var id = r.ReadString();
                 float damage = r.ReadSingle();
                 byte lethal = r.ReadBoolean() ? (byte)1 : (byte)0;
-                // The hit is the host's to deal with. Its stream brings the creature up for those near it; for anyone else it
-                // would come up without the host, and one that isn't asleep would run about there on its own.
-                if (_net is not { IsHost: true }) return true;
+                // Only the host gets this. Its stream brings the creature up for those near it; for anyone else it would come up
+                // without the host, and one that isn't asleep would run about there on its own.
                 var m = LiveMandragoras().FirstOrDefault(kv => kv.Key == id).Value;
                 if (m == 0) m = ActivateById(id);
                 if (m == 0) return true;

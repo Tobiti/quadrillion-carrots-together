@@ -448,9 +448,9 @@ internal static unsafe partial class Sync
         && InHostsWorld && _loadingDepth == 0 && !WorldBusy();
 
     /// <summary>Client: what the host says of its carrots. This is when a client looks at its own, and asks for what differs.</summary>
-    private static void OnCarrotStream(byte origin, BinaryReader r)
+    private static void OnCarrotStream(BinaryReader r)
     {
-        if (origin != 0 || !CanCheck()) return;
+        if (!CanCheck()) return;
         float now = Unity.RealTime;
         for (int n = r.ReadByte(); n > 0; n--)
         {
@@ -486,9 +486,7 @@ internal static unsafe partial class Sync
     /// <summary>The check's own messages, between one client and the host.</summary>
     private static void ApplyCarrotCheck(byte origin, Ev kind, BinaryReader r)
     {
-        bool fromClient = kind is Ev.CarrotAsk or Ev.CarrotWant;
-        if (_net == null || _net.IsHost != fromClient || (!fromClient && origin != 0)) return;
-        if (fromClient ? _loadingDepth > 0 || WorldBusy() : !CanCheck()) return;
+        if (_net == null || (_net.IsHost ? _loadingDepth > 0 || WorldBusy() : !CanCheck())) return;
         var name = r.ReadString();
         var m = ManagerByName(name);
         if (m == 0) return;
