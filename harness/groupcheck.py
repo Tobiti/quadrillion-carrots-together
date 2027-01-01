@@ -136,6 +136,10 @@ def scratch_copy(root: Path) -> None:
 SAVES = {"Quadrillion Carrots/Game/World.bin": b"the player's world", "Quadrillion Carrots.recovery/World.bin": b"an older one"}
 
 
+def saves(root: Path) -> dict[str, bytes]:
+    return {n: (root / "real" / n).read_bytes() for n in SAVES}
+
+
 class Run:
     """qc.py with these arguments in the scratch copy, and what the games and tests wrote down meanwhile."""
     count = 0
@@ -169,7 +173,7 @@ class Run:
             if kind in ("begin", "end"):
                 to = self.again if more[0] in self.again or kind == "begin" and more[0] in self.tests else self.tests
                 to[more[0]] = (int(more[1]), ms, None) if kind == "begin" else (*to[more[0]][:2], ms)
-        self.saves = {n: (root / "real" / n).read_bytes() for n in SAVES}
+        self.saves = saves(root)
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, KEY) as k:
             self.monitor = winreg.QueryValueEx(k, "UnitySelectMonitor")[0]
 
@@ -231,10 +235,18 @@ def main() -> int:
         r = Run(root, "suite", "--no-build", "--groups", "2", "presence", "robots", "carrots", "tool", "worlds", "alone", "trio", GROUPCHECK_DAMAGE="robots")
         running = subprocess.run(["tasklist", "/FI", "IMAGENAME eq qcmp-groupcheck.exe"], capture_output=True, text=True).stdout
         said = max((root / "runs").glob("suite-*")).joinpath("console.log").read_text(encoding="utf-8")
-        check(r.saves == SAVES and said.count("the real saves are back") == 2 and "RESTORE FAILED" not in said, "a test that damages the real save: it is put back")
+        # By one group or by both: the other one may have ended before it looked again.
+        check(r.saves == SAVES and "RESTORE FAILED" not in said, "a test that damages the real save: it is put back")
+        check(said.count("the real saves are back") in (1, 2), "and the log says so")
         check(r.code != 0 and "trio" not in r.tests and not r.again and "NOT RUN: " in r.text and "qcmp-groupcheck" not in running, "both groups stop, and nothing runs any more")
         if failed:
             print(said)
+
+        late = subprocess.run([sys.executable, "-c", """if True:
+            import realsaves
+            realsaves.protect(realsaves.Path("late"), lambda: None)
+            (realsaves.BASE / "Quadrillion Carrots" / "Game" / "World.bin").write_text("damaged")"""], cwd=root / "harness", capture_output=True, text=True)
+        check(saves(root) == SAVES and late.returncode == 3, f"damaged just before a run ends: put back as well ({late.stdout.strip().splitlines()[-1:]})")
 
         r = Run(root, "suite", "--no-build", "--groups", "2", "presence", "tool", "worlds", GROUPCHECK_GB="1000")
         check("one test after the other" in r.text and {g for g, _, _ in r.tests.values()} == {0} and "3/3 passed" in r.text and r.code == 0, "with too little memory, all in one group")

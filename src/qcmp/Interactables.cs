@@ -394,6 +394,7 @@ internal static unsafe partial class Sync
 
     // ---------------------------------------------------------------- state + test commands
 
+    // kept: a table
     private static readonly (string Kind, Func<nint> Klass)[] InteractableKinds =
     {
         ("door", () => _doorClass), ("hinge", () => _hingeClass), ("coinpile", () => _pileClass),

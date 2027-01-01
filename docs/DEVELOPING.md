@@ -154,9 +154,12 @@ left in the logs that players pack for others (`LogPack.cs`). A name or typed ad
 mods' emotes with two players: the wheel's pages, sounds, messages between mods.
 `test avatar` checks the other player's figure (walk, crouch, jump, pulling, held tools) and saves screenshots of each pose.
 `test worlds` has the host change worlds under a friend and a friend start one of their own while waiting, `test handover`
-has players leave with a robot and a box in their hands, and `test alone` goes on without the host. `test carrotcheck` makes one
+has players leave with a robot and a box in their hands, and `test alone` goes on without the host. In `test friendhosts` a friend does that and then hosts the world. `test carrotcheck` makes one
 game forget some carrots and measures how long that lasts.
 `harness\modcheck\check.cmd <dotnet.exe>` checks the mod loader without the game.
+`python harness/forgetcheck.py` looks for everything that `Sync` keeps from one frame to the next. What is forgotten when another world is
+loaded, a session starts or ends, or a join begins is one table, `Forget.cs`. A new list goes into a `Forget...` method of its file that is
+in there, or says at its declaration why it is kept (`// kept: ...`). Whether it is the right moment, the check can't tell.
 `dotnet run -c Release --project harness/linkcheck` checks the connection without the game: events over a network that loses and
 reorders packets, how late they are, who knows whom after joining, that the poses of boxes, robots and creatures come out as they
 went in, what a host's frame costs with many friends, and that the carrot check puts right what is wrong and nothing else.

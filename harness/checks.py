@@ -71,6 +71,7 @@ JOBS = {
     "mod": ([], harness("qc.py", "build", "mod")),
     "setup": (["proxy", "mod"], harness("qc.py", "build", "setup"), harness("qc.py", "package")),
     "langcheck": ([], harness("langcheck.py")),
+    "forgetcheck": ([], harness("forgetcheck.py")),
     "guardcheck": ([], project("guardcheck", *worlds())),
     "linkcheck": ([], project("linkcheck")),
     "emotecheck": ([], project("emotecheck")),

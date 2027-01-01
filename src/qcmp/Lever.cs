@@ -12,8 +12,8 @@ namespace Qcmp;
 internal static unsafe partial class Sync
 {
     private static nint _replantLeverClass, _leverInteract, _leverOrig, _replantLostOrig, _cargoByFieldOrig;
-    private static Dictionary<int, int>? _carriedByOthers; // of each field; only while the lever works
-    private static int _leverPlanted;
+    private static Dictionary<int, int>? _carriedByOthers; // of each field. kept: only while the lever works
+    private static int _leverPlanted; // kept: each pull starts at none
 
     private static void InitLever()
     {
@@ -86,7 +86,7 @@ internal static unsafe partial class Sync
         // Nobody will hear any more that they were too late for a carrot. What was paid twice until now goes back all the same.
         foreach (var player in Late.Select(l => l.Player).Distinct().ToList()) SettleLate(player);
         float owed = _coinsOwed;
-        ForgetLooseCarrots(); // carrots followed until now may be planted again
+        Forget(When.CarrotsPlanted);
         _coinsOwed = owed;
         var inWorld = OtherPlayers();
         foreach (var p in inWorld)

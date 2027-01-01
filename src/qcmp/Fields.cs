@@ -13,10 +13,10 @@ internal static unsafe partial class Sync
 {
     /// <summary>Seconds without progress before a stuck field is settled (QCMP_FIELD_SETTLE for tests).</summary>
     public static float StuckFieldSeconds =
-        float.TryParse(Environment.GetEnvironmentVariable("QCMP_FIELD_SETTLE"), out var s) && s > 0 ? s : 120f;
+        float.TryParse(Environment.GetEnvironmentVariable("QCMP_FIELD_SETTLE"), out var s) && s > 0 ? s : 120f; // kept: a setting
     /// <summary>Seconds without progress before a field that lost more than a handful is settled.</summary>
     public static float BigGapSeconds =
-        float.TryParse(Environment.GetEnvironmentVariable("QCMP_FIELD_SETTLE_BIG"), out var b) && b > 0 ? b : 300f;
+        float.TryParse(Environment.GetEnvironmentVariable("QCMP_FIELD_SETTLE_BIG"), out var b) && b > 0 ? b : 300f; // kept: a setting
     private static float _nextFieldCheck, _nextFieldReport;
     private static readonly Dictionary<int, (int pulled, int sold, int lost, float since)> _fieldWatch = new();
     public static int FieldsSettled;
@@ -24,6 +24,8 @@ internal static unsafe partial class Sync
     /// <summary>The last carrots of a field count as lost wherever they are: they can lie where nobody gets at them (in a
     /// wall, under the floor).</summary>
     private const int LastCarrots = 5;
+
+    private static void ForgetFields() => _fieldWatch.Clear(); // nobody looks between two sessions
 
     private static void InitFields()
     {

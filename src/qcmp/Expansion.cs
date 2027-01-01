@@ -251,6 +251,7 @@ internal static unsafe partial class Sync
         return false;
     }
 
+    // kept: a table
     private static readonly (string Kind, Func<nint> Klass)[] ExpansionKinds =
         [("raft", () => _raftClass), ("bridge", () => _bridgeClass), ("target", () => _targetClass)];
 

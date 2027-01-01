@@ -16,6 +16,8 @@
 - Fixed: whoever joined saw and heard every grenade at once that had gone off while their game was loading.
 - Fixed: an exploding carrot of a field that one player set off just vanished for the others. Now they see and hear it go off.
 - Fixed: the flash of a falling raft was drawn once per player, one on top of the other.
+- Fixed: if you went on alone in a friend's world and then hosted it, carrots of the others that flew or rolled into a sell point
+  weren't sold.
 - New: **Update now**, the last line of the Multiplayer screen. It downloads the newest version; then the game closes, the
   update is installed, and the game starts again. Your world is saved first, and a host with friends in the game is asked before.
   The mod asks GitHub once per start whether there is a newer version, when you open that screen. Turn it off with

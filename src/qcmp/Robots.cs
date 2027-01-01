@@ -32,8 +32,8 @@ internal static unsafe partial class Sync
         public float SentAt = -10f, ChangedAt = -10f, SentLookAt = -10f, LookChangedAt = -10f;
     }
 
-    private static readonly Dictionary<uint, Puppet> RobotsByKey = new();
-    private static readonly Dictionary<nint, Puppet> PuppetByPtr = new();
+    private static readonly Dictionary<uint, Puppet> RobotsByKey = new(); // kept: RobotTable makes it anew once the robots are others
+    private static readonly Dictionary<nint, Puppet> PuppetByPtr = new(); // kept: with RobotsByKey
     private static nint _robotTryCarryOrig, _agentGetEnabled;
     private static int _robotAngryOff;
     public static int PuppetCarriesAllowed, PuppetCarriesRefused;
@@ -50,7 +50,7 @@ internal static unsafe partial class Sync
     private const uint Flying = 1u << 31; // in the props a robot shows
     private static nint _robotStartFlight, _robotStopFlight, _robotSpringWeights, _robotPresent, _robotAudio;
     private static int _robotFlyingOff, _robotTakingOffOff;
-    private static float _frame;
+    private static float _frame; // kept: the length of this frame
 
     private static void InitRobots()
     {
@@ -151,7 +151,7 @@ internal static unsafe partial class Sync
     /// others), and if it doesn't, everything goes back as it was.
     /// </summary>
     private static nint _showMessageOrig, _smartToString;
-    public static string LastUiMessage = "";
+    public static string LastUiMessage = ""; // kept: for the tests
 
     [UnmanagedCallersOnly]
     private static void ShowMessageHook(nint self, nint message, int type, int audio, nint method)
@@ -228,8 +228,8 @@ internal static unsafe partial class Sync
         });
 
     // Robots known to be bought (by key), so each purchase is sent once, and never back to where it came from.
-    private static readonly HashSet<uint> _robotsBought = new();
-    private static bool _robotsSeeded;
+    private static readonly HashSet<uint> _robotsBought = new(); // kept: with RobotsByKey
+    private static bool _robotsSeeded; // kept: with RobotsByKey
     private static float _nextPurchaseScan;
     public static int RobotPurchasesSent;
 
@@ -511,7 +511,7 @@ internal static unsafe partial class Sync
         Chat.Notice(Tr("Someone else picked up that robot first."));
     }
 
-    private static readonly HashSet<string> _syncLogged = new();
+    private static readonly HashSet<string> _syncLogged = new(); // kept: each error once is enough
     private static void LogOnceSync(string where, Exception e) { if (_syncLogged.Add(where + e.Message)) Log.Error(where, e); }
 
     private static bool ApplyRobotEvent(Ev kind, BinaryReader r)
