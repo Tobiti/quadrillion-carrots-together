@@ -133,6 +133,7 @@ and takes out what isn't so any more.
   every second, and when welcomed again goes back to the main menu (`StateService.LoadMenu`) and loads the host's world again. What it did
   since is undone. A player who goes to the main menu leaves the session (Session.Tick). With role = client in qcmp.ini the world is
   requested again instead (its copy on disk is stale).
+- Tests that share their games run with `hold` 0. One about a crashed host needs `_tune(ctl, hold=120)` to be like a real game.
 - For the tests: `sim_loss` only loses what one game sends. To cut a line both ways, tune both.
 - Steam: lobby data `host_id`; clients leave when the host says goodbye or leaves the lobby, and refuse a lobby whose
   owner isn't its host. `Application.Quit` is hooked to say goodbye.
@@ -169,6 +170,12 @@ and takes out what isn't so any more.
 - `World.bin` has the run's Guid in it as 16 raw bytes, once, and `TotalPlaySeconds` as a raw double. That is how WorldCopies.cs knows
   on another thread, without the game's code, whether a file is that world at that save.
 - Steam Cloud takes `World.bin` along, but not `qcmp-players-<run>.json`.
+- The game refuses to write over a world file that it didn't write or read itself. `Saves.Seen` keeps the hash for each path, which is why a world
+  can move to another folder and come back in one run (CarryOn.cs).
+- `FileRecovery.ArchiveAndReset` is only used by the main menu's "can't read this save" screen (`MenuScreen.RetryAsync`), not by New Game, which
+  `LoadWorldHook` sees (mode other than 0). So saves must not be redirected in `ResetHook`: that would put away the player's own save.
+- `qcmp-players-<run>.json` has `world_of` if the world is somebody else's and may be gone on with. Ids in there that begin with `#` are hashes and
+  become real ones again when that player joins (`KnowAgain`).
 
 ## Scrambled names
 - `global-metadata.dat` is encrypted (Cpp2IL can't read it) and most method names and some class names are scrambled
