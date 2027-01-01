@@ -17,7 +17,8 @@ namespace QcmpSetup;
 ///   QCMP-Setup.exe /uninstall           uninstall (what Windows' "Installed apps" runs)
 ///   /S                                  silent: no questions, no message boxes (exit code 0 = done)
 ///   /update                             with /S: install the newest version from GitHub (see Repository) if it's newer than this setup's
-///   /releases=<url>                     where to look for it (tests)
+///   /releases=<url>                     where to look for it (tests: a server on this PC)
+///   /fromgame=<folder>                  the mod's "Update now" started it: see RunFromGame (tests: else it is started without arguments in Releases.HandoverFolder)
 ///   /D=&lt;game folder&gt;                    the folder with Quadrillion_Carrots.exe (skips the Steam lookup)
 ///   /noregistry                         don't touch the "Installed apps" entry (tests)
 ///   /log=&lt;file&gt;                         write what happened to a file
@@ -54,7 +55,9 @@ internal static unsafe class Program
     private static int Main(string[] args)
     {
         bool uninstall = false;
-        string? dir = null;
+        string? dir = null, fromGame = null;
+        if (args.Length == 0 && Releases.HandoverFolder.Equals(Path.GetDirectoryName(Environment.ProcessPath), StringComparison.OrdinalIgnoreCase)
+            && File.Exists(Path.Combine(Releases.HandoverFolder, Releases.HandoverNote))) fromGame = Releases.HandoverFolder;
         foreach (var a in args)
         {
             var l = a.ToLowerInvariant();
@@ -62,14 +65,15 @@ internal static unsafe class Program
             else if (l is "/uninstall" or "-uninstall" or "/u") uninstall = true;
             else if (l is "/noregistry") _noRegistry = true;
             else if (l is "/update") _update = true;
-            else if (l.StartsWith("/releases=")) Release.Url = a[10..].Trim('"');
+            else if (l.StartsWith("/releases=")) Release.GitHub.Url = a[10..].Trim('"');
+            else if (l.StartsWith("/fromgame=")) fromGame = a[10..].Trim('"');
             else if (l.StartsWith("/d=")) dir = a[3..].Trim('"');
             else if (l.StartsWith("/log=")) _logPath = a[5..].Trim('"');
         }
         Lang.UseWindows();
         try
         {
-            return Run(uninstall, dir, args);
+            return fromGame != null ? RunFromGame(fromGame) : Run(uninstall, dir, args);
         }
         catch (Exception e)
         {
@@ -123,10 +127,50 @@ internal static unsafe class Program
             return Fail(dir == null ? "Quadrillion Carrots not found (pass /D=<game folder>)" : $"no {ExeName} in {dir}");
         if (!GameClosed(dir)) return Fail("Quadrillion Carrots is running: close it first");
         var package = Bundled();
-        if (_update && Release.Look().GetAwaiter().GetResult() is { } newest && Release.Newer(newest.Version, package.Version))
+        if (_update && Release.Look().GetAwaiter().GetResult() is { } newest && Releases.Newer(newest.Version, package.Version))
             package = Release.Download(newest, _ => { }).GetAwaiter().GetResult();
         Install(dir, package);
         return 0;
+    }
+
+    /// <summary>The mod's "Update now" (Updates.cs) fetched this setup, which is the newer version, and waits until its note is gone;
+    /// then the game closes. Installs itself after that and starts the game again. The player only sees a message if that fails.</summary>
+    private static int RunFromGame(string folder)
+    {
+        var note = Path.Combine(folder, Releases.HandoverNote);
+        var said = File.ReadAllLines(note);
+        var dir = said[1];
+        _logPath ??= Path.Combine(dir, "QCMP", "logs", "update.log");
+        Log($"QCMP setup {Version} of {Repository}, from the game in {dir}");
+        try
+        {
+            using var game = Process.GetProcessById(int.Parse(said[0]));
+            File.Delete(note);
+            game.WaitForExit(120_000);
+        }
+        catch (Exception e) { Log("can't wait for the game: " + e.Message); } // closed already, or runs as an administrator
+        File.Delete(note);
+        if (!File.Exists(Path.Combine(dir, ExeName))) return Fail(Trf($"There's no {ExeName} in\n{dir}"));
+        if (!GameClosed(dir)) return _silent ? Fail("Quadrillion Carrots is running: close it first") : Cancelled();
+        if (InstalledVersion(dir) is { } there && !Releases.Newer(Version, there)) Log($"version {there} is there: nothing to update");
+        else Install(dir, Bundled());
+        if (!_silent) StartGame();
+        DeleteLater(Environment.ProcessPath!, folder);
+        return 0;
+    }
+
+    /// <summary>Through Steam, as the player does. Steam doesn't start a game that it thinks is running, and notices a moment late
+    /// that it has closed.</summary>
+    private static void StartGame()
+    {
+        static bool Running()
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam\Apps\" + AppId);
+            return k?.GetValue("Running") is int and not 0;
+        }
+        for (int i = 0; i < 60 && Running(); i++) Thread.Sleep(250);
+        Log(Running() ? "Steam still has the game as running: trying all the same" : "starting the game through Steam");
+        Process.Start(new ProcessStartInfo("steam://rungameid/" + AppId) { UseShellExecute = true })?.Dispose();
     }
 
     private static int RunUninstall(string? dir)

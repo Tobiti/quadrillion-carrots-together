@@ -21,6 +21,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\qcmp\Lang.cs" />
+    <Compile Include="..\qcmp\Releases.cs" />
     <EmbeddedResource Include="..\qcmp\lang\*.json" LogicalName="lang.%(Filename).json" WithCulture="false" />
     <Using Include="Qcmp.Lang" Static="true" />
     <Using Include="Qcmp" />

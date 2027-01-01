@@ -416,5 +416,18 @@
  "Type the password": "输入密码",
  "That's not the password.": "密码不正确。",
  "The host set a password. Click the line below, type it and press Enter.": "主机设置了密码。点击下面一行，输入密码并按 Enter。",
- "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} 已将你移出游戏。你可以独自继续在其世界中游玩；你自己的存档会在主菜单恢复。"
+ "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} 已将你移出游戏。你可以独自继续在其世界中游玩；你自己的存档会在主菜单恢复。",
+ "Look for updates": "检查更新",
+ "Update now": "立即更新",
+ "Update now (version {0})": "立即更新（版本 {0}）",
+ "Try again": "重试",
+ "Version {0} is out, you have {1}.": "版本 {0} 已发布，你的是 {1}。",
+ "You're the host: the game ends for {0} too.": "你是房主：{0} 的游戏也会结束。",
+ "Then the game closes, the update is installed, and the game starts again.": "然后游戏会关闭，安装更新，并重新启动。",
+ "The update is ready. Go back to the main menu (the game saves your world): there the game closes, the update is installed, and the game starts again.": "更新已准备好。请返回主菜单（游戏会保存你的世界）：随后游戏会关闭，安装更新，并重新启动。",
+ "The update is ready.": "更新已准备好。",
+ "The game closes now. The update is installed, and then the game starts again.": "游戏即将关闭。更新安装完成后，游戏会重新启动。",
+ "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows 未能启动更新。请关闭游戏，并使用 {0} 上最新的 QCMP-Setup.exe。",
+ "Couldn't reach GitHub. Check your internet connection and try again.": "无法连接 GitHub。请检查网络连接后重试。",
+ "You have the newest version ({0}). If a friend has another one, they have to update.": "你已是最新版本（{0}）。如果好友的版本不同，需要对方更新。"
 }

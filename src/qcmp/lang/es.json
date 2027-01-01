@@ -416,5 +416,18 @@
  "Type the password": "Escribir la contraseña",
  "That's not the password.": "Esa no es la contraseña.",
  "The host set a password. Click the line below, type it and press Enter.": "El anfitrión ha puesto una contraseña. Haz clic en la línea de abajo, escríbela y pulsa Enter.",
- "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} te ha expulsado de la partida. Puedes seguir jugando en su mundo por tu cuenta; tu propia partida vuelve en el menú principal."
+ "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} te ha expulsado de la partida. Puedes seguir jugando en su mundo por tu cuenta; tu propia partida vuelve en el menú principal.",
+ "Look for updates": "Buscar actualizaciones",
+ "Update now": "Actualizar ahora",
+ "Update now (version {0})": "Actualizar ahora (versión {0})",
+ "Try again": "Reintentar",
+ "Version {0} is out, you have {1}.": "Ya está disponible la versión {0}; tú tienes la {1}.",
+ "You're the host: the game ends for {0} too.": "Eres el anfitrión: la partida también termina para {0}.",
+ "Then the game closes, the update is installed, and the game starts again.": "Después el juego se cierra, se instala la actualización y el juego vuelve a abrirse.",
+ "The update is ready. Go back to the main menu (the game saves your world): there the game closes, the update is installed, and the game starts again.": "La actualización está lista. Vuelve al menú principal (el juego guarda tu mundo): allí el juego se cierra, se instala la actualización y el juego vuelve a abrirse.",
+ "The update is ready.": "La actualización está lista.",
+ "The game closes now. The update is installed, and then the game starts again.": "El juego se cierra ahora. Se instala la actualización y después el juego vuelve a abrirse.",
+ "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows no ha iniciado la actualización. Cierra el juego y usa el QCMP-Setup.exe más reciente de {0}.",
+ "Couldn't reach GitHub. Check your internet connection and try again.": "No se pudo conectar con GitHub. Comprueba tu conexión a internet e inténtalo de nuevo.",
+ "You have the newest version ({0}). If a friend has another one, they have to update.": "Tienes la versión más reciente ({0}). Si un amigo tiene otra, tiene que actualizar."
 }

@@ -86,8 +86,16 @@ after a game update that it doesn't know, the mod says so and stays off until th
 
 ![The setup](docs/images/setup.jpg)
 
-**Updates:** run the same setup again. It looks for the newest version here on GitHub, shows it beside the one you have, and
-installs it; your settings are kept. Everyone who plays together needs the same version. The setup also repairs the mod
+**Updates:** press **Update now** in the game, the last line of the **Multiplayer** screen. It downloads the newest version from
+here; then the game closes, the update is installed, and the game starts again through Steam. Your world is saved first, and if
+friends are playing in it, you're asked before their game ends. Your settings are kept. Everyone who plays together needs the same version.
+
+When you open the Multiplayer screen, the mod asks GitHub once per start of the game whether there is a newer version. GitHub then sees
+your IP address and the version you have, as with any web page. Turn that off under **Options** (or `update_check = 0`): then the
+line says **Look for updates** and asks when you press it. Nothing is downloaded before you press **Update now**, and only what
+GitHub lists, with its checksum, is installed.
+
+Or run the setup again: it shows the newest version beside the one you have and installs it. It also repairs the mod
 and uninstalls it, which Windows' Installed apps can do too.
 
 Playing together through Steam has been tried out with a friend, and works. If something goes wrong for you, please open an
@@ -118,8 +126,8 @@ works like the game's Settings: Q and E change the tab, Esc goes back.
   the game's Settings, at the bottom of the Controls tab. With emotes from mods the wheel gets more pages: turn them with
   the mouse wheel. **Try an emote** on the Character tab shows each one on your animal.
 - **Versions:** everyone needs the same mod version (on the Play tab). Joining a host with another version
-  says which version the host has and where to get the newest. This fork and the original mod don't play together, whatever
-  their versions.
+  says which version the host has and where to get the newest, or press **Update now** there. This fork and the
+  original mod don't play together, whatever their versions.
 - While you play in a friend's world, saves go to `QCMP\client-save`; your own save is untouched and comes back
   when you return to the main menu. Going to the main menu, or **Leave**, takes you out of their game; join again to come back.
 
@@ -178,9 +186,10 @@ where you can also type values in between (with a point: `1.5`).
 | `chat` | 0 or 1 | 1 | In-game chat |
 | `emotes` | 0 or 1 | 1 | Emotes and interactions. At 0 there is no wheel, and nobody can pat or hug you or give you carrots |
 | `own_body` | 0 or 1 | 1 | Your own animal in first person: its paws on the tools, its body when you look down |
+| `update_check` | 0 or 1 | 1 | Ask GitHub for a newer version when you open the Multiplayer screen, once per start |
 
 - In multiplayer the **host's** gameplay options count for everyone. Friends see them in their screen but can't change
-  them, and get their own back when they leave. The last six settings are each player's own.
+  them, and get their own back when they leave. The last seven settings are each player's own.
 - **The coins are real:** what you earn, save or lose through the multipliers goes into the host's saved world and stays
   there, also after you turn the options off. Copy your save first if that matters to you.
 - An option a game update broke shows "not available" and does nothing; the log says why.

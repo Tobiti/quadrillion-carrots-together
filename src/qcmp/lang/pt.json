@@ -416,5 +416,18 @@
  "Type the password": "Digitar a senha",
  "That's not the password.": "Essa não é a senha.",
  "The host set a password. Click the line below, type it and press Enter.": "O anfitrião definiu uma senha. Clique na linha abaixo, digite-a e pressione Enter.",
- "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} removeu você do jogo. Você pode continuar jogando nesse mundo por conta própria; seu próprio save volta no menu principal."
+ "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} removeu você do jogo. Você pode continuar jogando nesse mundo por conta própria; seu próprio save volta no menu principal.",
+ "Look for updates": "Procurar atualizações",
+ "Update now": "Atualizar agora",
+ "Update now (version {0})": "Atualizar agora (versão {0})",
+ "Try again": "Tentar de novo",
+ "Version {0} is out, you have {1}.": "Saiu a versão {0}; você tem a {1}.",
+ "You're the host: the game ends for {0} too.": "Você é o anfitrião: o jogo também termina para {0}.",
+ "Then the game closes, the update is installed, and the game starts again.": "Depois o jogo fecha, a atualização é instalada e o jogo abre de novo.",
+ "The update is ready. Go back to the main menu (the game saves your world): there the game closes, the update is installed, and the game starts again.": "A atualização está pronta. Volte ao menu principal (o jogo salva o seu mundo): lá o jogo fecha, a atualização é instalada e o jogo abre de novo.",
+ "The update is ready.": "A atualização está pronta.",
+ "The game closes now. The update is installed, and then the game starts again.": "O jogo vai fechar agora. A atualização é instalada e depois o jogo abre de novo.",
+ "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "O Windows não iniciou a atualização. Feche o jogo e use o QCMP-Setup.exe mais recente de {0}.",
+ "Couldn't reach GitHub. Check your internet connection and try again.": "Não foi possível acessar o GitHub. Verifique sua conexão com a internet e tente novamente.",
+ "You have the newest version ({0}). If a friend has another one, they have to update.": "Você tem a versão mais recente ({0}). Se um amigo tem outra, ele precisa atualizar."
 }

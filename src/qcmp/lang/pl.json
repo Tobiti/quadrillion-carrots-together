@@ -416,5 +416,18 @@
  "Type the password": "Wpisz hasło",
  "That's not the password.": "To nie jest to hasło.",
  "The host set a password. Click the line below, type it and press Enter.": "Host ustawił hasło. Kliknij wiersz poniżej, wpisz je i naciśnij Enter.",
- "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} usuwa cię z gry. Możesz dalej grać w tym świecie samodzielnie; twój zapis wróci w menu głównym."
+ "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} usuwa cię z gry. Możesz dalej grać w tym świecie samodzielnie; twój zapis wróci w menu głównym.",
+ "Look for updates": "Szukaj aktualizacji",
+ "Update now": "Zaktualizuj teraz",
+ "Update now (version {0})": "Zaktualizuj teraz (wersja {0})",
+ "Try again": "Spróbuj ponownie",
+ "Version {0} is out, you have {1}.": "Jest już wersja {0}, a ty masz {1}.",
+ "You're the host: the game ends for {0} too.": "Jesteś hostem: gra skończy się też dla: {0}.",
+ "Then the game closes, the update is installed, and the game starts again.": "Potem gra się zamknie, aktualizacja się zainstaluje i gra uruchomi się ponownie.",
+ "The update is ready. Go back to the main menu (the game saves your world): there the game closes, the update is installed, and the game starts again.": "Aktualizacja jest gotowa. Wróć do menu głównego (gra zapisze twój świat): tam gra się zamknie, aktualizacja się zainstaluje i gra uruchomi się ponownie.",
+ "The update is ready.": "Aktualizacja jest gotowa.",
+ "The game closes now. The update is installed, and then the game starts again.": "Gra się teraz zamknie. Aktualizacja się zainstaluje, a potem gra uruchomi się ponownie.",
+ "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "System Windows nie uruchomił aktualizacji. Zamknij grę i użyj najnowszego pliku QCMP-Setup.exe z {0}.",
+ "Couldn't reach GitHub. Check your internet connection and try again.": "Brak połączenia z GitHubem. Sprawdź połączenie z internetem i spróbuj ponownie.",
+ "You have the newest version ({0}). If a friend has another one, they have to update.": "Masz najnowszą wersję ({0}). Jeśli znajomy ma inną, musi zaktualizować swoją."
 }

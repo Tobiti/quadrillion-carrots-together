@@ -416,5 +416,18 @@
  "Type the password": "Scrivi la password",
  "That's not the password.": "Non è la password giusta.",
  "The host set a password. Click the line below, type it and press Enter.": "L'host ha impostato una password. Fai clic sulla riga qui sotto, scrivila e premi Invio.",
- "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} ti ha rimosso dalla partita. Puoi continuare a giocare nel suo mondo per conto tuo; il tuo salvataggio torna nel menu principale."
+ "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} ti ha rimosso dalla partita. Puoi continuare a giocare nel suo mondo per conto tuo; il tuo salvataggio torna nel menu principale.",
+ "Look for updates": "Cerca aggiornamenti",
+ "Update now": "Aggiorna ora",
+ "Update now (version {0})": "Aggiorna ora (versione {0})",
+ "Try again": "Riprova",
+ "Version {0} is out, you have {1}.": "È uscita la versione {0}, tu hai la {1}.",
+ "You're the host: the game ends for {0} too.": "Sei l’host: la partita finisce anche per {0}.",
+ "Then the game closes, the update is installed, and the game starts again.": "Poi il gioco si chiude, l’aggiornamento viene installato e il gioco si riavvia.",
+ "The update is ready. Go back to the main menu (the game saves your world): there the game closes, the update is installed, and the game starts again.": "L’aggiornamento è pronto. Torna al menu principale (il gioco salva il tuo mondo): lì il gioco si chiude, l’aggiornamento viene installato e il gioco si riavvia.",
+ "The update is ready.": "L’aggiornamento è pronto.",
+ "The game closes now. The update is installed, and then the game starts again.": "Ora il gioco si chiude. L’aggiornamento viene installato e poi il gioco si riavvia.",
+ "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows non ha avviato l’aggiornamento. Chiudi il gioco e usa il QCMP-Setup.exe più recente da {0}.",
+ "Couldn't reach GitHub. Check your internet connection and try again.": "GitHub non raggiungibile. Controlla la connessione a internet e riprova.",
+ "You have the newest version ({0}). If a friend has another one, they have to update.": "Hai la versione più recente ({0}). Se un amico ne ha un’altra, deve aggiornare."
 }

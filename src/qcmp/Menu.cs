@@ -16,7 +16,7 @@ internal static unsafe partial class Menu
     private static readonly Unity.Color Dark = new(0.224f, 0.365f, 0.247f); // the game's text on light backgrounds
 
     private enum Tab { Play, Character, Difficulty, Options, Mods }
-    private enum View { Main, HostChoice, Join, Absent, Remove } // steps of the Play tab
+    private enum View { Main, HostChoice, Join, Absent, Remove, Update } // steps of the Play tab
     private enum Kind { Button, Switch, Choice }
 
     /// <summary>A line of a tab. A Switch has two choices (off, on).</summary>
@@ -34,6 +34,8 @@ internal static unsafe partial class Menu
     private static int _lastCheckFrame;
     private static long _typedMs;
     private static nint _menuScreenClass, _pauseOnMenu;
+    private static long _atMenuMs; // when the main menu was there first, 0 = it isn't
+    private static readonly HashSet<Peer> _told = []; // the friends whose game the player agreed to end with their own, for an update
 
     // ---------------------------------------------------------------- per frame
 
@@ -55,6 +57,7 @@ internal static unsafe partial class Menu
             KeyLineTick();
             ReadScreen();
             _rows = [];
+            UpdateTick(inMenu);
             var net = Session.Net;
             _status = _tab switch
             {
@@ -172,6 +175,10 @@ internal static unsafe partial class Menu
             foreach (var (id, name, things) in absent) items.Add(($"{name} ({things})", () => Sync.TakeOver(id)));
             items.Add((Tr("Back"), Back));
         }
+        else if (_view == View.Update)
+        {
+            status = UpdatePage(inMenu, items);
+        }
         else if (!Session.SteamMode)
         {
             status = net == null ? (Session.LastError.Length > 0 ? Session.LastError : Tr("Multiplayer is off (role = off in QCMP\\qcmp.ini)."))
@@ -236,6 +243,9 @@ internal static unsafe partial class Menu
             if (absent.Count > 0) items.Add((Tr("Take over an absent player's things"), () => _view = View.Absent));
             if (removable.Count > 0) items.Add((Tr("Remove a player"), () => _view = View.Remove));
             if (net is { IsHost: true, Removed: > 0 }) items.Add((Tr("Let removed players back in"), net.LetRemovedBack));
+            // Always the last line, also for a player whom a host refused for their version: when GitHub has answered, only its text
+            // changes, and nobody presses it instead of another one.
+            items.Add((Updates.Version.Length > 0 && Updates.Now != Updates.Step.Newest ? Trf($"Update now (version {Updates.Version})") : Tr("Look for updates"), PressUpdate));
         }
 
         if (net != null && !net.IsHost && net.Connected && net.HostVersion != Mod.Version)
@@ -291,6 +301,80 @@ internal static unsafe partial class Menu
             Net.Refusal.Full => Tr("That game is full"),
             _ => null,
         };
+    }
+
+    // ---------------------------------------------------------------- a newer version
+
+    /// <summary>The friends whose game ends when this player's does.</summary>
+    private static IEnumerable<Peer> Friends => Session.Net is { IsHost: true } net ? net.Peers.Values : [];
+
+    private static void UpdateTick(bool inMenu)
+    {
+        if (!inMenu) _atMenuMs = 0;
+        else if (_atMenuMs == 0) _atMenuMs = Environment.TickCount64;
+        if (ScreenShown && Tweaks.UpdateCheck && !Mod.ForTests) Updates.LookOnce();
+        bool close = false;
+        if (inMenu && Updates.Now is Updates.Step.Ready or Updates.Step.Starting)
+        {
+            if (!ScreenShown) Open(Tab.Play);
+            _view = View.Update;
+            close = Friends.All(_told.Contains);
+            if (close && (Session.Net != null || Session.Lobby != 0)) Session.Leave(); // or a client would load the host's world again
+        }
+        // At the main menu the world is saved. A few seconds more, for whatever else the game writes, and to read what happens now.
+        if (Updates.Tick(close && Environment.TickCount64 - _atMenuMs > 3000)) Unity.Quit();
+    }
+
+    private static void PressUpdate()
+    {
+        _view = View.Update;
+        Updates.Look();
+        if (!Friends.Any()) Updates.Get();
+    }
+
+    private static string UpdatePage(bool inMenu, List<(string label, Action action)> items)
+    {
+        var names = string.Join(", ", Friends.Select(p => p.Name));
+        string others = Friends.Any() ? "\n" + Trf($"You're the host: the game ends for {names} too.") : "";
+        void Agree() => _told.UnionWith(Friends);
+        void Get() { Agree(); Updates.Get(); }
+        void Cancel() { _told.Clear(); Updates.Cancel(); Back(); }
+        switch (Updates.Now)
+        {
+            case Updates.Step.Newer:
+                items.Add((Tr("Update now"), Get));
+                items.Add((Tr("Back"), Back));
+                return Trf($"Version {Updates.Version} is out, you have {Mod.Version}.") + others;
+            case Updates.Step.Downloading:
+                items.Add((Tr("Cancel"), Cancel));
+                return Trf($"Downloading version {Updates.Version}...") + $" {(int)(Updates.Progress * 100)}%\n" + Tr("Then the game closes, the update is installed, and the game starts again.");
+            case Updates.Step.Ready when !inMenu:
+                items.Add((Tr("Back to main menu"), () => { Agree(); ReturnToMenu(); }));
+                items.Add((Tr("Cancel"), Cancel));
+                return Tr("The update is ready. Go back to the main menu (the game saves your world): there the game closes, the update is installed, and the game starts again.") + others;
+            case Updates.Step.Ready when !Friends.All(_told.Contains): // also one who joined since
+                items.Add((Tr("Update now"), Agree));
+                items.Add((Tr("Cancel"), Cancel));
+                return Tr("The update is ready.") + others;
+            case Updates.Step.Ready or Updates.Step.Starting or Updates.Step.Close:
+                if (Updates.Now == Updates.Step.Ready) items.Add((Tr("Cancel"), Cancel));
+                return Tr("The game closes now. The update is installed, and then the game starts again.");
+            case Updates.Step.NoDownload or Updates.Step.NotStarted:
+                items.Add((Tr("Try again"), Get));
+                items.Add((Tr("Back"), Back));
+                return (Updates.Now == Updates.Step.NoDownload ? Tr("The download failed. Check your internet connection and try again.")
+                    : Trf($"Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {Mod.Home}.")) + others;
+            case Updates.Step.NoAnswer:
+                items.Add((Tr("Try again"), Updates.Look));
+                items.Add((Tr("Back"), Back));
+                return Tr("Couldn't reach GitHub. Check your internet connection and try again.");
+            case Updates.Step.Newest:
+                items.Add((Tr("Back"), Back));
+                return Trf($"You have the newest version ({Mod.Version}). If a friend has another one, they have to update.");
+            default:
+                items.Add((Tr("Back"), Back));
+                return Tr("Looking for a newer version...");
+        }
     }
 
     private static void Back()
@@ -380,6 +464,7 @@ internal static unsafe partial class Menu
         w.WriteBoolean("panel_broken", _broken);
         w.WriteString("panel_tab", _tab.ToString());
         w.WriteString("panel_status", _status);
+        w.WriteString("update", Updates.Now.ToString());
         w.WriteString("language", Lang.Code);
         w.WriteStartArray("panel_buttons");
         foreach (var row in _rows) w.WriteStringValue(row.Shown);

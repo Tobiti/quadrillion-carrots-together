@@ -416,5 +416,18 @@
  "Type the password": "비밀번호 입력",
  "That's not the password.": "비밀번호가 틀렸습니다.",
  "The host set a password. Click the line below, type it and press Enter.": "호스트가 비밀번호를 설정했습니다. 아래 줄을 클릭해 입력한 뒤 Enter를 누르세요.",
- "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0}님이 당신을 게임에서 내보냈습니다. 이 세계에서 혼자 계속 플레이할 수 있으며, 자신의 저장 데이터는 메인 메뉴에서 돌아옵니다."
+ "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0}님이 당신을 게임에서 내보냈습니다. 이 세계에서 혼자 계속 플레이할 수 있으며, 자신의 저장 데이터는 메인 메뉴에서 돌아옵니다.",
+ "Look for updates": "업데이트 확인",
+ "Update now": "지금 업데이트",
+ "Update now (version {0})": "지금 업데이트 (버전 {0})",
+ "Try again": "다시 시도",
+ "Version {0} is out, you have {1}.": "버전 {0}이(가) 나왔습니다. 내 버전은 {1}입니다.",
+ "You're the host: the game ends for {0} too.": "내가 호스트이므로 {0}의 게임도 끝납니다.",
+ "Then the game closes, the update is installed, and the game starts again.": "그런 다음 게임이 종료되고 업데이트가 설치된 후 게임이 다시 시작됩니다.",
+ "The update is ready. Go back to the main menu (the game saves your world): there the game closes, the update is installed, and the game starts again.": "업데이트가 준비되었습니다. 메인 메뉴로 돌아가세요 (게임이 월드를 저장합니다). 그러면 게임이 종료되고 업데이트가 설치된 후 게임이 다시 시작됩니다.",
+ "The update is ready.": "업데이트가 준비되었습니다.",
+ "The game closes now. The update is installed, and then the game starts again.": "이제 게임이 종료됩니다. 업데이트가 설치된 후 게임이 다시 시작됩니다.",
+ "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows에서 업데이트를 시작하지 못했습니다. 게임을 종료하고 {0}의 최신 QCMP-Setup.exe를 사용하세요.",
+ "Couldn't reach GitHub. Check your internet connection and try again.": "GitHub에 연결할 수 없습니다. 인터넷 연결을 확인하고 다시 시도하세요.",
+ "You have the newest version ({0}). If a friend has another one, they have to update.": "최신 버전({0})입니다. 친구의 버전이 다르면 친구가 업데이트해야 합니다."
 }

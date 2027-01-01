@@ -75,6 +75,8 @@ is game-derived and stays out of the repository.
   requested again instead (its copy on disk is stale).
 - Steam: lobby data `host_id`; clients leave when the host says goodbye or leaves the lobby, and refuse a lobby whose
   owner isn't its host. `Application.Quit` is hooked to say goodbye.
+- Steam takes every program that a game starts for a part of it (`logs/gameprocess_log.txt` in Steam's folder: "adding PID ... as a tracked
+  process"), and doesn't start a game it has as running. So "Update now" has Explorer start the setup: that is no child of the game.
 - Wallet: the host sends each client its total every 2 s with the last reliable seq it had sent; a client with nothing in
   flight takes it (fixes float drift at huge amounts).
 - `Sync.Inventory()` reads `WorldService.Inventory`: FindAnyObjectByType sometimes returned nothing right after a load.

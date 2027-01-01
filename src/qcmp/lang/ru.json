@@ -416,5 +416,18 @@
  "Type the password": "Ввести пароль",
  "That's not the password.": "Это неверный пароль.",
  "The host set a password. Click the line below, type it and press Enter.": "Хост задал пароль. Нажмите на строку ниже, введите его и нажмите Enter.",
- "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} удаляет вас из игры. Вы можете продолжать играть в этом мире в одиночку; ваше сохранение вернётся в главном меню."
+ "{0} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.": "{0} удаляет вас из игры. Вы можете продолжать играть в этом мире в одиночку; ваше сохранение вернётся в главном меню.",
+ "Look for updates": "Проверять обновления",
+ "Update now": "Обновить сейчас",
+ "Update now (version {0})": "Обновить сейчас (версия {0})",
+ "Try again": "Повторить",
+ "Version {0} is out, you have {1}.": "Вышла версия {0}, а у вас {1}.",
+ "You're the host: the game ends for {0} too.": "Вы хост: игра закончится и для {0}.",
+ "Then the game closes, the update is installed, and the game starts again.": "Затем игра закроется, обновление установится, и игра запустится снова.",
+ "The update is ready. Go back to the main menu (the game saves your world): there the game closes, the update is installed, and the game starts again.": "Обновление готово. Выйдите в главное меню (игра сохранит ваш мир): там игра закроется, обновление установится, и игра запустится снова.",
+ "The update is ready.": "Обновление готово.",
+ "The game closes now. The update is installed, and then the game starts again.": "Сейчас игра закроется. Обновление установится, и игра запустится снова.",
+ "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows не запустила обновление. Закройте игру и запустите новейший QCMP-Setup.exe с {0}.",
+ "Couldn't reach GitHub. Check your internet connection and try again.": "Не удалось связаться с GitHub. Проверьте подключение к интернету и попробуйте ещё раз.",
+ "You have the newest version ({0}). If a friend has another one, they have to update.": "У вас новейшая версия ({0}). Если у друга другая, обновиться нужно ему."
 }
