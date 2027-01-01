@@ -25,7 +25,7 @@ _S: dict = {}
 _real_kill_all, _real_launch = qc.kill_all, qc.launch
 SHARED_ENV = {"QCMP_TIMEOUT": "4"}
 DEFAULT_TUNE = {"timeout": 4, "field_settle": 120, "field_settle_big": 300, "sim_kbps": 0, "sim_delay_ms": 0,
-                "sim_loss": 0, "join_pad_kb": 0, "save_slow_ms": 0}
+                "sim_loss": 0, "join_pad_kb": 0, "save_slow_ms": 0, "bundles": True}
 
 
 def _shared_kill_all() -> None:
@@ -179,6 +179,21 @@ def test_presence(keep: bool = False) -> bool:
             _log(f"{label}: watcher sees pos={p['pos']} avatar={p.get('avatar_pos')} (net err {d_net:.3f}, avatar err {d_avatar:.3f})")
             if d_net > 0.5 or d_avatar > 0.5:
                 _log(f"FAIL {label}: position not synced")
+                ok = False
+
+        # What the host sends comes several messages to a packet, or one by one, as a friend with 1.0.2.2 or older gets it.
+        for on in (False, True):
+            _tune(h, bundles=on)
+            time.sleep(0.5)
+            h.call("teleport", pos=[p + d for p, d in zip(h.call("state")["player"]["pos"], (2.0, 1.0, 0.0))])
+            a = [ctl.call("state")["net"] for ctl in (h, c)]
+            time.sleep(3)
+            (hs, cs), at = [ctl.call("state") for ctl in (h, c)], h.call("state")["player"]["pos"]
+            out, got = hs["net"]["bundles_out"] - a[0]["bundles_out"], cs["net"]["bundles_in"] - a[1]["bundles_in"]
+            off = _dist(_peer(cs, 0)["pos"], at)
+            _log(f"bundles {'on' if on else 'off'}: {out} sent, {got} received, the host is seen {off:.3f} m off")
+            if (out > 0) != on or (got > 0) != on or off > 0.5 or hs["net"]["bundles_in"]:
+                _log("FAIL: bundles")
                 ok = False
 
         for i, tag in enumerate(("host", "client")):

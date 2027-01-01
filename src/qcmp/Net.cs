@@ -4,7 +4,7 @@ namespace Qcmp;
 
 internal enum MsgType : byte
 {
-    Hello = 1,     // client -> host: protoVersion, name, mod version, hash of its mods, connection, signed password (empty = none; 1.0.2 and older end before it)
+    Hello = 1,     // client -> host: protoVersion, name, mod version, hash of its mods, connection, signed password (empty = none; 1.0.2 and older end before it), whether it takes bundles (1.0.2.2 and older end before it)
     Welcome = 2,   // host -> client: yourId, host session id, host mod version
     State = 3,     // any: playerId, seq, pos, yaw, pitch, flags
     Bye = 4,       // any: playerId; from the host with its own id and a 1 after it: it removed this player
@@ -16,6 +16,7 @@ internal enum MsgType : byte
     Look = 10,     // any, every second and when it changes: playerId, how its animal is dressed; host relays
     Password = 11, // host -> client: whether the last one was wrong, the number to sign with the password (Door.cs)
     Stream = 20,   // unreliable world state stream (moving boxes, robots, ...): origin, payload; host relays
+    Bundle = 21,   // host -> client that takes them: several of the others in one packet, in order, each behind its length (Bundle.cs)
 }
 
 internal struct PlayerState
@@ -47,6 +48,8 @@ internal sealed class Peer
     public bool HasWorld;             // it was sent this world
     public string? PlayerId;          // whose inventory is its own (Players.cs)
     public bool SharesLoot;           // host side: it asked for the boss's shared carrots (Loot.cs)
+    public bool TakesBundles;         // host side: its Hello said so
+    public Bundle Bundle = new();     // host side: what goes to it at the end of this frame
 }
 
 /// <summary>
@@ -211,7 +214,43 @@ internal sealed class Net : IDisposable
     public long SendFailures;
     private long _lastSendWarnMs, _lastBacklogLogMs;
 
+    /// <summary>Tests only (control "tune"): without it this game neither makes bundles nor says that it takes them, like 1.0.2.2.</summary>
+    public static bool Bundles = true;
+    public long BundlesIn, BundlesOut;
+    private bool _collects;
+
+    /// <summary>Around a frame's work: until it is disposed of, the host keeps what goes to a player who takes bundles, and then
+    /// sends it together. What is sent at any other time goes out at once.</summary>
+    public FrameSends Frame()
+    {
+        _collects = IsHost && Bundles;
+        return new FrameSends(this);
+    }
+
+    public readonly struct FrameSends(Net net) : IDisposable { public void Dispose() => net.EndFrame(); }
+
+    private void EndFrame()
+    {
+        _collects = false;
+        foreach (var p in Peers.Values) SendBundle(p);
+    }
+
+    private void SendBundle(Peer p)
+    {
+        if (p.Bundle.Count == 0 || p.EndPoint is not { } ep) return;
+        if (p.Bundle.Count > 1) BundlesOut++;
+        Post(ep, p.Bundle.Take());
+    }
+
+    /// <summary>Every packet goes through here.</summary>
     private void Send(ulong ep, byte[] data)
+    {
+        if (!_collects || PeerAt(ep) is not { TakesBundles: true } p) { Post(ep, data); return; }
+        if (!p.Bundle.HasRoom(data)) SendBundle(p);
+        p.Bundle.Add(data);
+    }
+
+    private void Post(ulong ep, byte[] data)
     {
         try { _transport.Send(ep, data); PacketsOut++; }
         catch (Exception e)
@@ -234,13 +273,7 @@ internal sealed class Net : IDisposable
         {
             if (data.Length == 0) continue;
             PacketsIn++;
-            try { Handle(from, data); }
-            catch (Exception e)
-            {
-                if (NowMs - _lastBadMs < 1000) continue; // anyone who reaches the port can send these
-                _lastBadMs = NowMs;
-                Log.Warn($"bad packet from {_transport.Describe(from)}: {e.Message}");
-            }
+            Take(from, data);
         }
 
         if (IsHost)
@@ -271,6 +304,7 @@ internal sealed class Net : IDisposable
             {
                 w.Write(ProtocolVersion); w.Write(_name); w.Write(Mod.Version); w.Write(_helloMods = Mods.SetHash()); w.Write(_connection);
                 w.Write((byte)signed.Length); w.Write(signed);
+                if (Bundles) w.Write(true);
             }));
         }
 
@@ -296,8 +330,20 @@ internal sealed class Net : IDisposable
             LoseHost("lost the host (nothing heard for " + TimeoutMs / 1000 + " s), re-handshaking");
     }
 
+    private void Take(ulong from, byte[] data)
+    {
+        try { Handle(from, data); }
+        catch (Exception e)
+        {
+            if (NowMs - _lastBadMs < 1000) return; // anyone who reaches the port can send these
+            _lastBadMs = NowMs;
+            Log.Warn($"bad packet from {_transport.Describe(from)}: {e.Message}");
+        }
+    }
+
     private void Gone(Peer p, string why)
     {
+        SendBundle(p); // why it has to go may be in there
         Peers.Remove(p.Id);
         Log.Info($"net: player {p.Id} ({p.Name}) {why}");
         if (IsHost) Broadcast(Build(MsgType.Bye, w => w.Write(p.Id)), except: null);
@@ -457,6 +503,7 @@ internal sealed class Net : IDisposable
                 uint connection = r.ReadUInt32();
                 bool knowsPasswords = r.BaseStream.Position < r.BaseStream.Length;
                 var signed = knowsPasswords ? r.ReadBytes(r.ReadByte()) : [];
+                bool takesBundles = r.BaseStream.Position < r.BaseStream.Length && r.ReadBoolean();
                 var peer = PeerAt(ep);
                 // Before the mods: strangers needn't know which ones we have.
                 if (peer == null && _door.Ask(ep, signed, NowMs) is var answer and not Door.Answer.In)
@@ -483,7 +530,9 @@ internal sealed class Net : IDisposable
                 {
                     Log.Info($"net: player {peer.Id} ({peer.Name}) reconnected");
                     (peer.Connection, peer.Link) = (connection, new ReliableLink());
+                    peer.Bundle = new Bundle(); // what it holds was for the old connection, maybe of another version of the mod
                 }
+                peer.TakesBundles = takesBundles;
                 peer.LastHeardMs = NowMs;
                 Send(ep, Build(MsgType.Welcome, w => { w.Write(peer.Id); w.Write(SessionId); w.Write(Mod.Version); }));
                 SendNames();
@@ -655,6 +704,11 @@ internal sealed class Net : IDisposable
                 catch (Exception e) { Log.Error("stream handler", e); }
                 break;
             }
+            case MsgType.Bundle when !IsHost:
+                if (!Guard.Bundle(data)) { Refuse(0, "a bundle"); return; }
+                BundlesIn++;
+                foreach (var message in Bundle.Split(data)) Take(ep, message);
+                break;
             case MsgType.Ack:
             {
                 if (!Connected) return;
@@ -755,6 +809,7 @@ internal sealed class Net : IDisposable
     {
         try
         {
+            EndFrame();
             // Events still waiting go out first (as far as the window allows), as they did when each was sent at once.
             if (IsHost) { foreach (var p in Peers.Values) if (p.EndPoint != null) foreach (var pkt in p.Link.Flush(NowMs)) Send(p.EndPoint.Value, pkt); }
             else if (Connected) foreach (var pkt in _hostLink.Flush(NowMs)) Send(_hostEp, pkt);

@@ -313,6 +313,7 @@ public static unsafe class Mod
 
         if (_net != null)
         {
+            using var sends = _net.Frame();
             _net.Pump();
             t = Cost.Lap(Cost.Part.Net, t);
             var player = LivePlayer();
@@ -531,6 +532,8 @@ public static unsafe class Mod
                     w.WriteString("look", Wardrobe.Text(Wardrobe.Own));
                     w.WriteNumber("packets_in", _net.PacketsIn);
                     w.WriteNumber("packets_out", _net.PacketsOut);
+                    w.WriteNumber("bundles_in", _net.BundlesIn);
+                    w.WriteNumber("bundles_out", _net.BundlesOut);
                     w.WriteBoolean("lost", _net.Lost);
                     w.WriteBoolean("host_left", _net.HostLeft);
                     w.WriteNumber("reconnects", _net.Reconnects);
