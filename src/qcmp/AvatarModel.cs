@@ -53,7 +53,7 @@ internal sealed unsafe class AvatarModel(int layer)
     public void Paint(Look look, Unity.Color player)
     {
         if (_material == 0) MakeMaterial();
-        if (_pixels == 0) _pixels = Il2Cpp.Pin(Unity.NewArray<byte>(Il2Cpp.Class("mscorlib", "System", "Byte"), AvatarPaint.Bytes(_data!.Atlas), []));
+        if (_pixels == 0) _pixels = Il2Cpp.Pin(Il2Cpp.NewArray<byte>(Il2Cpp.Class("mscorlib", "System", "Byte"), AvatarPaint.Bytes(_data!.Atlas), []));
         var pixels = Il2Cpp.Target(_pixels);
         AvatarPaint.Paint(_data!, look, player, (byte*)Il2Cpp.ArrayData(pixels).items);
         byte no = 0;
@@ -176,9 +176,9 @@ internal sealed unsafe class AvatarModel(int layer)
         var mesh = Il2Cpp.New(_meshClass);
         Il2Cpp.Invoke(_ctor, mesh);
         var handle = Keep(mesh);
-        Il2Cpp.Invoke(_setVertices, mesh, Unity.NewArray(_vector3, m.Vertices.Length / 3, m.Vertices));
-        Il2Cpp.Invoke(_setNormals, mesh, Unity.NewArray(_vector3, m.Normals.Length / 3, m.Normals));
-        Il2Cpp.Invoke(_setUv, mesh, Unity.NewArray(_vector2, m.Uvs.Length / 2, m.Uvs));
+        Il2Cpp.Invoke(_setVertices, mesh, Il2Cpp.NewArray(_vector3, m.Vertices.Length / 3, m.Vertices));
+        Il2Cpp.Invoke(_setNormals, mesh, Il2Cpp.NewArray(_vector3, m.Normals.Length / 3, m.Normals));
+        Il2Cpp.Invoke(_setUv, mesh, Il2Cpp.NewArray(_vector2, m.Uvs.Length / 2, m.Uvs));
         Il2Cpp.Invoke(_setTriangles, mesh, Il2Cpp.NewIntArray(m.Triangles));
         return handle;
     }

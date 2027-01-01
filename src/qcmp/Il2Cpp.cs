@@ -132,7 +132,6 @@ internal static unsafe class Il2Cpp
     /// <summary>Makes sure that the game's objects, arrays and texts are laid out as they are read here.</summary>
     public static void CheckLayout()
     {
-        static void Check(string what, int actual, int expected) { if (actual != expected) throw Unlike(what, actual, expected); }
         static int Tells(string export) => ((delegate* unmanaged<int>)Proc(export))();
         Check("an object's first field", Tells("il2cpp_object_header_size"), HeaderSize);
         Check("an array's length", Tells("il2cpp_offset_of_array_length_in_array_object_header"), ArrayLengthAt);
@@ -142,15 +141,20 @@ internal static unsafe class Il2Cpp
         Check("a text's length", Chars(text).Length, "carrot".Length);
     }
 
-    private static InvalidOperationException Unlike(string what, int actual, int expected) =>
-        new($"the game keeps its data in another way than this version of the mod reads it: {what} is {actual}, not {expected}");
+    private static void Check(string what, int actual, int expected)
+    {
+        if (actual != expected)
+            throw new InvalidOperationException($"the game keeps its data in another way than this version of the mod reads it: {what} is {actual}, not {expected}");
+    }
 
-    /// <summary>FieldOffset of a List: for ListSpan, ListItems, ListData and EmptyList.</summary>
-    public static int ListField(nint klass, string name)
+    /// <summary>FieldOffset of a List: for ListSpan, ListItems, ListData and EmptyList. structs: of those, not of objects.</summary>
+    public static int ListField(nint klass, string name, bool structs = false)
     {
         var list = Held(klass, name);
         Expect(list, "_items", ListItemsAt);
         Expect(list, "_size", ListCountAt);
+        if (IsStruct(ElementClass(Held(list, "_items"))) != structs)
+            throw new InvalidOperationException($"{ClassName(klass)}.{name} is a List of {(structs ? "objects" : "structs")}, and the mod reads {(structs ? "structs" : "objects")}");
         return FieldOffset(klass, name);
     }
 
@@ -165,7 +169,7 @@ internal static unsafe class Il2Cpp
         Expect<int>(entry, "hashCode", (int)((byte*)&e.Hash - (byte*)&e)); // not an uint: that way has another mark for the free ones
         Expect<K>(entry, "key", (int)((byte*)&e.Key - (byte*)&e));
         Expect<V>(entry, "value", (int)((byte*)&e.Value - (byte*)&e));
-        if (StructField(entry, "key").size is var size && size != sizeof(Entry<K, V>)) throw Unlike($"an entry of {ClassName(klass)}.{name}", size, sizeof(Entry<K, V>));
+        Check($"an entry of {ClassName(klass)}.{name}", SizeOf(entry), sizeof(Entry<K, V>));
         return FieldOffset(klass, name);
     }
 
@@ -182,16 +186,17 @@ internal static unsafe class Il2Cpp
     }
 
     /// <summary>The class of what a field holds.</summary>
-    private static nint Held(nint klass, string field) => ((delegate* unmanaged<nint, nint>)Proc("il2cpp_class_from_type"))(
+    internal static nint Held(nint klass, string field) => ((delegate* unmanaged<nint, nint>)Proc("il2cpp_class_from_type"))(
         ((delegate* unmanaged<nint, nint>)Proc("il2cpp_field_get_type"))(Field(klass, field)));
 
     /// <summary>Of an array's class or a pointer's.</summary>
     private static nint ElementClass(nint klass) => ((delegate* unmanaged<nint, nint>)Proc("il2cpp_class_get_element_class"))(klass);
 
-    private static void Expect(nint klass, string field, int offset)
-    {
-        if (FieldOffset(klass, field) is var actual && actual != offset) throw Unlike($"{ClassName(klass)}.{field}", actual, offset);
-    }
+    private static bool IsStruct(nint klass) => ((delegate* unmanaged<nint, byte>)Proc("il2cpp_class_is_valuetype"))(klass) != 0;
+
+    private static int SizeOf(nint klass) => ((delegate* unmanaged<nint, uint*, int>)Proc("il2cpp_class_value_size"))(klass, null);
+
+    private static void Expect(nint klass, string field, int offset) => Check($"{ClassName(klass)}.{field}", FieldOffset(klass, field), offset);
 
     private static void Expect<T>(nint entry, string field, int offset) where T : unmanaged
     {
@@ -202,10 +207,9 @@ internal static unsafe class Il2Cpp
     /// <summary>A nint stands for an object, a number for the same kind of number, and a struct of ours for one of the same size.</summary>
     private static void ExpectType<T>(nint klass, string what) where T : unmanaged
     {
-        bool isValue = ((delegate* unmanaged<nint, byte>)Proc("il2cpp_class_is_valuetype"))(klass) != 0;
+        bool isValue = IsStruct(klass);
         var type = isValue ? FullName(klass) : "an object";
-        int size = ((delegate* unmanaged<nint, uint*, int>)Proc("il2cpp_class_value_size"))(klass, null);
-        if (typeof(T) == typeof(nint) ? isValue : !isValue || size != sizeof(T) || typeof(T).IsPrimitive && type != typeof(T).FullName)
+        if (typeof(T) == typeof(nint) ? isValue : !isValue || SizeOf(klass) != sizeof(T) || typeof(T).IsPrimitive && type != typeof(T).FullName)
             throw new InvalidOperationException($"{what} is {type}, and the mod reads {typeof(T).Name}");
     }
 
@@ -290,8 +294,14 @@ internal static unsafe class Il2Cpp
     public static nint NewIntArray(int[] values)
     {
         if (_int32Class == 0) _int32Class = Class("mscorlib", "System", "Int32");
-        var arr = ((delegate* unmanaged<nint, nuint, nint>)Proc("il2cpp_array_new"))(_int32Class, (nuint)values.Length);
-        values.CopyTo(ArraySpan<int>(arr));
+        return NewArray(_int32Class, values.Length, values);
+    }
+
+    /// <summary>A new managed array of plain values (Vector3[], byte[]...) filled from the same bytes.</summary>
+    public static nint NewArray<T>(nint elementClass, int length, T[] data) where T : unmanaged
+    {
+        var arr = ((delegate* unmanaged<nint, nuint, nint>)Proc("il2cpp_array_new"))(elementClass, (nuint)length);
+        data.CopyTo(new Span<T>((void*)ArrayData(arr).items, data.Length));
         return arr;
     }
 
@@ -407,7 +417,7 @@ internal static unsafe class Il2Cpp
 
     /// <summary>Where a struct's field is inside it (FieldOffset counts the header it has as an object), and the struct's size.</summary>
     public static (int offset, int size) StructField(nint klass, string name) =>
-        (FieldOffset(klass, name) - HeaderSize, ((delegate* unmanaged<nint, uint*, int>)Proc("il2cpp_class_value_size"))(klass, null));
+        (FieldOffset(klass, name) - HeaderSize, SizeOf(klass));
 
     public static nint StaticFieldObject(nint klass, string name)
     {
