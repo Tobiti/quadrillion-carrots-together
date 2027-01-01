@@ -128,6 +128,9 @@ and takes out what isn't so any more.
   streams aren't sent. Whoever gives up makes a new link and a new `_connection`, so that the other side can't go on by mistake: never
   keep a link when the other side has a new one.
 - What an event is worth that comes two minutes late, after the others did the same or the opposite, says the column `Gap` in Messages.cs.
+  Both sides say in `Back` how far they had got: up to there an event is `Net.Late`. A `Skip` that is late doesn't count, as nobody knows
+  for the first 15 s that the line is cut. An ack overtakes the events before it that had to be sent again: so the client's has its own
+  last event in it, and the host says back (`SayBack`) whatever the client said before it had heard all from the break (`UnawareUpTo`).
 - The address of a player who is away proves nothing, as a router may hand it on: only `Back` with the number of the connection does.
 - After that, or if the host restarted or changed its world: Welcome carries a random host session id. The client keeps playing, says Hello
   every second, and when welcomed again goes back to the main menu (`StateService.LoadMenu`) and loads the host's world again. What it did
@@ -135,7 +138,8 @@ and takes out what isn't so any more.
   requested again instead (its copy on disk is stale).
 - Tests that share their games run with `hold` 0. One about a crashed host needs `_tune(ctl, hold=120)` to be like a real game.
 - For the tests: `sim_loss` only loses what one game sends. To cut a line both ways, tune both.
-- Steam: lobby data `host_id`; clients leave when the host says goodbye or leaves the lobby, and refuse a lobby whose
+- Steam: lobby data `host_id`; clients leave when the host says goodbye, or leaves the lobby and isn't connected
+  any more (Steam also takes whoever loses the connection out of it), and refuse a lobby whose
   owner isn't its host. `Application.Quit` is hooked to say goodbye.
 - A friend whose host stopped can host that world from the pause menu, without loading it again: then only `SessionEnds` and
   `SessionStarts` (Forget.cs) come in between. Until 1.0.2.4 `FlungElsewhere` was left over there, and nobody could sell those carrots.
@@ -173,7 +177,9 @@ and takes out what isn't so any more.
 - The game refuses to write over a world file that it didn't write or read itself. `Saves.Seen` keeps the hash for each path, which is why a world
   can move to another folder and come back in one run (CarryOn.cs).
 - `FileRecovery.ArchiveAndReset` is only used by the main menu's "can't read this save" screen (`MenuScreen.RetryAsync`), not by New Game, which
-  `LoadWorldHook` sees (mode other than 0). So saves must not be redirected in `ResetHook`: that would put away the player's own save.
+  `LoadWorldHook` sees (mode other than 0), about 1.7 s after the Menu scene is gone. So saves must not be redirected in `ResetHook`: that would put away the player's own save.
+- New Game asks whether to replace the save that the game read last, not the one in the folder that saves go to by then. So while a friend's
+  world is being opened its two buttons do nothing (`NewGameHook`), and never save over the player's own world without that question.
 - `qcmp-players-<run>.json` has `world_of` if the world is somebody else's and may be gone on with. Ids in there that begin with `#` are hashes and
   become real ones again when that player joins (`KnowAgain`).
 
