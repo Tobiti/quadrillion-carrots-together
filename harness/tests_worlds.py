@@ -9,7 +9,7 @@ import qc
 import winshot
 from pad import Pad
 from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _all_landed, _dug, _sell_point, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
-                   _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _peer, _repaired, _skip, _sold, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
+                   _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _peer, _repaired, _skip, _sold, _start_client, _start_host, _to_menu, _tune, _wait, _world, start_pair)
 from tests_movers import _boxes, _flight, _robots
 from tests_safety import _mod_log
 
@@ -701,7 +701,7 @@ def test_carrotcheck(keep: bool = False) -> bool:
             ok &= _check(r["look_ms"] < 2, f"{who}: a look takes {r['look_ms']} ms")
 
         # If the game's own list can't be read any more, the check gives up after ten tries. The player has to hear of it, once.
-        c.call("carrots", unreadable=True)
+        _tune(c, carrots_unreadable=True)
         said = lambda: [ln for ln in c.call("chat_state")["chat"]["lines"] if "can't compare the carrots" in ln["text"]]
         ok &= _check(bool(_wait(said, 40)), "the client's list can't be read: the player is told that the check is off")
         time.sleep(15)

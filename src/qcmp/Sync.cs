@@ -424,7 +424,6 @@ internal static unsafe partial class Sync
                 }
                 return true;
             case "carrots":
-                if (req.TryGetProperty("unreadable", out var unreadable)) UnreadableForTest = unreadable.GetBoolean();
                 if (req.TryGetProperty("near", out var near))
                     WriteCarrots(w, near.ReadVec(), req.TryGetProperty("radius", out var rad) ? rad.GetSingle() : 20f);
                 else WriteCarrots(w);
@@ -456,6 +455,7 @@ internal static unsafe partial class Sync
                         case "bundles": Net.Bundles = prop.Value.GetBoolean(); break;
                         case "join_pad_kb": JoinPadKb = prop.Value.GetInt32(); break;
                         case "hold_reports": HoldReports = prop.Value.GetBoolean(); break;
+                        case "carrots_unreadable": UnreadableForTest = prop.Value.GetBoolean(); break;
                         case "save_slow_ms": Saves.SlowMs = prop.Value.GetInt32(); break;
                     }
                 w.WriteBoolean("auto_join", Mod.AutoJoin);
