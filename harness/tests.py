@@ -1362,3 +1362,4 @@ from tests_modemotes import *  # noqa: E402,F401,F403  emotes, sounds and messag
 from tests_mods import *  # noqa: E402,F401,F403  the Mods page, same-mods check
 from tests_worlds import *  # noqa: E402,F401,F403  worlds that change under a session, players who go away
 from tests_door import *  # noqa: E402,F401,F403  the password of a game hosted by IP address, removing players
+from tests_pad import *  # noqa: E402,F401,F403  both play by controller, without a window in front

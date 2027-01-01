@@ -338,6 +338,7 @@ public static unsafe class Mod
         }
 
         Mods.Locked = _scene != "Menu" || Session.Net is { } n && (n.IsHost ? n.Peers.Count > 0 : n.Connected);
+        Pad.Tick();
         _control?.Pump();
         long start = System.Diagnostics.Stopwatch.GetTimestamp(), t = start;
         Mods.Tick();
@@ -536,6 +537,24 @@ public static unsafe class Mod
 
     // ---------------- control commands (main thread) ----------------
 
+    internal static void WritePlayer(Utf8JsonWriter w)
+    {
+        var p = LivePlayer();
+        if (p == 0) { w.WriteNull("player"); return; }
+        w.WriteStartObject("player");
+        w.WriteVec("pos", PlayerPosition(p));
+        w.WriteNumber("yaw", *(float*)(p + _yawOffset));
+        w.WriteNumber("pitch", *(float*)(p + _pitchOffset));
+        w.WriteBoolean("sitting", Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_playerIsSitting, p)) != 0);
+        var going = Il2Cpp.UnboxValue<Vec3>(Il2Cpp.Invoke(Il2Cpp.Method(Il2Cpp.ObjectClass(p), "GetVelocity", 0), p));
+        w.WriteNumber("speed", MathF.Sqrt(going.X * going.X + going.Z * going.Z));
+        w.WriteNumber("max_speed", Il2Cpp.UnboxValue<float>(Il2Cpp.Invoke(Il2Cpp.Method(Il2Cpp.ObjectClass(p), "GetMaxSpeed", 0), p)));
+        var (flags, tool) = LocalFlags(p);
+        w.WriteNumber("flags", flags);
+        w.WriteNumber("tool", tool);
+        w.WriteEndObject();
+    }
+
     private static bool HandleCommand(JsonElement req, Utf8JsonWriter w)
     {
         var cmd = req.GetProperty("cmd").GetString();
@@ -547,23 +566,7 @@ public static unsafe class Mod
                 w.WriteNumber("frame", Unity.FrameCount);
                 w.WriteNumber("time", Unity.RealTime);
                 w.WriteString("scene", _scene);
-                var p = LivePlayer();
-                if (p != 0)
-                {
-                    w.WriteStartObject("player");
-                    w.WriteVec("pos", PlayerPosition(p));
-                    w.WriteNumber("yaw", *(float*)(p + _yawOffset));
-                    w.WriteNumber("pitch", *(float*)(p + _pitchOffset));
-                    w.WriteBoolean("sitting", Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_playerIsSitting, p)) != 0);
-                    var going = Il2Cpp.UnboxValue<Vec3>(Il2Cpp.Invoke(Il2Cpp.Method(Il2Cpp.ObjectClass(p), "GetVelocity", 0), p));
-                    w.WriteNumber("speed", MathF.Sqrt(going.X * going.X + going.Z * going.Z));
-                    w.WriteNumber("max_speed", Il2Cpp.UnboxValue<float>(Il2Cpp.Invoke(Il2Cpp.Method(Il2Cpp.ObjectClass(p), "GetMaxSpeed", 0), p)));
-                    var (lf, lt) = LocalFlags(p);
-                    w.WriteNumber("flags", lf);
-                    w.WriteNumber("tool", lt);
-                    w.WriteEndObject();
-                }
-                else w.WriteNull("player");
+                WritePlayer(w);
                 if (_net != null)
                 {
                     w.WriteStartObject("net");
@@ -666,6 +669,8 @@ public static unsafe class Mod
                 }
                 return true;
             }
+            case "pad":
+                return Pad.HandleCommand(req, w);
             case "mp_press":
             {
                 // {"cmd":"mp_press","label":"Host a game"}: press a Multiplayer panel button.

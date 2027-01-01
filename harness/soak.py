@@ -54,6 +54,18 @@ class Player(threading.Thread):
                 self.errors.append(f"{self.tag} {what}: {res}")
             self.did.append(f"{time.strftime('%H:%M:%S')} {self.tag} {what} {res}")
             time.sleep(self.r.uniform(0.05, 0.8))
+        self.end()
+
+    def end(self) -> None:
+        """After the last thing of a round."""
+
+    def too_little(self) -> str:
+        """Why the round says nothing, if this player couldn't really play."""
+        return ""
+
+    @staticmethod
+    def prepare(ctls: list, places: list) -> None:
+        """Before each round."""
 
     def at(self) -> list:
         return self.c.call("state")["player"]["pos"]
@@ -273,37 +285,37 @@ def _private_mb(pid: int) -> int:
 class _Logs:
     """New warnings and errors in the logs of the mod."""
 
-    def __init__(self, tags: list):
-        self.tags, self.read = tags, {}
+    def __init__(self, name: str, tags: list):
+        self.name, self.tags, self.read = name, tags, {}
 
     def new(self) -> list:
         res = []
         for tag in self.tags:
-            lines = _mod_log(f"soak-{tag}").splitlines()
+            lines = _mod_log(f"{self.name}-{tag}").splitlines()
             res += [f"{tag}: {x[:230]}" for x in lines[self.read.get(tag, 0):] if re.search(r"\[(ERR |WARN)\]", x)]
             self.read[tag] = len(lines)
         return res
 
 
-def main(minutes: float, seed: int) -> bool:
-    out = qc.RUNS / time.strftime("soak-%Y%m%d-%H%M%S")
+def main(minutes: float, seed: int, player=Player, name: str = "soak") -> bool:
+    out = qc.RUNS / time.strftime(f"{name}-%Y%m%d-%H%M%S")
     out.mkdir(parents=True)
 
     def log(text: str) -> None:
         text = time.strftime("[%H:%M:%S] ") + text
         print(text, flush=True)
-        with open(out / "soak.log", "a", encoding="utf-8") as f:
+        with open(out / f"{name}.log", "a", encoding="utf-8") as f:
             f.write(text + "\n")
 
     qc.refuse_if_playing()
     ini, bad, n, rnd = qc.GAME_DIR / "QCMP" / "qcmp.ini", 0, 0, random.Random(seed)
-    with qc.test_lock("soak"):
+    with qc.test_lock(name):
         qc.deploy()
         before = ini.read_bytes()
         try:
-            games = _start_three("soak")
+            games = _start_three(name)
             tags, ctls = [t for t, _, _ in games], [c for _, _, c in games]
-            h, logs = ctls[0], _Logs(tags)
+            h, logs = ctls[0], _Logs(name, tags)
             me = h.call("state")["player"]["pos"]
             for ctl in ctls:
                 ctl.call("tweaks", set={"emotes": 1})
@@ -319,10 +331,11 @@ def main(minutes: float, seed: int) -> bool:
                 if slow:
                     for ctl in ctls:
                         _tune(ctl, sim_kbps=400, sim_delay_ms=80, sim_loss=0.03)
+                player.prepare(ctls, places)
                 s0, t0 = [ctl.call("state") for ctl in ctls], time.time()
                 for ctl in ctls:
                     ctl.call("cost")  # from here on
-                players = [Player(t, c, places, rnd.random()) for t, c in zip(tags, ctls)]
+                players = [player(t, c, places, rnd.random()) for t, c in zip(tags, ctls)]
                 for p in players:
                     p.start()
                 for p in players:
@@ -342,8 +355,12 @@ def main(minutes: float, seed: int) -> bool:
                     f"{tag} " + ", ".join(f"{part} {x[part]['ms']:.2f} ({x[part]['worst_ms']:.0f})" for part in ("net", "players", "world", "all")) for tag, x in zip(tags, cost)))
                 for x in logs.new()[:10] + sum((p.errors for p in players), [])[:10]:
                     log("  " + x)
-                if diff:
+                lazy = [f"{p.tag}: {x}" for p in players if (x := p.too_little())]
+                for x in lazy:
+                    log(f"  FAIL: {x}")
+                if diff or lazy:
                     bad += 1
+                if diff:
                     for k, all_ in list(diff.items())[:20]:
                         log(f"  {k}: " + " | ".join(str(x)[:200] for x in all_) + " (the host's first)")
                     (out / f"different{n:03}.json").write_text(json.dumps(diff, indent=1), encoding="utf-8")

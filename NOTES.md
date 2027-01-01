@@ -138,3 +138,16 @@ is game-derived and stays out of the repository.
   gone: whoever asks what moves (`LooseMoving`) gets it too.
 - Making a hook live stops all threads of the game, 45 ms each time: at the start they all wait for `Hooks.GoLive`,
   and then those of each player mod. The hooks of a mod that failed are removed, not just off: "all" would turn them on.
+
+## A controller for the tests (2027-01-01)
+Read in the game's code:
+- On PC the game takes any controller through its own bindings. `ControllerManager` (other controllers off, "controller
+  disconnected") does something on consoles only.
+- The Input System drops events without focus only if the game doesn't run in the background, and it does. But a device that is
+  added, or there when the focus goes, is asked through Windows whether it works in the background. One that only the Input System
+  knows can't answer and is switched off. `Pad.cs` writes the answer into `InputDevice.m_DeviceFlags` (enabled, runs in the
+  background, both asked), so the game's own setting stays as it is.
+- An event is read at the start of the next frame, and a button counts only if an update saw it down: `Pad.Tick` lets go before the
+  control port reads the next command, never in the same frame as the press.
+- Buttons: RT uses the tool, X interacts (held: lifts a robot), A jumps, B crouches and goes back, LB/RB change the tool, left stick
+  pressed sprints, Y upgrades, Start the pause menu, Select the map, down on the cross carrot vision and the journal.

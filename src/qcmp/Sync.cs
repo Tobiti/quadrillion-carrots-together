@@ -522,9 +522,9 @@ internal static unsafe partial class Sync
                 {
                     var (bestM, bestC, bestI) = NearestPlanted(at, reach);
                     if (bestI < 0) break;
-                    if (req.TryGetProperty("look", out var look) && look.GetBoolean()) { ids.Add((ManagerName(bestM), ChunkPid(bestC, bestI))); break; }
                     if (first == null) { var q = (float*)*(nint*)*(nint*)(bestC + _chunkQueryPosOff); first = new Vec3(q[bestI * 3], q[bestI * 3 + 1], q[bestI * 3 + 2]); }
                     ids.Add((ManagerName(bestM), ChunkPid(bestC, bestI)));
+                    if (req.TryGetProperty("look", out var look) && look.GetBoolean()) break;
                     byte force = 1;
                     int before = LocalCarrotCount();
                     Il2Cpp.Invoke(_removeCarrotAt, bestM, bestC, (nint)(&bestI), (nint)(&force), tools[ti], 0);

@@ -205,9 +205,12 @@ internal static unsafe partial class Sync
             case "take_lying":
             {
                 // Test helper: pick up dug-up carrots lying near a point the way the game removes them (RemoveCarrotAt).
+                // With "look":true it only says where the nearest one lies.
                 var pos = req.GetProperty("pos").ReadVec();
                 float radius = req.TryGetProperty("radius", out var rr) ? rr.GetSingle() : 5f;
                 int max = req.TryGetProperty("max", out var mx) ? mx.GetInt32() : 1000, taken = 0;
+                bool look = req.TryGetProperty("look", out var lq) && lq.GetBoolean();
+                Vec3? nearest = null;
                 foreach (var m in Managers())
                     foreach (var chunk in LooseChunks(m))
                     {
@@ -216,6 +219,7 @@ internal static unsafe partial class Sync
                         {
                             var at = PoseAt(chunk, i).Pos;
                             if (MathF.Abs(at.X - pos.X) > radius || MathF.Abs(at.Z - pos.Z) > radius || !IsCollected(m, ((int*)ptr)[i])) continue;
+                            if (look) { if (nearest is not { } n || at.DistanceTo(pos) < n.DistanceTo(pos)) nearest = at; continue; }
                             int index = i; byte no = 0;
                             Il2Cpp.Invoke(_removeCarrotAt, m, chunk, (nint)(&index), (nint)(&no), DropTool(), 0); // null throws
                             (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
@@ -223,6 +227,7 @@ internal static unsafe partial class Sync
                         }
                     }
                 w.WriteNumber("taken", taken);
+                if (nearest is { } lies) w.WriteVec("at", lies);
                 return true;
             }
             case "robot_carry":

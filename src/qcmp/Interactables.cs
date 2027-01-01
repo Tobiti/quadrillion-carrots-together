@@ -465,12 +465,15 @@ internal static unsafe partial class Sync
                 // {"cmd":"list2","kind":"door"}: ids, positions and state of one kind, for tests to pick from.
                 var klass = InteractableClass(req.GetProperty("kind").GetString());
                 if (klass == 0) { w.WriteString("error", "kind: " + string.Join("|", InteractableKinds.Select(k => k.Kind))); return false; }
+                nint use = 0;
+                try { use = Il2Cpp.Method(klass, "get_InteractPosition", 0); } catch (InvalidOperationException) { } // one to walk into
                 w.WriteStartArray("items");
                 foreach (var o in FindAll(klass))
                 {
                     w.WriteStartObject();
                     w.WriteString("id", SaveId(o));
                     w.WriteVec("pos", Unity.GetPosition(Unity.ComponentTransform(o)));
+                    if (use != 0) w.WriteVec("interact_pos", Il2Cpp.UnboxValue<Vec3>(Il2Cpp.Invoke(use, o)));
                     WriteInteractable(w, klass, o);
                     w.WriteEndObject();
                 }
