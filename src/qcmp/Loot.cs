@@ -303,7 +303,6 @@ internal static unsafe partial class Sync
 
     private static bool ApplyLootEvent(byte origin, Ev kind, BinaryReader r)
     {
-        if (kind is not (Ev.LootShare or Ev.LootAsk or Ev.LootTaken or Ev.LootMoved)) return false;
         // Also while this world is still being loaded: it isn't asked a second time, and gets them as they are given their ids.
         if (kind == Ev.LootAsk && _net!.Peers.TryGetValue(origin, out var peer)) peer.SharesLoot = true;
         if (!Mod.InGameplay || WorldBusy()) return true; // on its way out of this world

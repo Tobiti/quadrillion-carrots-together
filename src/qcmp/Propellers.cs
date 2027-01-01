@@ -312,7 +312,7 @@ internal static unsafe partial class Sync
 
     private static bool ApplyPropellerEvent(Ev kind, BinaryReader r)
     {
-        if (!_propInit) return kind >= Ev.PropTakeAsk && kind <= Ev.PropRefused;
+        if (!_propInit) return true;
         var net = _net!;
         switch (kind)
         {

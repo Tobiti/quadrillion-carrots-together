@@ -130,25 +130,22 @@ internal static unsafe partial class Sync
 
     private static void OnStream(byte origin, byte[] payload)
     {
-        // Nothing of the host's world while this game still loads it, as JoinFilter does for events. What is in the scene is
+        // Nothing of the host's world while this game still loads it, as HeldBack does for events. What is in the scene is
         // there before the save is in it: a robot bought by us then would not get its state from the save any more. A stream
         // may lose packets at any time, so what was missed comes again.
         if (_join != JoinState.Idle || WorldBusy()) return;
         using var r = new BinaryReader(new MemoryStream(payload));
-        switch ((StreamKind)r.ReadByte())
+        switch (Messages.Stream(r.ReadByte())?.By)
         {
-            case StreamKind.Boxes: OnBoxStream(origin, r); break;
-            case StreamKind.Robots: OnRobotStream(origin, r); break;
-            case StreamKind.Creatures: OnCreatureStream(origin, r); break;
-            case StreamKind.Wallet: OnWalletStream(origin, r); break;
-            case StreamKind.Elevators: OnElevatorStream(origin, r); break;
-            case StreamKind.Carrots: OnCarrotStream(origin, r); break;
-            case StreamKind.Boss: OnBossStream(origin, r); break;
+            case By.Boxes: OnBoxStream(origin, r); break;
+            case By.Robots: OnRobotStream(origin, r); break;
+            case By.Creatures: OnCreatureStream(origin, r); break;
+            case By.Wallet: OnWalletStream(origin, r); break;
+            case By.Elevators: OnElevatorStream(origin, r); break;
+            case By.CarrotCheck: OnCarrotStream(origin, r); break;
+            case By.Boss: OnBossStream(origin, r); break;
         }
     }
-
-    private static bool ApplyMoverEvent(byte origin, Ev kind, BinaryReader r) => ApplyTakenEvent(origin, kind, r) || ApplyFlightEvent(kind, r) || ApplyLootEvent(origin, kind, r) || ApplyBoxEvent(origin, kind, r) || ApplyRobotEvent(kind, r) || ApplyElevatorEvent(kind, r) || ApplyPropellerEvent(kind, r) || ApplyBeaconEvent(origin, kind, r)
-        || ApplyExpansionEvent(kind, r) || ApplyObjectiveEvent(kind, r);
 
     private static bool? HandleMoverCommand(string cmd, JsonElement req, Utf8JsonWriter w)
     {

@@ -199,12 +199,13 @@ internal static unsafe partial class Sync
 
     private static void OnEvent(byte origin, byte[] payload)
     {
-        using (var jr = new BinaryReader(new MemoryStream(payload)))
+        var m = Messages.Of((Ev)payload[0]);
+        if (m.Joining != Joining.Now)
         {
-            var kind = (Ev)jr.ReadByte();
-            if (JoinFilter(origin, kind, jr, payload) || OnCarrotCheck(origin, kind, jr)) return;
+            if (HeldBack(m, origin, payload)) return;
+            if (m.By != By.CarrotCheck) _messageNo++; // what the carrot check saw is old now
+            CheckTwice(origin, payload);
         }
-        CheckTwice(origin, payload);
         ApplyEvent(origin, payload);
     }
 
@@ -212,6 +213,18 @@ internal static unsafe partial class Sync
     {
         using var r = new BinaryReader(new MemoryStream(payload));
         var kind = (Ev)r.ReadByte();
+        var by = Messages.Of(kind).By;
+        switch (by)
+        {
+            // The mod's own. Only what comes below is done to the world for another player, and not told to the others again.
+            case By.Join: ApplyJoinEvent(origin, kind, r, payload); return;
+            case By.Players: ApplyInventoryEvent(origin, kind, r); return;
+            case By.Chat: Chat.Receive(origin, r); return;
+            case By.Tweaks: Tweaks.Receive(origin, r); return;
+            case By.EmoteNode: Emotes.Node.Receive(origin, payload); return;
+            case By.ModsTalk: Mods.Receive(origin, payload); return;
+            case By.CarrotCheck: ApplyCarrotCheck(origin, kind, r); return;
+        }
         _applyingRemote = true;
         try
         {
@@ -244,13 +257,33 @@ internal static unsafe partial class Sync
                     break;
                 }
                 default:
-                    if (!ApplyWorldEvent(kind, r) && !ApplyCreatureEvent(origin, kind, r) && !ApplyBossEvent(origin, kind, r) && !ApplyMoverEvent(origin, kind, r)) { Log.Warn($"unknown event {kind} from {origin}"); return; }
+                    if (!ApplyToWorld(by, origin, kind, r)) { Log.Warn($"unknown event {kind} from {origin}"); return; }
                     break;
             }
             EventsApplied++;
+            if (by is By.World or By.Interactables) WorldEventsApplied++;
         }
         finally { _applyingRemote = false; }
     }
+
+    private static bool ApplyToWorld(By by, byte origin, Ev kind, BinaryReader r) => by switch
+    {
+        By.World => ApplyWorldEvent(kind, r),
+        By.Interactables => ApplyInteractableEvent(kind, r),
+        By.Creatures => ApplyCreatureEvent(origin, kind, r),
+        By.Boss => ApplyBossEvent(origin, kind, r),
+        By.Taken => ApplyTakenEvent(origin, kind, r),
+        By.Flight => ApplyFlightEvent(kind, r),
+        By.Loot => ApplyLootEvent(origin, kind, r),
+        By.Boxes => ApplyBoxEvent(origin, kind, r),
+        By.Robots => ApplyRobotEvent(kind, r),
+        By.Elevators => ApplyElevatorEvent(kind, r),
+        By.Propellers => ApplyPropellerEvent(kind, r),
+        By.Beacons => ApplyBeaconEvent(origin, kind, r),
+        By.Expansion => ApplyExpansionEvent(kind, r),
+        By.Objectives => ApplyObjectiveEvent(kind, r),
+        _ => false,
+    };
 
     // ---------------------------------------------------------------- lookups
 

@@ -425,23 +425,20 @@ internal static unsafe partial class Sync
         return h;
     }
 
-    /// <summary>What another player's event means while a join is in progress. Returns true when it was consumed here.</summary>
-    private static bool JoinFilter(byte origin, Ev kind, BinaryReader r, byte[] payload)
+    /// <summary>True when an event about the world must not be applied now: this game is still joining.</summary>
+    private static bool HeldBack(Message m, byte origin, byte[] payload)
     {
-        var joining = Messages.Of(kind).Joining;
-        if (joining == Joining.Now) { ApplyNow(origin, kind, r, payload); return true; }
         if (_join == JoinState.Idle && !InHostsWorld) return true;
         if (_join == JoinState.Requested) return true;            // already in the host's snapshot
         if (_join is JoinState.Receiving or JoinState.Loading)    // newer than the snapshot: replay after loading
         {
-            if (joining == Joining.Hold) _buffered.Add((origin, payload));
+            if (m.Joining == Joining.Hold) _buffered.Add((origin, payload));
             return true;
         }
         return false;
     }
 
-    /// <summary>What isn't about the world: joining it, and what goes on between the players.</summary>
-    private static void ApplyNow(byte origin, Ev kind, BinaryReader r, byte[] payload)
+    private static void ApplyJoinEvent(byte origin, Ev kind, BinaryReader r, byte[] payload)
     {
         switch (kind)
         {
@@ -459,24 +456,6 @@ internal static unsafe partial class Sync
                     peer.PlayerId = taken ? $"{pid}-{origin}" : pid;
                     Log.Info($"join: player {origin} wants the world");
                 }
-                break;
-            case Ev.Chat:
-                Chat.Receive(origin, r);
-                break;
-            case Ev.InvAssign:
-                OnInvAssign(r);
-                break;
-            case Ev.InvReport:
-                OnInvReport(origin, r);
-                break;
-            case Ev.Tweaks:
-                Tweaks.Receive(origin, r);
-                break;
-            case Ev.Mods:
-                Mods.Receive(origin, payload);
-                break;
-            case Ev.Emotes:
-                Emotes.Node.Receive(origin, payload);
                 break;
             case Ev.WorldSnapshot:
                 if (_join != JoinState.Requested) return;

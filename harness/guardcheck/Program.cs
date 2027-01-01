@@ -3,6 +3,7 @@
 // Every message in the mod's table has to pass, and must not pass from the wrong player, cut short or with broken numbers.
 // Give it saved worlds of your own to see that they pass too.
 using System.Text;
+using System.Text.RegularExpressions;
 using Qcmp;
 
 int bad = 0;
@@ -44,6 +45,21 @@ foreach (var (what, names, lines, pass) in new (string, Dictionary<byte, string>
     }
     Check(!Enumerable.Range(0, 256).Any(k => !names.ContainsKey((byte)k) && (pass(0, new byte[2000].Also(b => b[0] = (byte)k)) || pass(2, new byte[2000].Also(b => b[0] = (byte)k)))),
         $"any other {what} is refused");
+}
+{
+    // And whoever applies it knows it.
+    var src = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/qcmp"));
+    if (!Directory.Exists(src)) src = Path.GetFullPath("src/qcmp");
+    string Code(string file) => File.Exists(Path.Combine(src, file)) ? File.ReadAllText(Path.Combine(src, file)) : "";
+    var (toFiles, streamsToFiles) = (Code("Sync.cs"), Code("Movers.cs"));
+    var unknown = Messages.Streams.Where(m => !streamsToFiles.Contains($"case By.{m.By}:")).Select(m => $"{(StreamKind)m.Number}").ToList();
+    foreach (var file in Messages.Events.GroupBy(m => m.By))
+    {
+        if (file.Key != By.Sync && !Regex.IsMatch(toFiles, $@"\bBy\.{file.Key}( =>|:)")) unknown.Add($"{file.Key}.cs");
+        // The only one a file applies needs no case of its own.
+        if (file.Count() > 1) unknown.AddRange(file.Select(m => (Ev)m.Number).Where(k => !Regex.IsMatch(Code($"{file.Key}.cs"), $@"case Ev\.{k}:|kind [!=]= Ev\.{k}\b")).Select(k => $"{k}"));
+    }
+    Check(unknown.Count == 0, $"each is applied by the file that the table names{(unknown.Count > 0 ? ", but not " + string.Join(", ", unknown) : "")}");
 }
 static Dictionary<byte, string> Names<T>() where T : struct, Enum => Enum.GetValues<T>().ToDictionary(k => Convert.ToByte(k), k => k.ToString());
 static bool IsTimes(Part p) => p is Part.TimesU8 or Part.TimesU16;

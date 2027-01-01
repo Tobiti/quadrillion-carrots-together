@@ -487,16 +487,15 @@ internal static unsafe partial class Sync
     private static void Ask(string name, int from, int to, List<(int key, uint hash)> ours) =>
         _net!.SendEvent(Packet(Ev.CarrotAsk, w => { w.Write(name); w.Write(from); w.Write(to); WriteHashes(w, ours); }));
 
-    /// <summary>The check's own messages, between one client and the host. True when it was one.</summary>
-    private static bool OnCarrotCheck(byte origin, Ev kind, BinaryReader r)
+    /// <summary>The check's own messages, between one client and the host.</summary>
+    private static void ApplyCarrotCheck(byte origin, Ev kind, BinaryReader r)
     {
-        if (kind is not (Ev.CarrotAsk or Ev.CarrotNews or Ev.CarrotBlock or Ev.CarrotWant or Ev.CarrotRestore)) { _messageNo++; return false; }
         bool fromClient = kind is Ev.CarrotAsk or Ev.CarrotWant;
-        if (_net == null || _net.IsHost != fromClient || (!fromClient && origin != 0)) return true;
-        if (fromClient ? _loadingDepth > 0 || WorldBusy() : !CanCheck()) return true;
+        if (_net == null || _net.IsHost != fromClient || (!fromClient && origin != 0)) return;
+        if (fromClient ? _loadingDepth > 0 || WorldBusy() : !CanCheck()) return;
         var name = r.ReadString();
         var m = ManagerByName(name);
-        if (m == 0) return true;
+        if (m == 0) return;
         switch (kind)
         {
             case Ev.CarrotAsk:
@@ -527,7 +526,6 @@ internal static unsafe partial class Sync
                 break;
             }
         }
-        return true;
     }
 
     private static void Answer(byte origin, nint m, string name, int from, int to, Dictionary<int, uint> theirs)

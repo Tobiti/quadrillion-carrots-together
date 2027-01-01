@@ -425,6 +425,15 @@ internal static unsafe partial class Sync
         Log.Info($"players: assigned {(stored == null ? "a fresh inventory" : $"stored inventory rev {stored.Rev}{(stored.InWorld ? "" : ", or its own if that is newer")}")} to player {peer.Id} ({peer.PlayerId ?? "no id"})");
     }
 
+    private static void ApplyInventoryEvent(byte origin, Ev kind, BinaryReader r)
+    {
+        switch (kind)
+        {
+            case Ev.InvReport: OnInvReport(origin, r); break;
+            case Ev.InvAssign: OnInvAssign(r); break;
+        }
+    }
+
     private static void OnInvReport(byte origin, BinaryReader r)
     {
         if (!_net!.IsHost) return;

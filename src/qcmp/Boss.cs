@@ -875,7 +875,6 @@ internal static unsafe partial class Sync
             return true;
         }
         if (kind == Ev.BossCarrotEnded) { BossCarrotEnded(r.ReadInt32(), (CarrotEnd)r.ReadByte()); return true; }
-        if (kind is not (Ev.BossWave or Ev.BossEffect or Ev.BossCarrotOut or Ev.BossField)) return false;
         if (origin != 0) return true; // the host's to say
         var boss = Boss();
         switch (kind)

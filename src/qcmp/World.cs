@@ -277,11 +277,8 @@ internal static unsafe partial class Sync
                     Il2Cpp.Invoke(_upgradeUnlock, up);
                 break;
             }
-            default:
-                if (!ApplyInteractableEvent(kind, r)) return false;
-                break;
+            default: return false;
         }
-        WorldEventsApplied++;
         return true;
     }
 

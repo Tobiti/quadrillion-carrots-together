@@ -122,8 +122,8 @@ reorders packets, how late they are, who knows whom after joining, that the pose
 went in, what a host's frame costs with many friends, and that the carrot check puts right what is wrong and nothing else.
 `dotnet run -c Release --project harness/guardcheck [World.bin ...]` checks what the mod lets through from other PCs, without the
 game. All events and streams stand in one table, `Messages.cs`: who may say it, whether the host passes it on, what happens to it while
-the world is loading, what is done if two players do it at once, and what it is made of. A new one needs its number and its line there,
-or everyone refuses it; the check goes through the table. `WorldCheck.cs` looks
+the world is loading, what is done if two players do it at once, which file applies it, and what it is made of. A new one needs its number
+and its line there, or everyone refuses it, and a case in that file; the check goes through the table. `WorldCheck.cs` looks
 through the host's world before the game loads it; if a game update adds a new kind of class to the save, it has to be allowed there.
 `eyes-wave`, `eyes-pull` or `eyes-carry` draws a clip as the player sees their own arms (`AvatarView.cs`); `eyes-tool1` and
 `eyes-use1` need the game's tools, which are not in this repository (`QCMP_FILM_TOOLS`, read in `Film.cs`).
