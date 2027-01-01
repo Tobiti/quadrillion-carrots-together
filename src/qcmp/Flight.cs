@@ -111,13 +111,17 @@ internal static unsafe partial class Sync
     [UnmanagedCallersOnly]
     private static byte TrySellCarrotHook(nint self, nint sellPoint, nint carrot, nint method) // sellPoint: an EntityId, by value
     {
+        int pid = -1;
         try
         {
-            if (_net != null && carrot != 0 && FlungElsewhere.Contains((self, *(int*)(carrot + _dynPidOff)))) { CarrotSalesBlocked++; return 0; }
+            if (carrot != 0) pid = *(int*)(carrot + _dynPidOff);
+            if (!MaySell(self, pid)) { CarrotSalesBlocked++; return 0; }
         }
-        catch (Exception e) { LogOnceSync("TrySellDynamicCarrot hook", e); }
+        catch (Exception e) { LogOnceSync("TrySellDynamicCarrot pre", e); }
+        float got = _frameCoinsGot;
         byte sold = ((delegate* unmanaged<nint, nint, nint, nint, byte>)_trySellCarrotOrig)(self, sellPoint, carrot, method);
-        if (sold != 0) CarrotSales++;
+        try { if (sold != 0) CarrotSold(self, pid, _frameCoinsGot - got); }
+        catch (Exception e) { LogOnceSync("TrySellDynamicCarrot hook", e); }
         return sold;
     }
 
@@ -260,6 +264,7 @@ internal static unsafe partial class Sync
         GoneForAll.Clear();
         FlungElsewhere.Clear();
         DugInReplay.Clear();
+        Fallen.Clear();
         ForgetLoot();
     }
 
@@ -326,6 +331,7 @@ internal static unsafe partial class Sync
                 int pid = r.ReadInt32();
                 // Taken by the next FlightTick: one walk over the carrots for all that came in together.
                 PendingTaken.Add((name, pid, Unity.RealTime + 15f));
+                if (ManagerByName(name) is not 0 and var gone) FlungElsewhere.Add((gone, pid)); // while it still flies here it can't be sold
                 _nextFlightRetry = 0;
                 return true;
             }
@@ -349,6 +355,7 @@ internal static unsafe partial class Sync
         float now = Unity.RealTime;
         RobotAirTick();
         ReplayTick(now);
+        FallenTick(now);
         if (GoneForAll.Count > 4096) GoneForAll.Clear();
         if (FlungElsewhere.Count > 100_000) FlungElsewhere.Clear(); // the first ones landed long ago
         FollowTick(now);

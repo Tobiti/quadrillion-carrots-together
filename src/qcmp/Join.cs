@@ -279,6 +279,7 @@ internal static unsafe partial class Sync
                 Log.Info($"join: world loaded after {NowMs - _joinStartMs} ms, replaying {_buffered.Count} buffered events");
                 _join = JoinState.Idle;
                 JoinStatus = "joined";
+                try { FlyingIsTheirs(); } catch (Exception e) { Log.Error("join: carrots in the air", e); }
                 Mod.StepAside();
                 foreach (var (o, p) in _buffered)
                     try { ApplyEvent(o, p); }

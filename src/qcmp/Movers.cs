@@ -37,6 +37,7 @@ internal static unsafe partial class Sync
         _chunkMatricesOff = Il2Cpp.FieldOffset(_chunkClass, "Matrices");
         _dynPidOff = Il2Cpp.FieldOffset(_dynCarrotClass, "PersistentId");
         InitFlight();
+        InitCarrotSales();
         InitCarrotCheck();
         InitBoxes();
         InitRobots();

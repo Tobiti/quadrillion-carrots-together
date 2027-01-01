@@ -98,8 +98,14 @@ is game-derived and stays out of the repository.
   carrot is only launched. The mod follows such carrots (`FollowCarrot`) and tells the others once it's clear.
 - `CarrotBitSet._chunks` is now `Dictionary<int, Chunk>` with `Chunk { ulong[] Words; bool Shared }` (was `ulong[]`).
   `ReadBitSet` compares what it reads with the set's count and turns the check off when they differ.
-- Not handled: a carrot that rolls into a sell point in one game only is put back there by the check (and can be sold
-  again), as each game simulates the rolling itself.
+- Each game simulates the rolling and flying itself, so a carrot can get into a sell point in one game only, or in several.
+  One game may sell it, whoever dug it up or touched it last (the others have it in `FlungElsewhere`), and it tells the
+  others at once (`CarrotSold`, CarrotSales.cs): the check would put it back, to be sold again. Two who both sell it before
+  they hear of each other: the higher number gives the coins back (Twice.cs). The field's sold count stays one too high then,
+  as `FieldCollect` can't take away. Nor is it settled who has a carrot that two pick up at the same moment: both do.
+- The game sells in one more place: a moving carrot below `WorldService.RespawnPlaneHeight` is paid and removed
+  (`CullInteractiveCarrots`, every frame, without `TrySellDynamicCarrot`). Elsewhere than in the game that may sell it, it
+  lies down there for 10 s (`Fallen`): if nobody told of it by then, the host is paid for it.
 - `Chunk.LooseCount` is right for every carrot that lies around, with an id or without (checked on 8000 of them after
   random rounds): `LooseChunks` skips the chunks that have none, nineteen in twenty. Only the carrot check looks everywhere.
 - Every pickup of a lying carrot, by a robot too, runs `SaveDugUpCarrot` (hooked). Robots also take carrots out of the air:
