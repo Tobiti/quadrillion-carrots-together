@@ -151,7 +151,7 @@ internal static partial class Session
     /// <summary>Hosts over UDP on the game port: friends connect to this PC's IP address.</summary>
     public static void HostByIp()
     {
-        if (State != Phase.Idle) return;
+        if (State != Phase.Idle || Restoring) return;
         LastError = "";
         UdpTransport? t = null;
         try
@@ -176,7 +176,7 @@ internal static partial class Session
     public static void JoinByIp(string text)
     {
         text = text.Trim();
-        if (State != Phase.Idle || text.Length == 0) return;
+        if (State != Phase.Idle || Restoring || text.Length == 0) return;
         LastError = "";
         string host = text;
         int port = _cfg.Port;
@@ -256,7 +256,7 @@ internal static partial class Session
 
     public static void Host()
     {
-        if (!SteamMode || State != Phase.Idle) return;
+        if (!SteamMode || State != Phase.Idle || Restoring) return;
         if (!Steam.TryInit()) { LastError = Steam.Error; return; }
         LastError = "";
         _call = Steam.CreateLobby(Tweaks.MaxPlayers);
@@ -326,6 +326,7 @@ internal static partial class Session
         if (SteamMode) SteamTick(scene);
         IpTick();
         CopyTick();
+        RestoreTick(scene);
         CarryOnTick(scene);
         Tweaks.Tick();
         if (Chat.FieldDone is string typed)
@@ -379,7 +380,7 @@ internal static partial class Session
             if (lobby != Lobby) Join(lobby, Tr("a friend"));
         }
 
-        if (PendingLobby != 0 && State == Phase.Idle && scene == "Menu" && !_clientWorld) // else saves go home first, see Tick
+        if (PendingLobby != 0 && State == Phase.Idle && scene == "Menu" && !_clientWorld && !Restoring) // else saves go home first, see Tick
         {
             _call = Steam.JoinLobby(PendingLobby);
             HostName = PendingName;
@@ -570,6 +571,7 @@ internal static partial class Session
         w.WriteString("last_address", LastAddress);
         w.WriteNumber("friends_in_lobbies", Friends.Count);
         WriteCarryOn(w);
+        WriteRestore(w);
         Menu.WriteState(w);
         w.WriteEndObject();
     }

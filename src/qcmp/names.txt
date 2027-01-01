@@ -1202,6 +1202,8 @@ m TryMyGames.Platform.DefaultStorageModule GetSystemPath GetSystemPath System.St
 m TryMyGames.Platform.FileRecovery ArchiveAndReset ArchiveAndReset System.Void()
 m TryMyGames.Platform.FileRecovery Read Read System.ValueTuple<System.Object,System.Boolean>(System.Func<System.Byte[],System.Object>)
 m TryMyGames.Platform.FileRecovery Write Write System.Void(System.Byte[])
+m TryMyGames.Platform.StorageFile get_IsLocked get_IsLocked System.Boolean()
+m TryMyGames.Platform.StorageFile get_RecoveredFromBackup get_RecoveredFromBackup System.Boolean()
 m TryMyGames.UI.GenericPopupButton PerformAction PerformAction System.Void()
 m TryMyGames.UI.InputMapChanger IsActionMapRequested IsActionMapRequested System.Boolean(System.String)
 m TryMyGames.UI.UIManager Back Back System.Void()

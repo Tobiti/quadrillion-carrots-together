@@ -49,6 +49,7 @@ internal static unsafe partial class Sync
         InitCreatures();
         InitExpansion();
         InitObjectives();
+        Groups.Start(Groups.Restore, InitRestore);
         if (!Groups.Start(Groups.Boss, InitBoss)) Tweaks.Problem[Option.BossPlayers] = Groups.Boss.Problem;
         if (Probe) InitProbe();
     }
