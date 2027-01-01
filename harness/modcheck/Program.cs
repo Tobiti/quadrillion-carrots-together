@@ -508,10 +508,32 @@ unsafe static class Check
 
         Says("many: all of them", Differ([.. Enumerable.Range(0, 30).Select(i => Mod($"SomeMod{i}"))], []), [.. Enumerable.Range(0, 30).Select(i => $"SomeMod{i} 1.0.0: missing here")]);
 
+        // Parts of the mod itself that are off (Groups.cs).
+        string Parts(Group[] offThere, Group[] offHere, Mods.Zip[] there, Mods.Zip[] here)
+        {
+            void Off(Group[] these) { foreach (var g in Groups.All) g.Problem = these.Contains(g) ? "not found" : ""; }
+            Off(offThere); Set(there); var list = List(); var hash = Mods.SetHash();
+            Off(offHere); Set(here);
+            var text = hash.SequenceEqual(Mods.SetHash()) ? "same" : Parse(list);
+            Off([]);
+            return text;
+        }
+        const string Same = "You and the host need the same version of the game and of the multiplayer mod.";
+        Is(Parts([Groups.Boss], [Groups.Boss], [], []) == "same" && Parts([Groups.Intro, Groups.OwnBody, Groups.Goodbye, Groups.Menu], [], [], []) == "same", "parts that are off: the same for both, or only the player's own");
+        Is(Parts([], [Groups.Boss, Groups.Elevators], [], []) == $"The host's multiplayer mod can do this, yours can't: The boss (it rests while friends are here), Shared elevators\n{Same}", "two are off here");
+        Is(Parts([Groups.Beacon, Groups.Boss], [Groups.Boss], [], []) == $"Your multiplayer mod can do this, the host's can't: The shared beacon\n{Same}", "one is off on the host");
+        Says("one on each side, and another mod", Parts([Groups.Boss], [Groups.Propellers], [Mod("A")], []), "yours can't: Shared propellers\n", "the host's can't: The boss", Same + "\nYour mods don't match", "A 1.0.0: missing here");
+        Is(Parse([0, 0, 0, 1, 5, .. Text("later")]) == $"Your multiplayer mod can do this, the host's can't: later\n{Same}", "one that only a later version has");
+        Is(Parse([0, 0, 0, 2, 5, .. Text("later")]).Contains("can't be read"), "a list of parts that is cut short");
+
         Mods.Zip[] big = [.. Enumerable.Range(0, 100).Select(i => Mod($"{i:000}" + new string('x', 125), "10000.10000.1000"))];
         Set(big);
         var list = List(header: 20);
         Is(list.Length + 20 <= ReliableLink.MaxDatagram && list[0] > 10 && list[0] + BitConverter.ToUInt16(list, 1) == 100, $"100 long names: {list.Length + 20} bytes, {list[0]} listed");
+        foreach (var g in Groups.All) g.Problem = "not found";
+        var withParts = List(header: 20);
+        foreach (var g in Groups.All) g.Problem = "";
+        Is(withParts.Length + 20 <= ReliableLink.MaxDatagram && withParts[0] + BitConverter.ToUInt16(withParts, 1) == 100, $"and with all parts off: {withParts.Length + 20} bytes");
         Set(Mod("Mine"));
         Says("too long a list", Parse(list), $"The host has {100 - list[0]} more mods");
         Is(!Parse(list).Contains("Mine"), "and nothing is called extra when the list is incomplete");

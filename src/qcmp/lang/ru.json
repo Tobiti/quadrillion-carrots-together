@@ -445,5 +445,14 @@
  "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows не запустила обновление. Закройте игру и запустите новейший QCMP-Setup.exe с {0}.",
  "Couldn't reach GitHub. Check your internet connection and try again.": "Не удалось связаться с GitHub. Проверьте подключение к интернету и попробуйте ещё раз.",
  "You have the newest version ({0}). If a friend has another one, they have to update.": "У вас новейшая версия ({0}). Если у друга другая, обновиться нужно ему.",
- "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "Не удалось сделать резервную копию вашего мира ({0}) Можно играть дальше: игра сохраняет его как обычно."
+ "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "Не удалось сделать резервную копию вашего мира ({0}) Можно играть дальше: игра сохраняет его как обычно.",
+ "Missing in this version of the multiplayer mod since the game's last update: {0}": "После последнего обновления игры в этой версии мода для сетевой игры нет: {0}",
+ "The host's multiplayer mod can do this, yours can't: {0}": "Мод для сетевой игры у хоста это умеет, а ваш — нет: {0}",
+ "Your multiplayer mod can do this, the host's can't: {0}": "Ваш мод для сетевой игры это умеет, а мод хоста — нет: {0}",
+ "You and the host need the same version of the game and of the multiplayer mod.": "Вам и хосту нужна одна и та же версия игры и мода для сетевой игры.",
+ "The boss (it rests while friends are here)": "Босс (отдыхает, пока здесь друзья)",
+ "Shared elevators": "Общие лифты",
+ "Shared propellers": "Общие пропеллеры",
+ "The shared beacon": "Общий маяк",
+ "Skipping the intro": "Пропуск вступления"
 }

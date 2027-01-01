@@ -445,5 +445,14 @@
  "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows에서 업데이트를 시작하지 못했습니다. 게임을 종료하고 {0}의 최신 QCMP-Setup.exe를 사용하세요.",
  "Couldn't reach GitHub. Check your internet connection and try again.": "GitHub에 연결할 수 없습니다. 인터넷 연결을 확인하고 다시 시도하세요.",
  "You have the newest version ({0}). If a friend has another one, they have to update.": "최신 버전({0})입니다. 친구의 버전이 다르면 친구가 업데이트해야 합니다.",
- "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "월드의 백업 사본을 만들 수 없습니다 ({0}). 계속 플레이할 수 있습니다. 게임은 평소처럼 월드를 저장합니다."
+ "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "월드의 백업 사본을 만들 수 없습니다 ({0}). 계속 플레이할 수 있습니다. 게임은 평소처럼 월드를 저장합니다.",
+ "Missing in this version of the multiplayer mod since the game's last update: {0}": "게임의 마지막 업데이트 이후 이 버전의 멀티플레이 모드에 없는 것: {0}",
+ "The host's multiplayer mod can do this, yours can't: {0}": "호스트의 멀티플레이 모드에는 있지만 내 모드에는 없는 것: {0}",
+ "Your multiplayer mod can do this, the host's can't: {0}": "내 멀티플레이 모드에는 있지만 호스트의 모드에는 없는 것: {0}",
+ "You and the host need the same version of the game and of the multiplayer mod.": "나와 호스트의 게임 버전과 멀티플레이 모드 버전이 같아야 합니다.",
+ "The boss (it rests while friends are here)": "보스(친구가 있는 동안에는 쉽니다)",
+ "Shared elevators": "엘리베이터 공유",
+ "Shared propellers": "프로펠러 공유",
+ "The shared beacon": "비콘 공유",
+ "Skipping the intro": "인트로 건너뛰기"
 }

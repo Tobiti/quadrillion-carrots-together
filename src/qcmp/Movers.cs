@@ -22,6 +22,7 @@ internal static unsafe partial class Sync
         _droneClass = Il2Cpp.Class(asm, ns, "CollectorDrone");
         _boxClass = Il2Cpp.Class(asm, ns, "CarrotBox");
         _worldServiceClass = Il2Cpp.Class(asm, ns, "WorldService");
+        _bossClass = Il2Cpp.Class(asm, "QuadrillionCarrots.AI", "BossEncounter"); // also without the rest of Boss.cs: HoldBoss
         _robotSaveIdOff = Il2Cpp.FieldOffset(_robotClass, "<SaveId>k__BackingField");
         _robotTypeOff = Il2Cpp.FieldOffset(_robotClass, "Type");
         _robotPurchasedOff = Il2Cpp.FieldOffset(_robotClass, "<IsPurchased>k__BackingField");
@@ -41,14 +42,14 @@ internal static unsafe partial class Sync
         InitCarrotCheck();
         InitBoxes();
         InitRobots();
-        InitElevators();
-        try { InitPropellers(); } catch (Exception e) { Log.Error("propellers init", e); }
-        try { InitBeacons(); } catch (Exception e) { Log.Error("beacon init", e); }
+        Groups.Start(Groups.Elevators, InitElevators);
+        Groups.Start(Groups.Propellers, InitPropellers);
+        Groups.Start(Groups.Beacon, InitBeacons);
         InitPlayerPlace();
         InitCreatures();
         InitExpansion();
         InitObjectives();
-        InitBoss();
+        if (!Groups.Start(Groups.Boss, InitBoss)) Tweaks.Problem[Option.BossPlayers] = Groups.Boss.Problem;
         if (Probe) InitProbe();
     }
 
@@ -123,9 +124,16 @@ internal static unsafe partial class Sync
         TwiceTick();
         bool busy = WorldBusy(); // asked once for all of them: none of these ticks loads a world
         if (!busy && _net is { IsHost: true } net) ReleaseHeldBy(id => !net.Peers.ContainsKey(id));
-        if (!busy) { TakeBackBoxes(); RobotTick(dt); CreatureTick(dt); BossTick(dt); }
+        if (!busy) { TakeBackBoxes(); RobotTick(dt); CreatureTick(dt); if (Groups.Boss.Off) HoldBoss(); else BossTick(dt); }
         WalletTick();
-        if (!busy) { FieldTick(); ElevatorTick(); PropellerTick(); ObjectivesTick(Unity.RealTime); LootTick(); }
+        if (!busy)
+        {
+            FieldTick();
+            if (!Groups.Elevators.Off) ElevatorTick();
+            if (!Groups.Propellers.Off) PropellerTick();
+            ObjectivesTick(Unity.RealTime);
+            LootTick();
+        }
     }
 
     private static void OnStream(byte origin, byte[] payload)
@@ -151,12 +159,12 @@ internal static unsafe partial class Sync
     {
         if (HandleBoxCommand(cmd, req, w) is bool box) return box;
         if (HandleCreatureCommand(cmd, req, w) is bool creature) return creature;
-        if (HandleElevatorCommand(cmd, req, w) is bool lift) return lift;
-        if (HandlePropellerCommand(cmd, req, w) is bool prop) return prop;
-        if (HandleBeaconCommand(cmd, req, w) is bool beacon) return beacon;
+        if (!Groups.Elevators.Off && HandleElevatorCommand(cmd, req, w) is bool lift) return lift;
+        if (!Groups.Propellers.Off && HandlePropellerCommand(cmd, req, w) is bool prop) return prop;
+        if (!Groups.Beacon.Off && HandleBeaconCommand(cmd, req, w) is bool beacon) return beacon;
         if (HandleExpansionCommand(cmd, req, w) is bool thing) return thing;
         if (HandleObjectiveCommand(cmd, req, w) is bool objective) return objective;
-        if (HandleBossCommand(cmd, req, w) is bool boss) return boss;
+        if (!Groups.Boss.Off && HandleBossCommand(cmd, req, w) is bool boss) return boss;
         if (HandleLootCommand(cmd, req, w) is bool loot) return loot;
         switch (cmd)
         {

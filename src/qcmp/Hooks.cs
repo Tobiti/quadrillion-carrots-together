@@ -49,6 +49,16 @@ internal static unsafe class Hooks
             if (Api.RemoveHook(target) is not 0 and var rc) Log.Error($"MH_RemoveHook(0x{target:X}) = {rc}");
     }
 
+    /// <summary>At the start: all the hooks that init makes wait for GoLive with the others, or, if it fails, none of them.</summary>
+    public static void AllOrNone(Action init)
+    {
+        var all = _collected!;
+        var made = _collected = [];
+        try { init(); all.AddRange(made); }
+        catch { Remove([.. made.Select(h => h.target)]); throw; }
+        finally { _collected = all; }
+    }
+
     /// <summary>The game runs as if there were no mod: even the save guard's hooks are off. False if that didn't work.</summary>
     public static bool AllOff()
     {

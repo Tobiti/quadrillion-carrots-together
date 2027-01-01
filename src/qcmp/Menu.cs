@@ -276,6 +276,8 @@ internal static unsafe partial class Menu
 
         if (net != null && !net.IsHost && net.Connected && net.HostVersion != Mod.Version)
             status += "\n" + Trf($"The host has mod version {net.HostVersion}, you have {Mod.Version}.");
+        if (Groups.Told is { Length: > 0 } missing && _view == View.Main)
+            status += (status.Length > 0 ? "\n" : "") + Trf($"Missing in this version of the multiplayer mod since the game's last update: {missing}");
         // Names and versions in here come from other PCs: they are shown as they are, not as formatting.
         foreach (var (label, action) in items) AddButton(Plain(label), action);
         return $"{Plain(status)}\n<size=75%><alpha=#99>Quadrillion Carrots Together {Mod.Version}";

@@ -76,6 +76,7 @@ internal static unsafe class Il2Cpp
     /// <summary>Finds an overload by exact parameter type names (e.g. "System.Type"), skipping generic methods.</summary>
     public static nint Method(nint klass, string name, params string[] paramTypes)
     {
+        name = Spoil(klass, name);
         var getMethods = (delegate* unmanaged<nint, nint*, nint>)Proc("il2cpp_class_get_methods");
         var getName = (delegate* unmanaged<nint, nint>)Proc("il2cpp_method_get_name");
         var isGeneric = (delegate* unmanaged<nint, byte>)Proc("il2cpp_method_is_generic");
@@ -374,6 +375,7 @@ internal static unsafe class Il2Cpp
 
     public static nint Method(nint klass, string name, int argc)
     {
+        name = Spoil(klass, name);
         if (Methods.TryGetValue((klass, name, argc), out var m)) return m;
         // names.txt first, for the class or the ones it derives from: some other method can have the real name (Unity has a GetName, too).
         string? now = null;
@@ -382,6 +384,8 @@ internal static unsafe class Il2Cpp
         if (m == 0) throw new InvalidOperationException($"method not found: {ClassName(klass)}.{name}/{argc}");
         return Methods[(klass, name, argc)] = Checked(m, name, argc);
     }
+
+    private static string Spoil(nint klass, string name) => Names.Spoiled.Count == 0 ? name : Names.Spoiled.GetValueOrDefault($"{ClassName(klass)}.{name}", name);
 
     private static nint Named(nint klass, string name, int argc)
     {
@@ -406,6 +410,7 @@ internal static unsafe class Il2Cpp
 
     public static nint Field(nint klass, string name)
     {
+        name = Spoil(klass, name);
         var nb = Utf8(name);
         nint f;
         fixed (byte* pn = nb) f = _class_get_field_from_name(klass, pn);

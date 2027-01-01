@@ -149,12 +149,13 @@ internal static unsafe partial class Mods
 
     // ---------------------------------------------------------------- the same mods as the host
 
-    private const int MaxVersion = 16, MaxSentName = 48, MaxListed = 64, ShaSent = 8;
+    private const int MaxVersion = 16, MaxSentName = 48, MaxListed = 64, ShaSent = 8, MaxGroup = 16;
 
     private static List<Zip> SortedLoaded => Loaded.OrderBy(z => z.Name, StringComparer.Ordinal).ToList();
     private static string SentName(string name) => name.Length <= MaxSentName ? name : name[..MaxSentName];
 
-    /// <summary>32 bytes that are equal exactly when two players run the same mods (also defined for none).</summary>
+    /// <summary>32 bytes that are equal exactly when two players run the same mods (also defined for none) and this mod can do the same
+    /// for both (Groups.cs).</summary>
     public static byte[] SetHash()
     {
         var ms = new MemoryStream();
@@ -162,15 +163,18 @@ internal static unsafe partial class Mods
         var mods = SortedLoaded;
         w.Write(mods.Count);
         foreach (var z in mods) { w.Write(z.Name); w.Write(z.Version); w.Write(Convert.FromHexString(z.Sha)); }
+        foreach (var part in Groups.Missing) w.Write(part);
         w.Flush();
         return SHA256.HashData(ms.ToArray());
     }
 
-    /// <summary>Host: its loaded mods, as many as fit in the rest of the datagram that w is writing.</summary>
+    /// <summary>Host: its loaded mods, as many as fit in the rest of the datagram that w is writing, and behind them the parts of this
+    /// mod that are off, if any are.</summary>
     public static void WriteHostList(BinaryWriter w)
     {
         var mods = SortedLoaded;
-        long room = ReliableLink.MaxDatagram - w.BaseStream.Position - 3; // 3: the two counts
+        var missing = Groups.Missing.ToList();
+        long room = ReliableLink.MaxDatagram - w.BaseStream.Position - 3 - missing.Sum(part => 1 + part.Length) - Math.Min(1, missing.Count); // 3: the two counts
         int fit = 0;
         while (fit < Math.Min(mods.Count, MaxListed) &&
                (room -= 2 + SentName(mods[fit].Name).Length + mods[fit].Version.Length + ShaSent) >= 0) fit++;
@@ -182,12 +186,16 @@ internal static unsafe partial class Mods
             w.Write(z.Version);
             w.Write(Convert.FromHexString(z.Sha), 0, ShaSent);
         }
+        if (missing.Count == 0) return;
+        w.Write((byte)missing.Count);
+        foreach (var part in missing) w.Write(part);
     }
 
     /// <summary>Client: what the host's list (WriteHostList) says is different here, for the panel. Never throws.</summary>
     public static string ParseMismatch(BinaryReader r)
     {
         var host = new List<(string name, string version, string sha)>();
+        var missingThere = new List<string>();
         int left;
         try
         {
@@ -196,6 +204,7 @@ internal static unsafe partial class Mods
             if (count > MaxListed) throw new InvalidDataException("too many mods");
             for (int i = 0; i < count; i++)
                 host.Add((ReadText(r, MaxSentName), ReadText(r, MaxVersion), Convert.ToHexStringLower(ReadExactly(r, ShaSent))));
+            for (int n = r.BaseStream.Position < r.BaseStream.Length ? r.ReadByte() : 0; n > 0; n--) missingThere.Add(ReadText(r, MaxGroup));
         }
         catch (Exception e) when (e is IOException or InvalidDataException)
         {
@@ -221,7 +230,13 @@ internal static unsafe partial class Mods
             foreach (var z in Loaded)
                 if (!host.Any(h => h.name == SentName(z.Name))) diffs.Add($"{SentName(z.Name)} {z.Version}: " + (On(z) ? Tr("not on the host") : Tr("turned off here, but only gone after a game restart")));
 
-        var text = new StringBuilder(Tr("Your mods don't match the host's."));
+        var parts = new List<string>(); // of this mod
+        if (Groups.Missing.Except(missingThere).ToList() is { Count: > 0 } notHere) parts.Add(Trf($"The host's multiplayer mod can do this, yours can't: {Groups.Names(notHere)}"));
+        if (missingThere.Except(Groups.Missing).ToList() is { Count: > 0 } notThere) parts.Add(Trf($"Your multiplayer mod can do this, the host's can't: {Groups.Names(notThere)}"));
+        if (parts.Count > 0) parts.Add(Tr("You and the host need the same version of the game and of the multiplayer mod."));
+        if (parts.Count > 0 && diffs.Count == 0 && left == 0) return string.Join('\n', parts);
+
+        var text = new StringBuilder(string.Concat(parts.Select(p => p + "\n"))).Append(Tr("Your mods don't match the host's."));
         foreach (var d in diffs) text.Append('\n').Append(d);
         if (left > 0) text.Append('\n').Append(Trf($"The host has {left} more mods that aren't listed here."));
         return text.Append('\n').Append(Tr("Turn on the same mods as the host in the Mods tab: you join as soon as they match.")).ToString();

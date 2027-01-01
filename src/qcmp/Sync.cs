@@ -115,7 +115,7 @@ internal static unsafe partial class Sync
 
     private static void Send(Ev kind, Action<BinaryWriter> body)
     {
-        if (_net == null || _applyingRemote || _loadingDepth > 0 || !InHostsWorld) return;
+        if (_net == null || _applyingRemote || _loadingDepth > 0 || !InHostsWorld || Messages.Event((byte)kind) == null) return; // unknown: that part is off
         var ms = new MemoryStream(16);
         using (var w = new BinaryWriter(ms))
         {

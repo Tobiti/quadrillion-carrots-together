@@ -4,6 +4,10 @@
 
 **Everyone needs this version.** It doesn't play together with older ones.
 
+- If a version of the mod for a new version of the game can't do one thing yet, the rest still works. That can be the boss, elevators,
+  propellers or the beacon. The Multiplayer screen says what is missing. Without the shared boss it rests while friends are in the game.
+  You play together with everyone whose mod can do the same; others are turned away and told what differs.
+
 ## 1.0.2.4 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones.

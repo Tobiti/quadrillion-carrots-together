@@ -74,8 +74,11 @@ Every build of the game calls most of its methods, and some classes, something e
    `dotnet run -c Release --project harness/names/disasm -- "<game folder>" Class.method` shows a method's code. If a method takes or returns
    something else now, the mod's code that calls or hooks it has to change too. If a class isn't found, look for it in the new list
    (`dump/classes-BUILD.txt`), take back `names.txt` (git) and run the command again with `--same OLD=NEW`.
-   What only other mods may use needn't be settled at once.
-4. Run the same again. It sees that `names.txt` is for this build and only checks. Go on when it says "Ready for the first start with the mod".
+   What only other mods may use needn't be settled at once. Nor what only the boss, the elevators, the propellers or the beacon need
+   (`src/qcmp/Groups.cs`): leave the `#? ` and the mod runs without that part, as the command says at its end (`off  Sync.InitBoss: ...`).
+   The Multiplayer menu tells the players, and who has that part can't play with who hasn't.
+4. Run the same again. It sees that `names.txt` is for this build and only checks. Go on when it says "Ready for the first start with the mod",
+   or that the mod starts without a part, if only names of that part are still not clear.
 5. If there are new kinds of things in saves, see that `WorldCheck.cs` lets them in (`harness/guardcheck` with a world of the new version).
 6. `python harness/qc.py test` with `presence`, `world` and `tool` first, then `boss`, `bossloot`, `bossjoin`, `expansion` and `objectives`, where most of the
    scrambled names are used, and then the whole suite. A round of `harness/soak.py` finds what no test has thought of.
@@ -136,7 +139,8 @@ got from another (`NEVER CAME`): every game counts them (`{"cmd":"heard"}`) and 
 A run first looks whether what its tests need is there (`_prepare` in harness/qc.py): the example mods are built, without a setup or with
 mods of your own in the game's `QCMP\mods` it stops at once.
 `test reconnect` crashes and restarts the host, freezes the client and stops hosting; `test badnet` hosts on a port that is taken and joins a host
-that there isn't; `test safety` checks a bad role and the mod switched off; `test install` deploys and undeploys into a scratch folder and checks the zip; `test setup` installs, updates and
+that there isn't; `test safety` checks a bad role and the mod switched off; `test parts` plays without the boss and the elevators
+(`QCMP_SPOIL=Class.name=other,...` has the mod look for another method or field, as if an update had changed the game); `test install` deploys and undeploys into a scratch folder and checks the zip; `test setup` installs, updates and
 uninstalls with QCMP-Setup.exe in a scratch folder, `test setupover` does so over other versions of the mod and with releases that are of no use.
 `test setupgame` has the setup started as by the game's **Update now**, and `test update` presses that in the game, with a friend connected.
 `dotnet run -c Release --project harness/updatecheck` checks without the game what it makes of every kind of answer, file and redirect. None of them asks GitHub.
@@ -173,6 +177,7 @@ game forget some carrots and measures how long that lasts.
 `python harness/forgetcheck.py` looks for everything that `Sync` keeps from one frame to the next. What is forgotten when another world is
 loaded, a session starts or ends, or a join begins is one table, `Forget.cs`. A new list goes into a `Forget...` method of its file that is
 in there, or says at its declaration why it is kept (`// kept: ...`). Whether it is the right moment, the check can't tell.
+It also finds what only a part of the mod looks up that may be missing (`Groups.cs`), when another file uses it.
 `dotnet run -c Release --project harness/linkcheck` checks the connection without the game: events over a network that loses and
 reorders packets, how late they are, who knows whom after joining, that the poses of boxes, robots and creatures come out as they
 went in, what a host's frame costs with many friends, and that the carrot check puts right what is wrong and nothing else.

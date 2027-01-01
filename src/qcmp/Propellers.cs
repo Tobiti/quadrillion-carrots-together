@@ -21,8 +21,7 @@ internal static unsafe partial class Sync
     private static nint _propellerClass, _propBoxClass, _robotInstallProp, _propSpawnPickup, _propConsume, _fieldNotifyProp,
         _tryCarryPropOrig, _robotTryInstallPropOrig;
     private static int _fieldPropBoxOff, _boxPropOff, _boxCollectedOff, _propInstalledOff, _propCarriedOff, _invCarriedPropOff,
-        _robotHasPropOff, _robotMountedPropOff, _boxFieldOff;
-    private static bool _propInit;
+        _robotMountedPropOff, _boxFieldOff;
 
     /// <summary>Fields whose propeller someone else has (the player id); our copy stays hidden.</summary>
     private static readonly Dictionary<int, byte> _propAway = new();
@@ -51,14 +50,12 @@ internal static unsafe partial class Sync
         _propSpawnPickup = Il2Cpp.Method(_propellerClass, "SpawnPickup", 1);
         _propConsume = Il2Cpp.Method(_propellerClass, "Consume", 0);
         _invCarriedPropOff = Il2Cpp.FieldOffset(_inventoryClass, "<CarriedPropeller>k__BackingField");
-        _robotHasPropOff = Il2Cpp.FieldOffset(_robotClass, "_hasPropeller");
         _robotMountedPropOff = Il2Cpp.FieldOffset(_robotClass, "_mountedPropeller");
         _robotInstallProp = Il2Cpp.Method(_robotClass, "InstallPropeller", 1);
         _tryCarryPropOrig = Hooks.Install(Il2Cpp.Method(_inventoryClass, "TryCarryPropeller", 2),
             (nint)(delegate* unmanaged<nint, nint, byte, nint, byte>)&TryCarryPropellerHook, "Inventory.TryCarryPropeller");
         _robotTryInstallPropOrig = Hooks.Install(Il2Cpp.Method(_robotClass, "TryInstallPropeller", 0),
             (nint)(delegate* unmanaged<nint, nint, byte>)&RobotTryInstallPropellerHook, "Robot.TryInstallPropeller");
-        _propInit = true;
     }
 
     // ---------------------------------------------------------------- lookups
@@ -99,12 +96,12 @@ internal static unsafe partial class Sync
     }
 
     /// <summary>The local player carries a propeller (the avatar shows one in their hands elsewhere).</summary>
-    public static bool CarryingPropeller() { try { return _propInit && CarriedPropeller() != 0; } catch { return false; } }
+    public static bool CarryingPropeller() { try { return !Groups.Propellers.Off && CarriedPropeller() != 0; } catch { return false; } }
 
     /// <summary>A model to copy for a propeller in an avatar's hands: a robot's mounted propeller (every collector has one).</summary>
     public static nint PropellerModel()
     {
-        if (!_propInit) return 0;
+        if (Groups.Propellers.Off) return 0;
         foreach (var r in FindAll(_robotClass))
         {
             var go = *(nint*)(r + _robotMountedPropOff);
@@ -247,7 +244,7 @@ internal static unsafe partial class Sync
 
     private static void PropellerTick()
     {
-        if (!_propInit || _net == null) return;
+        if (_net == null) return;
         if (_placePending != 0 && Unity.RealTime >= _placeAt) SendPlaced();
         var carried = CarriedPropeller();
         if (!_propSeeded)
@@ -312,7 +309,6 @@ internal static unsafe partial class Sync
 
     private static bool ApplyPropellerEvent(Ev kind, BinaryReader r)
     {
-        if (!_propInit) return true;
         var net = _net!;
         switch (kind)
         {
@@ -461,7 +457,6 @@ internal static unsafe partial class Sync
     private static bool? HandlePropellerCommand(string cmd, JsonElement req, Utf8JsonWriter w)
     {
         if (!cmd.StartsWith("prop")) return null;
-        if (!_propInit) { w.WriteString("error", "propellers not initialised"); return false; }
         var inv = Inventory();
         switch (cmd)
         {
