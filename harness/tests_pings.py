@@ -83,8 +83,11 @@ def test_pings(keep: bool = False) -> bool:
         h.call("tweaks", set={"emotes": 1, "chat": 1})
         s = _pg(h)
         check(not s["broken"] and s["key"] == "mouse_middle", f"the key is the middle mouse button: {s['key_text']!r}")
-        at, sent, marks = _aim(h, 10, 80), _press(h), _pg(h)["marks"]
-        check(at is not None and sent == 0 and not marks, f"alone: nothing happens (looks at {at}, sent {sent}, marks {marks})")
+        if h.call("state")["net"]["peers"]:
+            _log("the client is connected already, at its menu: alone comes at the end")
+        else:
+            at, sent, marks = _aim(h, 10, 80), _press(h), _pg(h)["marks"]
+            check(at is not None and sent == 0 and not marks, f"alone: nothing happens (looks at {at}, sent {sent}, marks {marks})")
 
         # Somebody comes in while the host points all the time.
         cp, c = _begin_client()
@@ -186,11 +189,11 @@ def test_pings(keep: bool = False) -> bool:
             check(_press(c) == 0, f"in {menu}: nothing")
             check(bool(_wait(lambda: _mark(c, 0), 2)) and not _pg(c)["drawn"], "and the host's mark isn't drawn over it")
             if button == "select":
-                seen = _wait(lambda: [m for m in _marks(c, _PLACE) if m["shown"]], 2)
+                hosts = lambda m: all(abs(a * 255 - b) < 2 for a, b in zip(m["color"], _COLORS[0]))  # the client's own may still be there
+                seen = _wait(lambda: [m for m in _marks(c, _PLACE) if m["shown"] and hosts(m)], 2)
                 x, z, wide, deep = c.call("map")["world"]
                 at = (_mark(c, 0) or {}).get("at")
-                check(at and seen and len(seen) == 1 and abs(seen[0]["at"][0] - (at[0] - x) / wide) + abs(seen[0]["at"][1] - (at[2] - z) / deep) < 0.01
-                      and all(abs(a * 255 - b) < 2 for a, b in zip(seen[0]["color"], _COLORS[0])), f"but on it, there and in the host's colour: {seen}, {at}")
+                check(at and seen and len(seen) == 1 and abs(seen[0]["at"][0] - (at[0] - x) / wide) + abs(seen[0]["at"][1] - (at[2] - z) / deep) < 0.01, f"but on it, there and in the host's colour: {seen}, {at}")
             shot("client", "in_" + menu.split()[-1])
             for close in ("b", button, "b"):
                 if not _em(c)["walks"]:
@@ -202,7 +205,7 @@ def test_pings(keep: bool = False) -> bool:
         # On the wheel, with the mouse and with a controller.
         check(bool(_wait(lambda: _pg(c)["free"], 5)), "walking again")
         aim = _aim(c, 6, 80)
-        before = _pg(c)["sent"]
+        before, played = _pg(c)["sent"], [_em(x)["shown"] for x in (h, c)]
         c.call("emote_key", vk=_em(c)["vk"])
         check(bool(_wait(lambda: "point" in _em(c)["on_page"], 3)), "the wheel has it")
         slot, slices = _em(c)["on_page"].index("point"), max(6, len(_em(c)["on_page"]))
@@ -213,7 +216,7 @@ def test_pings(keep: bool = False) -> bool:
         shot("client", "wheel")
         c.call("emote_point", slot=slot, click=True)
         check(bool(_wait(lambda: _pg(c)["sent"] == before + 1, 2, 0.1)) and points(h, 1, aim), "chosen with the mouse")
-        check(not _em(h)["shown"].get("1") and not _em(c)["shown"].get("1"), "nobody plays an emote for it")
+        check([_em(x)["shown"] for x in (h, c)] == played, "nobody plays an emote for it")
         gap()
         check(bool(_wait(lambda: _em(c)["free"] and not _em(c)["actions_off"], 5)), "walking again")
         pad.press("up")
@@ -241,7 +244,8 @@ def test_pings(keep: bool = False) -> bool:
         was = _pg(h)
         for bad in ([1e30, 0, 0], [0, -1e39, 0], [x, y, 50_000]):
             c.call("ping_send", at=bad)
-        check(bool(_wait(lambda: _pg(h)["heard"] >= was["heard"] + 3, 3)) and not _pg(h)["marks"] and _pg(h)["shown"] == was["shown"], "places outside of any world are left out")
+        time.sleep(1.5)  # most of them Guard refuses before they are heard
+        check(not _pg(h)["marks"] and _pg(h)["shown"] == was["shown"], "places outside of any world are left out")
         for n in range(10):
             c.call("ping_send", at=[x + n, y, z + 20], times=100)
         c.call("ping_send", at=[x, y, z + 30])
