@@ -30,8 +30,8 @@ internal static unsafe partial class Sync
         public byte CarriedBy = Nobody;   // a client carrying it (it drives the robot meanwhile)
         public float ReleaseAt;           // carrier: when to hand the put-down robot back to the host
         // Whoever drives it: what it looked like in the last packet, and when that went out and last was something new.
-        public Vec3 SentPos; public Quat SentRot; public int SentAnim0, SentAnim1; public uint SentProps;
-        public float SentAt = -10f, ChangedAt = -10f;
+        public Vec3 SentPos; public Quat SentRot; public RobotLook SentLook;
+        public float SentAt = -10f, ChangedAt = -10f, SentLookAt = -10f, LookChangedAt = -10f;
     }
 
     private static readonly Dictionary<uint, Puppet> RobotsByKey = new();
@@ -46,7 +46,7 @@ internal static unsafe partial class Sync
     private static float _nextRobotStream, _nextRobotIndex;
     public static long RobotPosesApplied, RobotPosesSent;
     /// <summary>A robot that stands still is sent at the full rate for this long, as a packet may get lost or be overtaken by
-    /// an older one, and then once a second.</summary>
+    /// an older one, and then once a second. The same goes for what one that moves looks like.</summary>
     private const float RobotSettles = 0.5f;
 
     private const uint Flying = 1u << 31; // in the props a robot shows
@@ -348,9 +348,7 @@ internal static unsafe partial class Sync
         {
             if (now < _nextRobotStream) return;
             _nextRobotStream = now + 0.1f;
-            const int entry = 4 + 7 * 4 + 2 * 8 + 4; // bytes per robot
-            var batch = new MemoryStream();
-            using var bw = new BinaryWriter(batch);
+            List<RobotPose>? outgoing = null;
             foreach (var (key, p) in table)
             {
                 var r = Il2Cpp.Target(p.Handle);
@@ -364,29 +362,19 @@ internal static unsafe partial class Sync
                 var (h0, t0) = layers > 0 ? AnimState(anim, 0) : (0, 0f);
                 var (h1, t1) = layers > 1 ? AnimState(anim, 1) : (0, 0f);
                 uint props = PropMask(r);
-                if (Moved(pos, q, p.SentPos, p.SentRot) || h0 != p.SentAnim0 || h1 != p.SentAnim1 || props != p.SentProps) p.ChangedAt = now;
+                bool newLook = h0 != p.SentLook.Anim0 || h1 != p.SentLook.Anim1 || props != p.SentLook.Props;
+                if (newLook) p.LookChangedAt = now;
+                if (newLook || Moved(pos, q, p.SentPos, p.SentRot)) p.ChangedAt = now;
                 // A newcomer's robots run by themselves until a packet says where they are.
                 else if (now - p.ChangedAt > RobotSettles && now - p.SentAt < 1f && now >= _newcomerUntil) continue;
-                (p.SentPos, p.SentRot, p.SentAnim0, p.SentAnim1, p.SentProps, p.SentAt) = (pos, q, h0, h1, props, now);
+                bool tellLook = now - p.LookChangedAt <= RobotSettles || now - p.SentLookAt >= 1f || now < _newcomerUntil;
+                (p.SentPos, p.SentRot, p.SentLook, p.SentAt) = (pos, q, new(h0, t0, h1, t1, props), now);
+                if (tellLook) p.SentLookAt = now;
                 RobotPosesSent++;
-                bw.Write(key);
-                bw.Write(pos.X); bw.Write(pos.Y); bw.Write(pos.Z); bw.Write(q.X); bw.Write(q.Y); bw.Write(q.Z); bw.Write(q.W);
-                bw.Write(h0); bw.Write(t0); bw.Write(h1); bw.Write(t1);
-                bw.Write(props);
+                (outgoing ??= new()).Add(new(key, pos, q, tellLook ? p.SentLook : null));
             }
-            int robots = (int)batch.Length / entry;
-            for (int start = 0; start < robots; start += 20)
-            {
-                var ms = new MemoryStream();
-                using (var w = new BinaryWriter(ms))
-                {
-                    w.Write(StreamRobots);
-                    int n = Math.Min(20, robots - start);
-                    w.Write((ushort)n);
-                    w.Write(batch.GetBuffer(), start * entry, n * entry);
-                }
-                _net.SendStream(ms.ToArray());
-            }
+            if (outgoing == null) return;
+            foreach (var packet in Poses.Packets(StreamRobots, outgoing, 20, static (p, w) => p.Write(w))) _net.SendStream(packet);
         }
     }
 
@@ -410,14 +398,9 @@ internal static unsafe partial class Sync
         if (_net == null) return;
         int n = r.ReadUInt16();
         var table = RobotTable();
-        var anim = new (int h, float t)[2];
         for (int i = 0; i < n; i++)
         {
-            uint key = r.ReadUInt32();
-            var pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
-            var q = new Quat(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
-            for (int l = 0; l < 2; l++) anim[l] = (r.ReadInt32(), r.ReadSingle());
-            uint props = r.ReadUInt32();
+            var (key, pos, q, told) = RobotPose.Read(r);
             if (!table.TryGetValue(key, out var p)) continue;
             // Whoever drives the robot right now: the player carrying it, else the host.
             if (origin != (p.CarriedBy != Nobody ? p.CarriedBy : 0) || p.CarriedBy == MyId) continue;
@@ -425,20 +408,26 @@ internal static unsafe partial class Sync
             if (!Unity.Alive(robot)) continue;
             if (!p.Puppeted) BecomePuppet(robot, p);
             else if (AgentOn(robot)) SetAgent(robot, false); // fitting a propeller turns it on, and it would hold the robot down
-            FollowFlight(robot, (props & Flying) != 0);
             p.Target = pos; p.TargetRot = q; p.HasTarget = true;
-            var animator = *(nint*)(robot + _robotAnimatorOff);
-            if (animator != 0 && Unity.Alive(animator))
-                for (int l = 0; l < 2; l++)
-                {
-                    if (anim[l].h == 0 || anim[l].h == p.AnimHash[l] || l >= LayerCount(animator)) continue;
-                    int h = anim[l].h, layer = l; float nt = anim[l].t;
-                    try { Il2Cpp.Invoke(_animPlay, animator, (nint)(&h), (nint)(&layer), (nint)(&nt)); p.AnimHash[l] = h; }
-                    catch (Exception e) { LogOnceSync("robot anim", e); p.AnimHash[l] = h; }
-                }
-            if (props != p.Props) { ApplyProps(robot, props); p.Props = props; }
+            if (told is { } look) ShowLook(robot, p, look);
             RobotPosesApplied++;
         }
+    }
+
+    private static void ShowLook(nint robot, Puppet p, RobotLook look)
+    {
+        FollowFlight(robot, (look.Props & Flying) != 0);
+        var animator = *(nint*)(robot + _robotAnimatorOff);
+        if (animator != 0 && Unity.Alive(animator))
+            for (int l = 0; l < 2; l++)
+            {
+                var (h, nt) = l == 0 ? (look.Anim0, look.Time0) : (look.Anim1, look.Time1);
+                if (h == 0 || h == p.AnimHash[l] || l >= LayerCount(animator)) continue;
+                int layer = l;
+                try { Il2Cpp.Invoke(_animPlay, animator, (nint)(&h), (nint)(&layer), (nint)(&nt)); p.AnimHash[l] = h; }
+                catch (Exception e) { LogOnceSync("robot anim", e); p.AnimHash[l] = h; }
+            }
+        if (look.Props != p.Props) { ApplyProps(robot, look.Props); p.Props = look.Props; }
     }
 
     private static void BecomePuppet(nint robot, Puppet p)

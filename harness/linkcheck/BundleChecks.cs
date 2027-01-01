@@ -8,7 +8,7 @@ namespace Qcmp;
 
 internal static class BundleChecks
 {
-    private static readonly byte[] Box = [1, 1, .. new byte[34]];       // a stream: one box
+    private static readonly byte[] Box = [1, 1, .. new byte[24]];       // a stream: one box
     private static readonly byte[] Bye = [(byte)MsgType.Bye, 0];        // the host's goodbye: who takes it in is out
     private static readonly byte[] NameX = [(byte)MsgType.Name, 3, 1, (byte)'x'];
 
@@ -168,7 +168,7 @@ internal static class BundleChecks
             long now = Environment.TickCount64 += 16;
             for (int i = 1; i <= friends; i++)
             {
-                if ((f + i) % 3 == 0) line.In.Enqueue(((ulong)i, [(byte)MsgType.State, (byte)i, .. BitConverter.GetBytes(f), .. new byte[22]]));
+                if ((f + i) % 3 == 0) line.In.Enqueue(((ulong)i, [(byte)MsgType.State, (byte)i, .. BitConverter.GetBytes((ushort)f), .. new byte[18]]));
                 if ((f + i) % 6 == 0) line.In.Enqueue(((ulong)i, [(byte)MsgType.Stream, (byte)i, .. Box]));
                 if ((f + 7 * i) % 30 == 0) links[i].Enqueue((byte)i, [24, 1, 0, 0, 0]);
                 foreach (var p in links[i].Flush(now)) line.In.Enqueue(((ulong)i, p));

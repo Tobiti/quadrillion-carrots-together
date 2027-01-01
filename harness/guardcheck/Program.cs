@@ -93,9 +93,9 @@ Message[] events =
 ];
 Message[] streams =
 [
-    new(1, "boxes", Who.Anyone, w => w.S(2).I(1).Vec().Rot().B(0).I(2).Vec().Rot().B(1)),
-    new(2, "robots", Who.Anyone, w => w.S(1).I(5).Vec().Rot().I(7).Any(float.PositiveInfinity).I(0).Any(0).I(3)),
-    new(3, "creatures", Who.Host, w => w.S(1).T(Id).Vec().Rot().I(7).Any(float.PositiveInfinity).B(1)),
+    new(1, "boxes", Who.Anyone, w => w.S(2).I(1).Vec().Raw(6).B(0).I(2).Vec().Raw(6, 255).B(1)),
+    new(2, "robots", Who.Anyone, w => w.S(2).I(5).Vec().Raw(6).B(1).I(7).Any(float.PositiveInfinity).I(0).Any(0).I(3).I(6).Vec().Raw(6).B(0)),
+    new(3, "creatures", Who.Host, w => w.S(2).I(5).Vec().Raw(6).I(7).Any(float.PositiveInfinity).B(5).T(Id).I(6).Vec().Raw(6).I(0).Any(0).B(0)),
     new(4, "the wallet", Who.Host, w => w.I(12).D(1e15)),
     new(5, "elevators", Who.Host, w => w.S(1).I(-77).B(1).B(1).Vec().Vec()),
     new(6, "carrot check", Who.Host, w => w.B(2).T("Carrots").I(1).T("Big carrots").I(-1)),
@@ -146,8 +146,7 @@ Check(!Event(2, 4, w => w.T("Carrots").I(int.MaxValue).I(1).B(0)) && !Event(2, 6
 Check(!Event(2, 89, w => w.B(0).S(1).I(81234).I(7)) && !Event(2, 89, w => w.B(0).S(1).I(-1).I(7)) && !Event(2, 89, w => w.B(0).S(1).I(int.MinValue).I(7)), "ids the boss's carrots don't have");
 Check(!Event(2, 60, w => w.T("Carrots").Vec().F(5000).F(2).F(2).F(1).F(1000)) && !Event(2, 73, w => w.Vec().Vec().F(5000).B(1)), "a blast over the whole world");
 Check(!Event(2, 67, w => w.T(Id).Any(float.NaN).B(0)) && !Event(2, 67, w => w.T(Id).Any(-5).B(0)) && Event(2, 67, w => w.T(Id).Any(12).B(0)), "damage that isn't a number or heals");
-Check(!Event(2, 23, w => w.F(1e30f).F(0).F(0)) && !Guard.State(1e30f, 0, 0, 0, 0) && !Guard.State(0, float.NaN, 0, 0, 0) && !Guard.State(0, 0, 0, float.NaN, 0)
-    && Guard.State(600, -50_000, 3, 270, -20), "places far outside of any world");
+Check(!Event(2, 23, w => w.F(1e30f).F(0).F(0)) && !Guard.Place(1e30f, 0, 0) && !Guard.Place(0, float.NaN, 0) && Guard.Place(600, -50_000, 3), "places far outside of any world");
 Check(!Event(0, 34, w => w.I(7).I(int.MinValue)), "a count without an absolute value");
 Check(!Event(2, 62, w => w.I(0 << 24 | 17).Vec().Rot().I(250).S(0)) && !Event(2, 62, w => w.I(2 << 24 | 17).Vec().Rot().I(-1).S(0)), "a box in the host's name, a box with less than nothing");
 Check(!Event(2, 20, w => w.Raw(6, 0xFF)), "a text that never says how long it is");

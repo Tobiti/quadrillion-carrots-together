@@ -26,6 +26,9 @@ is game-derived and stays out of the repository.
 
 ## Movers (robots, mandragoras, boxes, flying carrots), merged 2026-12-07
 - Unreliable `MsgType.Stream=20` (host relays) carries poses: sub-types 1 boxes, 2 robots, 3 creatures. Movers events use ids 60-79.
+- How they are written is in Poses.cs (linkcheck reads them back): a rotation in 6 bytes. What a robot plays and carries goes
+  along for half a second after it changed and then once a second, and so does a creature's id (random and longer than the rest):
+  a client waits up to a second for the id of one it doesn't know. While someone is still loading, everything is in each packet.
 - What goes to one player, or from a player to the host, in one frame goes out as one packet (`MsgType.Bundle=21`, Bundle.cs):
   with many friends nearly all that a host sends is what it passes on from the others. `Net.Frame()` in Mod.Tick is that frame. A
   new message needs nothing for it. Only a player's first Hello and the answers to strangers go alone.

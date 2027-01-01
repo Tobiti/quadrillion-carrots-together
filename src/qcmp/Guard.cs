@@ -149,13 +149,13 @@ internal static class Guard
         switch (kind)
         {
             case 1: // boxes
-                for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Int(); r.Place(); r.Numbers(4); r.Byte(); }
+                for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Int(); r.Place(); r.Skip(Turn); r.Byte(); }
                 break;
             case 2: // robots; the times of their animations are the game's own and can be infinite
-                for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Int(); r.Place(); r.Numbers(4); r.Skip(2 * 8 + 4); }
+                for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Int(); r.Place(); r.Skip(Turn); if (r.Byte() != 0) r.Skip(2 * 8 + 4); }
                 break;
             case 3: // creatures
-                for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Text(); r.Place(); r.Numbers(4); r.Skip(8 + 1); }
+                for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Int(); r.Place(); r.Skip(Turn + 8); if ((r.Byte() & 4) != 0) r.Text(); }
                 break;
             case 4: r.Int(); r.Need(double.IsFinite(r.Double())); break; // the wallet
             case 5: // elevators
@@ -190,13 +190,13 @@ internal static class Guard
         return !r.Bad;
     }
 
-    /// <summary>Where a player is and looks.</summary>
-    public static bool State(float x, float y, float z, float yaw, float pitch) =>
-        Within(x) && Within(y) && Within(z) && float.IsFinite(yaw) && float.IsFinite(pitch);
+    /// <summary>Where a player is.</summary>
+    public static bool Place(float x, float y, float z) => Within(x) && Within(y) && Within(z);
 
     private static bool Within(float v) => MathF.Abs(v) <= MaxCoordinate; // false for NaN too
 
     private const int CarrotBlockBytes = 3 * 16 * 8; // CarrotView.Block
+    private const int Turn = 6; // a rotation in a stream (Poses.cs): whatever is in there, it is one
 
     /// <summary>Reads what BinaryWriter wrote. It never throws: once something isn't as it should be, Bad stays true.</summary>
     private ref struct In(ReadOnlySpan<byte> data)

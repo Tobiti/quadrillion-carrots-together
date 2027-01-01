@@ -47,6 +47,7 @@ internal static unsafe partial class Sync
             Il2Cpp.Free(p.Handle);
         }
         MandraPuppets.Clear();
+        CreatureIds.Clear();
         ForgetWildChases(all: true);
         foreach (var nb in NetBoxes.Values)
         {

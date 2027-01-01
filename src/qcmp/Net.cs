@@ -22,7 +22,7 @@ internal enum MsgType : byte
 internal struct PlayerState
 {
     public byte Id;
-    public uint Seq;
+    public ushort Seq;
     public Vec3 Pos;
     public float Yaw, Pitch;
     public byte Flags; // bit0 in gameplay, bit1 crouched, bit2 sprinting, bit3 using tool, bit4 airborne (Mod.StateFlags)
@@ -69,7 +69,7 @@ internal sealed class Net : IDisposable
     private readonly ITransport _transport;
     private readonly string _name;
     private readonly ulong _hostEp;
-    private uint _seq;
+    private ushort _seq;
     private long _lastHelloMs, _lastBadMs;
     /// <summary>Client: another number for each connection it asks for, so the host can tell a new one from a Hello that
     /// was sent twice. Both sides start their reliable link afresh for the same connections.</summary>
@@ -642,7 +642,7 @@ internal sealed class Net : IDisposable
             case MsgType.State:
             {
                 var s = ReadState(r);
-                if (!Guard.State(s.Pos.X, s.Pos.Y, s.Pos.Z, s.Yaw, s.Pitch)) { Refuse(s.Id, "a position"); return; }
+                if (!Guard.Place(s.Pos.X, s.Pos.Y, s.Pos.Z)) { Refuse(s.Id, "a position"); return; }
                 if (IsHost)
                 {
                     var peer = PeerAt(ep);
@@ -778,8 +778,8 @@ internal sealed class Net : IDisposable
 
     private static void Apply(Peer p, PlayerState s)
     {
-        // Drop out-of-order packets (seq wraps after ~6 years at 20 Hz; ignore).
-        if (p.HasState && s.Seq <= p.Last.Seq && p.Last.Seq - s.Seq < 1000) { p.LastHeardMs = NowMs; return; }
+        // Drop out-of-order packets (seq starts again after 55 minutes at 20 Hz).
+        if (p.HasState && (ushort)(p.Last.Seq - s.Seq) < 1000) { p.LastHeardMs = NowMs; return; }
         p.Last = s;
         p.HasState = true;
         p.LastHeardMs = NowMs;
@@ -812,18 +812,22 @@ internal sealed class Net : IDisposable
         return ms.ToArray();
     }
 
+    // With many players these are most of the packets: angles in 2 bytes are 0.005 degrees off at most.
+    private const float AngleStep = 360f / 65536;
+
     private static void WriteState(BinaryWriter w, PlayerState s)
     {
         w.Write(s.Id); w.Write(s.Seq);
         w.Write(s.Pos.X); w.Write(s.Pos.Y); w.Write(s.Pos.Z);
-        w.Write(s.Yaw); w.Write(s.Pitch); w.Write(s.Flags); w.Write(s.Tool);
+        w.Write((short)(int)MathF.Round(s.Yaw / AngleStep)); w.Write((short)(int)MathF.Round(s.Pitch / AngleStep)); // -180 to 180
+        w.Write(s.Flags); w.Write(s.Tool);
     }
 
     private static PlayerState ReadState(BinaryReader r) => new()
     {
-        Id = r.ReadByte(), Seq = r.ReadUInt32(),
+        Id = r.ReadByte(), Seq = r.ReadUInt16(),
         Pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle()),
-        Yaw = r.ReadSingle(), Pitch = r.ReadSingle(), Flags = r.ReadByte(), Tool = r.ReadByte(),
+        Yaw = r.ReadInt16() * AngleStep, Pitch = r.ReadInt16() * AngleStep, Flags = r.ReadByte(), Tool = r.ReadByte(),
     };
 
     public void Dispose()
