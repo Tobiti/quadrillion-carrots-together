@@ -260,10 +260,11 @@ internal static class CopyChecks
                 if (WorldCopies.Tick(world, copies) is { } e) return e;
             return null;
         }
+        bool Made(int copies) => There() is var there && there.Length == copies && !there.Any(n => n.EndsWith(".part"));
         Frames();
         check(There().Length == 0, "nobody hosts: no copy");
         WorldCopies.Want();
-        check(Frames(() => There().Length == 1) == null && There().Length == 1, "hosting starts: one copy");
+        check(Frames(() => Made(1)) == null && Made(1), "hosting starts: one copy");
         Saved(Run1, 3002, others: false);
         check(Frames() == null && There().Length == 1, "and none for every save after that");
         WorldCopies.Newest = null;
@@ -272,7 +273,7 @@ internal static class CopyChecks
         WorldCopies.Newest = new(Run2, 1, null);
         check(Frames() == null && There().Length == 1 && WorldCopies.Last == "not saved yet", "nor when its first save doesn't come: that is no error");
         Saved(Run2, 2, others: false);
-        check(Frames(() => There().Length == 2) == null && There() is [_, var second] && Holds(second, World(Run2, 2), null), "but once it is saved");
+        check(Frames(() => Made(2)) == null && There() is [_, var second] && Holds(second, World(Run2, 2), null), "but once it is saved");
         Saved(Run1, 2, others: false);
         WorldCopies.PatienceMs = 2000;
         WorldCopies.Want();

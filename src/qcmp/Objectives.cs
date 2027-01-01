@@ -237,7 +237,7 @@ internal static unsafe partial class Sync
     private static void SendPropDamage(bool harvested, float now)
     {
         var prop = _prop == 0 ? 0 : Il2Cpp.Target(_prop);
-        float damage = _propDamage;
+        float damage = harvested ? 0 : _propDamage; // when it's out that doesn't matter, and two who get it out at once say the same (Twice.cs)
         (_propDamage, _nextPropSend) = (0, now + 0.2f);
         if (Unity.Alive(prop)) SendWorld(Ev.PropPulled, w => { w.Write(ObjectName(prop)); w.Write(damage); w.Write(harvested); });
     }
