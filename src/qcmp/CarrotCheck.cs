@@ -96,15 +96,21 @@ internal static unsafe partial class Sync
         return pending == 0 ? 0 : Math.Max(0, *(int*)(pending + 0x18) - *(int*)(manager + _cmbNextPendingOff));
     }
 
+    /// <summary>What is looked for is mostly close together, as the ids in a chunk are: this leaves out nearly all chunks, quickly.</summary>
+    private static bool AnyBetween(nint ids, int len, int lo, int hi) => new ReadOnlySpan<int>((void*)ids, len).ContainsAnyInRange(lo, hi);
+
     /// <summary>Where the wanted carrots lie, in one walk over the chunks. The check looks everywhere: it is there for what went
     /// wrong, so it doesn't rely on the game's count.</summary>
     private static Dictionary<int, (nint chunk, int index)> FindInChunks(nint manager, HashSet<int> wanted, bool everywhere = false)
     {
         var res = new Dictionary<int, (nint, int)>();
+        if (wanted.Count == 0) return res;
+        var (lo, hi) = (wanted.Min(), wanted.Max());
         foreach (var chunk in LooseChunks(manager, everywhere))
         {
             if (res.Count == wanted.Count) break;
             var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
+            if (!AnyBetween(ptr, len, lo, hi)) continue;
             for (int i = 0; i < len; i++)
                 if (wanted.Contains(((int*)ptr)[i])) res[((int*)ptr)[i]] = (chunk, i);
         }
@@ -224,13 +230,8 @@ internal static unsafe partial class Sync
                 if (!restore && !lifted.Contains(pid)) continue; // still planted here
                 RestoreLying(m, pid, pose);
                 if (restore) CheckRestored++; else CarrotsMovedApplied++;
-                if (restore && CheckRestored == 1)
-                {
-                    var one = new HashSet<int>();
-                    one.Add(pid);
-                    if (FindInChunks(m, one).Count == 0 && !LooseMoving(m).Contains(pid))
-                        Log.Warn($"carrot check: carrot {pid} was put back but isn't in the world");
-                }
+                if (restore && CheckRestored == 1 && FindInChunks(m, [pid]).Count == 0 && !LooseMoving(m).Contains(pid))
+                    Log.Warn($"carrot check: carrot {pid} was put back but isn't in the world");
             }
         }
     }
@@ -477,12 +478,7 @@ internal static unsafe partial class Sync
                 {
                     // The host digs it up too. If it lies here it is knocked out there, to lie there as well.
                     // (-1: the host knows its field, if it has the carrot.)
-                    if (places == null)
-                    {
-                        var all = new HashSet<int>();
-                        foreach (var (id, w) in wrong) if (w == CarrotView.Wrong.HostPlanted) all.Add(id);
-                        places = FindInChunks(m, all, everywhere: true);
-                    }
+                    places ??= FindInChunks(m, wrong.Where(x => x.Item2 == CarrotView.Wrong.HostPlanted).Select(x => x.Item1).ToHashSet(), everywhere: true);
                     bool lies = places.TryGetValue(pid, out var at);
                     SendDug(name, pid, lies ? PoseAt(at.chunk, at.index).Field : -1, lies ? DugDropped : DugPlain);
                     if (lies) FollowCarrot(name, pid, Follow.Moved); // where it lies, if the host can't knock it out

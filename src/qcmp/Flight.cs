@@ -362,10 +362,13 @@ internal static unsafe partial class Sync
     private static HashSet<int> RemoveFromChunks(nint manager, HashSet<int> wanted, bool everywhere = false)
     {
         var taken = new HashSet<int>();
+        if (wanted.Count == 0) return taken;
+        var (lo, hi) = (wanted.Min(), wanted.Max());
         foreach (var chunk in LooseChunks(manager, everywhere))
         {
             if (wanted.Count == 0) break;
             var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
+            if (!AnyBetween(ptr, len, lo, hi)) continue;
             for (int i = 0; i < len;)
             {
                 int pid = ((int*)ptr)[i];

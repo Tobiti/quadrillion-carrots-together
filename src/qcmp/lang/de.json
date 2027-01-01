@@ -55,7 +55,7 @@
  "Off: the game plays as usual, whatever is set below.": "Aus: Das Spiel läuft wie gewohnt, egal was unten eingestellt ist.",
  "They count for everyone in your game. Coins won or saved this way stay in your saved world.": "Sie gelten für alle in deinem Spiel. So gewonnene oder gesparte Münzen bleiben in deiner gespeicherten Welt.",
  "Reset to default": "Auf Standard zurücksetzen",
- "The two numbers of players and the boss's carrots count for games you host.": "Die beiden Spielerzahlen und die Karotten vom Boss gelten für Spiele, die du hostest.",
+ "The two numbers of players count for games you host.": "Die beiden Spielerzahlen gelten für Spiele, die du hostest.",
  "Multiplayer is off (role = off in QCMP\\qcmp.ini).": "Der Mehrspielermodus ist aus (role = off in QCMP\\qcmp.ini).",
  "Hosting over UDP. {0}": "Du hostest über UDP. {0}",
  "The host": "Der Host",

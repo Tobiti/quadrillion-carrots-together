@@ -32,7 +32,8 @@ internal static class Tweaks
     public static float Own(int option) => _own[option];
     /// <summary>In a host's game: its values, or null until they arrive.</summary>
     public static float[]? FromHost => _host;
-    /// <summary>In a host's game: the boss's carrots are for everyone there (Loot.cs).</summary>
+    /// <summary>In a host's game: the boss's carrots are for everyone there (Loot.cs). Not with a host
+    /// on 1.0.2, or on 1.0.2.1 with that turned off.</summary>
     public static bool HostSharesLoot { get; private set; }
     public static int MaxPlayers => (int)_own[Option.MaxPlayers];
     /// <summary>In a game this player hosts: from how many players on the boss's health stops growing.</summary>

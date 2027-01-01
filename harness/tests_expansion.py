@@ -406,7 +406,7 @@ def test_boss(keep: bool = False) -> bool:
         if x["carrots_out"] != y["carrots_out"]:
             fail(f"exploding carrots: {x['carrots_out']} on the host, {y['carrots_out']} on the client")
 
-        # A hit by the client: on the host's boss, divided by 1.5, with the carrots for the client.
+        # A hit by the client: on the host's boss, divided by 1.5.
         for _ in range(40):
             x = h.call("boss")
             if x["phase"] == "Fighting":
@@ -424,8 +424,6 @@ def test_boss(keep: bool = False) -> bool:
         y = c.call("boss")
         if y["health"] != h.call("boss")["health"]:
             fail("the client shows another health")
-        if not y["loot"]:
-            fail("the client's hits knocked out no carrots for the client")
 
         # Stunned (a raft fell on it): hits count double, for both, and it gets up again.
         h.call("boss_stun")
@@ -506,9 +504,9 @@ def _landed(*ctls) -> list[dict]:
     def look():
         got = [_loot(ctl) for ctl in ctls]
         ids = [{s["pid"] for s in g["shared"]} for g in got]
-        return all(i == ids[0] for i in ids) and not any(s["flies"] for g in got for s in g["shared"]) and not any(g["own_flying"] for g in got)
+        return all(i == ids[0] for i in ids) and not any(s["flies"] for g in got for s in g["shared"])
     if not tests._wait(look, 25, 0.5):
-        _log(f"still flying or not the same: {[(len(g['shared']), sum(s['flies'] for s in g['shared']), g['own_flying']) for g in map(_loot, ctls)]}")
+        _log(f"still flying or not the same: {[(len(g['shared']), sum(s['flies'] for s in g['shared'])) for g in map(_loot, ctls)]}")
     time.sleep(0.6)  # where they came to rest has been told by then
     return [{s["pid"]: s["pos"] for s in _loot(ctl)["shared"]} for ctl in ctls]
 
@@ -525,7 +523,6 @@ def test_bossloot(keep: bool = False) -> bool:
 
     hp, cp, h, c = start_pair()
     carried = lambda ctl: ctl.call("state")["world"]["carrots"]
-    loose_own = lambda ctl: sum(_loot(ctl)[k] for k in ("own", "own_flying"))
 
     def hits(ctl):
         """Knocks carrots out of the boss. Returns how many its field counts for it."""
@@ -550,14 +547,14 @@ def test_bossloot(keep: bool = False) -> bool:
         time.sleep(1.5)
         h.call("boss_wake")
 
-        check(tests._wait(lambda: _loot(h)["sharers"] == 1 and _loot(c)["host_shares"], 5, 0.2), "the client asks for them")
+        check(tests._wait(lambda: _loot(h)["sharers"] == 1, 5, 0.2), "the client asks for them")
         for who, tag in ((c, "client"), (h, "host")):
             before = _pids(h)
             pulled = hits(who)
             time.sleep(1.5)
             a, b = (_pids(ctl) - before for ctl in (h, c))
             check(a and len(a ^ b) <= len(a) // 10, f"the {tag} hits: {len(a)} new ones on the host, {len(b)} on the client (field: {pulled})")
-        check(not any(loose_own(ctl) for ctl in (h, c)), "none fell for one of them alone")
+        check(not any(_loot(ctl)["own"] for ctl in (h, c)), "none fell for one of them alone")
 
         # Out of the arena: the boss calms down and nobody hits it.
         for ctl, side in ((h, 1), (c, -1)):
@@ -615,7 +612,8 @@ def test_bossloot(keep: bool = False) -> bool:
         before = _pids(h)
         hits(c)
         time.sleep(1)
-        check(loose_own(c) and not loose_own(h) and not _pids(h) - before, f"a client on 1.0.2 hits: {loose_own(c)} for them alone, {len(_pids(h) - before)} new ones on the host")
+        alone, at_host, new = _loot(c)["own"], _loot(h)["own"], _pids(h) - before
+        check(alone and not at_host and not new, f"a client on 1.0.2 hits: {alone} for them alone, {len(new)} new ones on the host")
     except Exception as e:  # noqa: BLE001
         check(False, repr(e))
     finally:

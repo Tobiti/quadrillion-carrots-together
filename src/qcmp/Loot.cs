@@ -61,9 +61,7 @@ internal static unsafe partial class Sync
     private static void ForgetLoot()
     {
         Loot.Clear();
-        LootNumbered.Clear();
-        _lootOwed = [];
-        _lootAsked = false;
+        ForgetLootSession();
     }
 
     /// <summary>A session starts or ends. The carrots keep their ids: they are still in this world, which this player may host next.</summary>
@@ -92,12 +90,18 @@ internal static unsafe partial class Sync
 
     // ---------------------------------------------------------------- finding them
 
-    /// <summary>Where this game's shared carrots are, and the managers that can be asked now.</summary>
+    // Kept: with thousands of them lying around, new ones five times a second are a lot to clean up.
+    private static readonly HashSet<string> _lootReady = [];
+    private static readonly Dictionary<int, nint> _lootFlying = [];
+    private static readonly Dictionary<int, (nint chunk, int index)> _lootLying = [];
+
+    /// <summary>Where this game's shared carrots are, and the managers that can be asked now. Good until the next call.</summary>
     private static (HashSet<string> ready, Dictionary<int, nint> flying, Dictionary<int, (nint chunk, int index)> lying) FindLoot(bool alsoLying = true)
     {
-        var ready = new HashSet<string>();
-        var flying = new Dictionary<int, nint>();
-        var lying = new Dictionary<int, (nint, int)>();
+        var (ready, flying, lying) = (_lootReady, _lootFlying, _lootLying);
+        ready.Clear();
+        flying.Clear();
+        lying.Clear();
         foreach (var (m, name) in ManagerEntries())
         {
             if (*(byte*)(m + _cmbReadyOff) == 0) continue;
@@ -127,11 +131,8 @@ internal static unsafe partial class Sync
             void Number(int* pid, int field, bool moving)
             {
                 if (*pid >= 0 || !all && *pid != -1 || Loot.ContainsKey(*pid)) return;
-                if (*pid > Guard.FirstLoot)
-                {
-                    while (Loot.ContainsKey(_nextLoot)) _nextLoot--;
-                    *pid = _nextLoot--;
-                }
+                while (Loot.ContainsKey(_nextLoot)) _nextLoot--;
+                *pid = _nextLoot--;
                 Loot[*pid] = new LootCarrot { Manager = name, Field = field, Moving = moving };
                 (added ??= []).Add(*pid);
             }
@@ -393,10 +394,10 @@ internal static unsafe partial class Sync
             w.WriteEndObject();
         }
         w.WriteEndArray();
-        int own = 0, ownFlying = 0;
+        int own = 0;
         foreach (var m in Managers())
         {
-            foreach (var c in MovingCarrots(m)) if (Moves(c) && *(int*)(c + _dynPidOff) is < 0 and > Guard.FirstLoot) ownFlying++;
+            foreach (var c in MovingCarrots(m)) if (Moves(c) && *(int*)(c + _dynPidOff) is < 0 and > Guard.FirstLoot) own++;
             foreach (var chunk in LooseChunks(m))
             {
                 var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
@@ -404,10 +405,8 @@ internal static unsafe partial class Sync
             }
         }
         w.WriteNumber("own", own);
-        w.WriteNumber("own_flying", ownFlying);
         w.WriteNumber("known", Loot.Count);
         w.WriteNumber("sharers", _net == null ? 0 : LootSharers().Count);
-        w.WriteBoolean("host_shares", Tweaks.HostSharesLoot);
         w.WriteNumber("returned", LootReturned);
         w.WriteNumber("owed", _lootOwed.Length);
         return true;

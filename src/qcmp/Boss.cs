@@ -60,7 +60,7 @@ internal static unsafe partial class Sync
     private sealed class BossCarrot { public nint Ptr, Handle; public byte Target; }
     private static readonly Dictionary<int, BossCarrot> BossCarrots = [];
     private static int _nextBossCarrot;
-    public static long BossHitsSent, BossHitsTaken, BossWavesSent, BossWavesFelt, BossCarrotsOut, BossLootReceived;
+    public static long BossHitsSent, BossHitsTaken, BossWavesSent, BossWavesFelt, BossCarrotsOut;
 
     private static void InitBoss()
     {
@@ -427,7 +427,7 @@ internal static unsafe partial class Sync
         BossHitsSent++;
     }
 
-    /// <summary>Host: a hit by another player, counted from where they stand; the carrots it knocks out are theirs.</summary>
+    /// <summary>Host: a hit by another player, counted from where they stand.</summary>
     private static void BossHitFrom(byte origin, float size, Vec3? point, Vec3 dir)
     {
         var boss = Boss();
@@ -435,7 +435,7 @@ internal static unsafe partial class Sync
         var (wasAt, wasRemote) = (PlayerSeemsAt, _applyingRemote);
         var p = MaybeVec3.Of(point);
         PlayerSeemsAt = hitter.pos;
-        _bossHitBy = SeesLoot(origin) ? null : origin;
+        _bossHitBy = _net!.Peers.TryGetValue(origin, out var peer) && peer.SharesLoot ? null : origin;
         _applyingRemote = false; // what comes of it (the field's count) is the host's news, for everyone
         try
         {
@@ -471,9 +471,6 @@ internal static unsafe partial class Sync
         if (_bossHitBy is { } to) SendLoot(to, *at, *dir, count, [a, b, c], fields);
         else ((delegate* unmanaged<nint, Vec3*, Vec3*, int, float, float, float, nint, nint, void>)_spillAtOrig)(self, at, dir, count, a, b, c, fields, method);
     }
-
-    /// <summary>What this player's hits knock out falls in the host's game, for everyone.</summary>
-    private static bool SeesLoot(byte player) => _net!.Peers.TryGetValue(player, out var p) && p.SharesLoot;
 
     private static void SendLoot(byte to, Vec3? at, Vec3 dir, int count, float[] how, nint fields)
     {
@@ -979,7 +976,6 @@ internal static unsafe partial class Sync
                 if (atPlace) Il2Cpp.Invoke(_spillAt, carrots, (nint)(&at), (nint)(&dir), (nint)(&count), (nint)how, (nint)(how + 1), (nint)(how + 2), fields);
                 else Il2Cpp.Invoke(_spillFrom, carrots, Unity.ComponentTransform(boss), (nint)(&dir), (nint)(&count), (nint)how, (nint)(how + 1), (nint)(how + 2),
                     (nint)(how + 3), (nint)(how + 4), fields);
-                BossLootReceived += count;
                 break;
             }
             case EvBossField:
@@ -1040,7 +1036,6 @@ internal static unsafe partial class Sync
         w.WriteNumber("waves_sent", BossWavesSent);
         w.WriteNumber("waves_felt", BossWavesFelt);
         w.WriteNumber("carrots_out", BossCarrotsOut);
-        w.WriteNumber("loot", BossLootReceived);
         if (*(nint*)(boss + _bossFieldOff) is not 0 and var field)
             w.WriteNumber("field_pulled", Il2Cpp.UnboxValue<int>(Il2Cpp.Invoke(_fieldGetPulled, field)));
         return true;
