@@ -246,6 +246,12 @@ def _world(ctl) -> dict:
     return ctl.call("state")["world"]
 
 
+def _blasts(ctl) -> dict:
+    """How many explosions this game told the others, showed for another player, and played in all (its own, theirs, and those of every game)."""
+    e = ctl.call("entities", timeout_ms=15000)
+    return {k: e[f"explosions_{k}"] for k in ("sent", "shown", "played")}
+
+
 def _sold(ctl) -> int:
     """How many carrots of the first field (35) are sold in this game's world."""
     return sum(f["sold"] for f in _world(ctl)["fields"] if f["id"] == 35)

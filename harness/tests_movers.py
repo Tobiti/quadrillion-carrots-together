@@ -9,7 +9,7 @@ import time
 import qc
 import winshot
 from pad import Pad
-from tests import (HOST_CTRL, _carrots, _check, _dist, _joined, _log, _new_game, _open_gates, _peer, _skip, _stand_up, _to_menu, _tune, _wait, _world,
+from tests import (HOST_CTRL, _blasts, _carrots, _check, _dist, _joined, _log, _new_game, _open_gates, _peer, _skip, _stand_up, _to_menu, _tune, _wait, _world,
                    start_pair)
 
 
@@ -1132,31 +1132,27 @@ def test_explosion(keep: bool = False) -> bool:
     try:
         c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
 
-        def counts(ctl):
-            e = ctl.call("entities", timeout_ms=15000)
-            return e["explosions_sent"], e["explosions_shown"]
-
-        hs0, cs0 = counts(h)[0], counts(c)[0]
+        start = [_blasts(x) for x in (h, c)]
 
         for name, a, b in (("host", h, c), ("client", c, h)):
             me = a.call("state")["player"]["pos"]
-            sent0, _ = counts(a)
-            _, shown0 = counts(b)
+            sent0, shown0 = _blasts(a)["sent"], _blasts(b)["shown"]
             _log(f"{name} grenade goes off: {a.call('explode', pos=[me[0] + 4, me[1], me[2]])}")
-            seen = _wait(lambda: counts(b)[1] == shown0 + 1, 8)
+            seen = _wait(lambda: _blasts(b)["shown"] == shown0 + 1, 8)
             time.sleep(1)
-            sent, shown = counts(a)[0], counts(b)[1]
+            sent, shown = _blasts(a)["sent"], _blasts(b)["shown"]
             _log(f"{name}: sent {sent - sent0}, the other side showed {shown - shown0}")
             if not seen or sent - sent0 != 1 or shown - shown0 != 1:
                 _log(f"FAIL: the {name}'s explosion didn't show exactly once on the other side")
                 ok = False
-        hs, cs = counts(h)[0] - hs0, counts(c)[0] - cs0
+        (hs, host), (cs, client) = ((_blasts(x)["sent"] - s["sent"], _blasts(x)["played"] - s["played"]) for x, s in zip((h, c), start))
         if hs != 1 or cs != 1:
             _log(f"FAIL: explosions were sent back (host sent {hs}, client sent {cs})")
             ok = False
+        ok &= _check(host == client == 2, f"two grenades, and each player saw both once: host {host}, client {client}")
 
         # What goes off while someone loads the world is over when they are in it.
-        shown, sent = counts(c)[1], h.call("state")["net"]["join"]["worlds_sent"]
+        shown, sent = _blasts(c)["shown"], h.call("state")["net"]["join"]["worlds_sent"]
         _tune(c, auto_join=False)
         _to_menu(c, "client")
         _tune(c, auto_join=True)
@@ -1168,10 +1164,10 @@ def test_explosion(keep: bool = False) -> bool:
         ok &= _check(not _joined(c.call("state")), "the client is still loading when five grenades go off")
         c.wait_for(_joined, "client joined", timeout=120)
         time.sleep(3)
-        late = counts(c)[1] - shown
+        late = _blasts(c)["shown"] - shown
         ok &= _check(late == 0, f"none of them goes off once more for the client when it is there: {late}")
         h.call("explode", pos=[me[0] + 4, me[1], me[2]])
-        ok &= _check(_wait(lambda: counts(c)[1] - shown - late == 1, 8), "the next one does")
+        ok &= _check(_wait(lambda: _blasts(c)["shown"] - shown - late == 1, 8), "the next one does")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e}")
         ok = False

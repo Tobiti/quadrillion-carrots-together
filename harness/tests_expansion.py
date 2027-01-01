@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import qc
 import tests
 import winshot
-from tests import _dist, _log, _peer, _skip, _wait, start_pair
+from tests import _blasts, _check, _dist, _log, _peer, _skip, _wait, start_pair
 
 
 def _things(ctl) -> dict:
@@ -97,8 +97,15 @@ def _state(ctl, kind, i) -> str:
     return "gone" if v is None else str(v["state"])
 
 
+def _since(before: list, *ctls) -> tuple[list, list]:
+    """How many explosions each game told the others, and how many it played, since then."""
+    now = [_blasts(x) for x in ctls]
+    return tuple([n[k] - b[k] for n, b in zip(now, before)] for k in ("sent", "played"))
+
+
 def test_expansion(keep: bool = False) -> bool:
-    """A raft dropped, a bridge's balloons popped, a target shattered and an exploding carrot set off by one player: for both."""
+    """A raft dropped, a bridge's balloons popped, a target shattered and an exploding carrot set off by one player: for both. What goes
+    off is seen once by each."""
     ok = there = True
     hp, cp, h, c = start_pair()
     try:
@@ -107,6 +114,7 @@ def test_expansion(keep: bool = False) -> bool:
         _log("in this world: " + ", ".join(f"{len(a[k])} {k}s" for k in ("raft", "bridge", "target", "wild")))
         _log(f"rafts: {a['raft']}")
         there = any(x[kind] for x in (a, b) for kind in ("raft", "bridge", "target", "wild"))
+        burst = 0
         for kind in ("raft", "bridge", "target"):
             if not a[kind] and not b[kind]:
                 _skip(f"{kind}s")
@@ -117,6 +125,7 @@ def test_expansion(keep: bool = False) -> bool:
                 ok = False
                 continue
             for who, tag, i in ((c, "client", ids[0]), (h, "host", ids[1])):
+                before = [_blasts(x) for x in (h, c)]
                 who.call("expansion_hit", kind=kind, id=i)
                 if kind == "raft":
                     for t in range(6):  # its fall, in both games
@@ -128,6 +137,12 @@ def test_expansion(keep: bool = False) -> bool:
                 if x == "0" or x != y:
                     _log(f"FAIL: the {tag}'s {kind} isn't shared")
                     ok = False
+                if kind == "raft" and x == y == "gone":  # it burst when it landed; others stay as a platform or in the water
+                    burst += 1
+                    sent, played = _since(before, h, c)
+                    ok &= _check(played == [1, 1] and sent == [0, 0], f"its blast is seen once by each: host and client played {played}, told {sent}")
+            if kind == "raft" and not burst:
+                _skip("a raft that bursts")
             if kind == "bridge":  # the other end, by the other player
                 h.call("expansion_hit", kind=kind, id=ids[0])
                 time.sleep(1.5)
@@ -151,18 +166,23 @@ def test_expansion(keep: bool = False) -> bool:
             def up() -> list:
                 x, y = _things(h)["wild"], _things(c)["wild"]
                 return [i for i in wild if x[i]["live"] and y[i]["live"]]
-            both = _wait(up, 10)
-            _log(f"exploding carrots up for both: {len(both)}")
-            if both:
-                c.call("expansion_hit", kind="wild", id=both[0])
+            _log(f"exploding carrots up for both: {len(_wait(up, 10))}")
+            for who, tag in ((c, "client"), (h, "host")):
+                both = [i for i in up() if not any(_things(x)["wild"][i].get("awake") for x in (h, c))]  # one that is awake runs at somebody
+                if not both:
+                    _skip(f"the {tag} sets off an exploding carrot that is up for both")
+                    continue
+                before = [_blasts(x) for x in (h, c)]
+                who.call("expansion_hit", kind="wild", id=both[0])
                 _wait(lambda: not _things(h)["wild"][both[0]]["live"] and not _things(c)["wild"][both[0]]["live"], 5)
                 x, y = _things(h)["wild"][both[0]], _things(c)["wild"][both[0]]
-                _log(f"set off by the client: host {x} client {y}")
+                _log(f"set off by the {tag}: host {x} client {y}")
                 if x["live"] or y["live"]:
-                    _log("FAIL: the host still has the carrot the client set off")
+                    _log(f"FAIL: both had the carrot the {tag} set off, and one still has it")
                     ok = False
-            else:
-                _skip("one player sets off an exploding carrot that is up for both")
+                time.sleep(1)
+                sent, played = _since(before, h, c)  # it may wake another one, which goes off as well
+                ok &= _check(sum(sent) >= 1 and played == [sum(sent)] * 2, f"its blast is seen once by each: host and client played {played}, told {sent}")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e}")
         ok = False
@@ -393,6 +413,7 @@ def test_boss(keep: bool = False) -> bool:
         time.sleep(1.5)
         h.call("boss_wake")
         phases, targets, worst, far = set(), set(), 0.0, 0
+        before = [_blasts(x) for x in (h, c)]
         start = time.time()
         while time.time() - start < 38:
             time.sleep(0.4)
@@ -420,6 +441,17 @@ def test_boss(keep: bool = False) -> bool:
             fail(f"shock waves: {x['waves_sent']} sent, {y['waves_felt']} felt")
         if x["carrots_out"] != y["carrots_out"]:
             fail(f"exploding carrots: {x['carrots_out']} on the host, {y['carrots_out']} on the client")
+        # Every game plays their blasts itself, and tells nobody. (One may be going off right now.)
+        def once():
+            sent, played = _since(before, h, c)
+            return sent == [0, 0] and played[0] == played[1] and (sent, played)
+        same = _wait(once, 5)
+        sent, played = same or _since(before, h, c)
+        _log(f"its exploding carrots: host and client played {played} blasts, told {sent}")
+        if not same:
+            fail("a blast of the boss's carrots isn't seen once by each")
+        elif played == [0, 0]:
+            _skip("one of the boss's exploding carrots goes off")
 
         # A hit by the client: on the host's boss, divided by 1.5.
         for _ in range(40):

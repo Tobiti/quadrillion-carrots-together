@@ -37,6 +37,9 @@ is game-derived and stays out of the repository.
 - Mandragoras: `WorldService._mandragoras` stays empty in this build; the live ones are the `Actor` of `_mandragoraSpawns` entries (key = save id, `runtime/<guid>`, random per machine). A connected client skips `WorldService.SpawnMandragoras` and creates the host's creatures with `SpawnMandragora(pos, GetClosestSpawnArea(pos), id)` from the stream. The game only activates creatures within 90 m of its own player, so the host makes `Character.get_position` answer with another player's place while a creature near them thinks (PlayerPlace.cs, Creatures.cs).
 - Expansion (Expansion.cs): rafts, bridges, targets and wild exploding carrots are one-way changes, sent once by save id.
   A wild carrot that wakes is told too (whom it runs at, from where); each game runs the chase, that player's game says when it goes off.
+- `WorldService.PlayExplosionVfx` has two overloads with the same effect (every caller read, build 27552034): with a normal for grenades and a
+  raft that bursts when it lands (without sound), without one for exploding carrots, wild or the boss's. What goes off in one game is sent
+  (`Ev.Explosion`); rafts and the boss's carrots go off in every game and aren't. `explosions_played` in the tests counts all of them.
 - Boss (Boss.cs): the host runs it (same position trick, another target every 8 s); clients follow phase, pose, animation
   and health, and send their hits. Health stays in the game's own units: hits are divided by 1.5^(players-1) (players: the host's boss_players at most), so the save
   and the health bar need no change. Carrots knocked out have no save id (next point). A client's boss has the phase of a fight but not the coroutine the game runs it with. Who leaves

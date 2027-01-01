@@ -1,12 +1,5 @@
 # Changelog
 
-## Next
-
-- Fixed: the coins of the giant carrot were paid twice when two players pulled it out at the same moment.
-- Fixed: whoever joined saw and heard every grenade at once that had gone off while their game was loading.
-- For makers of mods: `find_method` gives a chest's, gate's or robot's own `GetName`, and the player's own `GetRotation` and
-  `SetRotation`. It gave those that Unity or the movement code have under the same name.
-
 ## 1.0.2.4 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones.
@@ -19,6 +12,10 @@
 - Fixed: a carrot, key or mandragora picked up just before the connection broke could be lost. It is in your bag when you come
   back, also if the host saved or pulled the lever for lost carrots at that moment.
 - Fixed: coins that were paid twice stayed when the host pulled the lever for lost carrots right after that.
+- Fixed: the coins of the giant carrot were paid twice when two players pulled it out at the same moment.
+- Fixed: whoever joined saw and heard every grenade at once that had gone off while their game was loading.
+- Fixed: an exploding carrot of a field that one player set off just vanished for the others. Now they see and hear it go off.
+- Fixed: the flash of a falling raft was drawn once per player, one on top of the other.
 - Fixed: if you went on alone in a friend's world and then hosted it, carrots of the others that flew or rolled into a sell point
   weren't sold.
 - New: **Update now**, the last line of the Multiplayer screen. It downloads the newest version; then the game closes, the
@@ -36,6 +33,8 @@
 - The setup only downloads from GitHub's own servers, and only files of this project's releases.
 - New: when you host, the mod first copies your world, as it was last saved, to `QCMP\world-copies`: the last ten stay, and the
   first of each day for a week. The README says how to put one back.
+- For mod makers: `find_method` gives a chest's, gate's or robot's own `GetName`, and the player's own `GetRotation` and
+  `SetRotation`. It gave those that Unity or the movement code have under the same name.
 
 ## 1.0.2.3 (2027-01-01)
 
