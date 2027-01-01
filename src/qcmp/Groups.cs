@@ -26,6 +26,7 @@ internal sealed class Group(string key, string name = "", By? by = null)
 ///   - Grenades of the others: one only sees them go off.
 ///   - Seeing the others' drones: what those collect is gone all the same.
 ///   - What is heard and seen of the others' tools (ToolEffects).
+///   - Their boomerangs and the planes of their air strikes: one sees what they do.
 /// Nothing else may be missing: creatures, robots, loose carrots, rafts and the like change what is saved, and would go apart from world
 /// to world. If one of their names isn't there the mod doesn't start. In doubt a new part belongs to those.
 /// </summary>
@@ -38,6 +39,7 @@ internal static class Groups
         Beacon = new("beacon", "The shared beacon", By.Beacons),
         Tally = new("tally", "What everyone did this evening", By.Tally),
         Shots = new("shots", "Seeing friends' grenades fly", By.Shots),
+        Throws = new("throws", "Seeing friends' boomerangs and air strikes", By.Throws),
         Intro = new("intro", "Skipping the intro"),
         OwnBody = new("own_body", "See your own body"),
         Map = new("map", "Friends on the map"),
@@ -48,7 +50,7 @@ internal static class Groups
         Goodbye = new("goodbye"), // the others wait for a timeout then
         Menu = new("menu"); // only without Steam: with it there is no playing together without the menu
 
-    public static readonly Group[] All = [Boss, Elevators, Propellers, Beacon, Tally, Shots, Intro, OwnBody, Map, Pings, Drones, ToolEffects, Restore, Goodbye, Menu];
+    public static readonly Group[] All = [Boss, Elevators, Propellers, Beacon, Tally, Shots, Throws, Intro, OwnBody, Map, Pings, Drones, ToolEffects, Restore, Goodbye, Menu];
 
     /// <summary>Starts one of them: with all of its hooks or, if anything fails, with none. False: it is off.</summary>
     public static bool Start(Group group, Action init)

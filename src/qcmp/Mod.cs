@@ -557,6 +557,9 @@ public static unsafe class Mod
     /// <summary>What another player's figure holds; 0 if it holds nothing, or isn't there.</summary>
     public static nint ToolObject(byte id) => Avatars.TryGetValue(id, out var av) && av.Alive ? av.ToolObject : 0;
 
+    /// <summary>For tests: that isn't seen now, as it is in the air (Throws.cs) or they wave with that hand.</summary>
+    public static bool HandEmpty(byte id) => Avatars.TryGetValue(id, out var av) && av.Alive && av.ToolHidden;
+
     public static void PlayEmote(byte player, byte emote)
     {
         if (player == _net?.MyId) OwnBody.PlayEmote(emote);

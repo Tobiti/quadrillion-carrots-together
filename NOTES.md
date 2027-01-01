@@ -185,6 +185,16 @@ and takes out what isn't so any more.
 - To clone a game object for its looks only, instantiate it under an inactive parent so that no script awakes, then `DestroyImmediate` the scripts first, then
   colliders and Rigidbody.
 
+## Boomerangs and planes of the others
+- The boomerang has no method that is only called when it hits something. `Throws.cs` sees it in the fields: `_homingDistance` starts again, or
+  the direction jumps while `_ricochetDistance` runs, or it returns before `_pathProgress` reached 1.72.
+- `Boomerang` adds a boomerang to its set before it calls `Launch`, so `CountInHand` is already right in a hook on `Launch`.
+- The bombs of an air strike are `GrenadeProjectile`s and come through the same `Launch` as the launcher's. Only the tool tells them apart.
+- `AirStrike_Press` is a 2D sound. For another player's, clone the `SoundEffect` and set `Is3D`, `MinDistance` and `MaxDistance` (`Copies.InWorld`).
+- Copies of what flies are made, limited and removed in one place, `Copies.cs`. They never touch the world.
+- The game's own flight code can run outside the game, as in initcheck: load `GameAssembly.dll`, add own internal calls for Transform, Physics
+  and Vector3, and call the method on an object with its fields set. That compares a port with the original in seconds.
+
 ## The others' tools, heard and seen
 - A tool hits only in the game of the player who holds it: `Tool.OnHit`. `ToolEffects` has the hook and counts there; whatever else needs it
   goes through that one. `PlayerState.Work` takes it along with the position: bit 7 the tool runs, bit 6 the last hit had a carrot, bits 0 to

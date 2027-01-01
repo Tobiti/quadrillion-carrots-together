@@ -22,6 +22,8 @@ static class Missing
         ("Tally", "InitTally", "WorldService.BeginSale", "Gone"),
         ("Tally", "InitTally", "Tool._type", "Gone"),
         ("Shots", "InitShots", "GrenadeProjectile.Launch", "Gone"),
+        ("Throws", "InitThrows", "AirStrikeRun.Initialize", "Gone"), // the last of its hooks
+        ("Throws", "InitThrows", "BoomerangProjectile._homingDistance", "Gone"),
     ];
 
     public static void Check(Assembly mod)

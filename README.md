@@ -225,6 +225,7 @@ Everyone in the game shares:
 - Coin wallet
 - Carrots pulled / dug (by tool or explosion), and the carrots flying out of a dig and lying on the ground
 - Grenades from the launcher: everyone sees them fly and go off
+- Boomerangs in the air, and the plane and the bombs of an air strike
 - Field sold and pulled progress
 - Gates (whoever has the key opens it for everyone)
 - Chests, field key pillars, loose keys
