@@ -222,7 +222,7 @@ def main() -> int:
         said = (logs / "console.log").read_text(encoding="utf-8")
         quiet = qc.never_came(said)
         # The shared games three times (the crash) less the one that was gone, and every test with its own.
-        check(said.count("\nHEARD ") == 2 + 3 + 2 * 5 + 3 and "event 2 (FieldCollect)" in quiet and "stream 1 (boxes)" in quiet and not [q for q in quiet if q.startswith(("event 1 ", "stream 7 "))],
+        check(said.count("\nHEARD ") == 2 + 3 + 2 * 5 + 3 and "event 2 (FieldCollect)" in quiet and "stream 1 (Boxes)" in quiet and not [q for q in quiet if q.startswith(("event 1 ", "stream 7 "))],
               f"every game says what it heard before it is closed: {said.count('HEARD ')} did, {len(quiet)} kinds never came")
         check(r.monitor == 5 and r.saves == SAVES, "the player's screen settings are back, the saves untouched")
         if failed:
