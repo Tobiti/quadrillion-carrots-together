@@ -73,31 +73,21 @@ internal static unsafe partial class Sync
     private static void ForgetLifts() { Lifts.Clear(); _hatchesOpen.Clear(); _hatchesSeeded = false; }
 
     /// <summary>The world's elevators by a hash of their save key (id: that key, the game's string object).</summary>
-    private static List<(uint key, nint id, nint el)> Elevators()
+    private static List<(uint key, nint id, nint el)> Elevators() => AliveIn(_wsElevatorsOff);
+
+    private static List<(uint key, nint id, nint hatch)> Hatches() => AliveIn(_wsHatchesOff);
+
+    private static List<(uint, nint, nint)> AliveIn(int table)
     {
         var res = new List<(uint, nint, nint)>();
         var world = Il2Cpp.Invoke(_gameGetWorld, 0);
         if (world == 0) return res;
-        foreach (var (k, v) in DictEntries(*(nint*)(world + _wsElevatorsOff)))
-        {
-            if (Unity.Alive(v)) res.Add((Fnv32(Il2Cpp.Chars(k)), k, v));
-        }
+        foreach (ref readonly var e in Il2Cpp.Table<nint, nint>(*(nint*)(world + table)))
+            if (e.Used && Unity.Alive(e.Value)) res.Add((Fnv32(Il2Cpp.Chars(e.Key)), e.Key, e.Value));
         return res;
     }
 
-    private static List<(uint key, nint id, nint hatch)> Hatches()
-    {
-        var res = new List<(uint, nint, nint)>();
-        var world = Il2Cpp.Invoke(_gameGetWorld, 0);
-        if (world == 0) return res;
-        foreach (var (k, v) in DictEntries(*(nint*)(world + _wsHatchesOff)))
-        {
-            if (Unity.Alive(v)) res.Add((Fnv32(Il2Cpp.Chars(k)), k, v));
-        }
-        return res;
-    }
-
-    private static int FloorCount(nint el) => Il2Cpp.ArrayItems(*(nint*)(el + _elTargetsOff)).Count;
+    private static int FloorCount(nint el) => Il2Cpp.ArrayData(*(nint*)(el + _elTargetsOff)).count;
     private static int Floor(nint el) => *(int*)(el + _elTargetIndexOff);
     private static bool LiftMoving(nint el) => *(byte*)(el + _elMovingOff) != 0;
     private static bool LiftEnabled(nint el) => Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_behaviourGetEnabled, el)) != 0;
@@ -206,9 +196,8 @@ internal static unsafe partial class Sync
         Log.Info($"elevator {Il2Cpp.ReadString(id)}: {off:0.0} m off the host's, moved to {p}");
     }
 
-    private static void OnElevatorStream(byte origin, BinaryReader r)
+    private static void OnElevatorStream(BinaryReader r)
     {
-        if (_net == null || _net.IsHost || origin != 0) return;
         int n = r.ReadUInt16();
         float now = Unity.RealTime;
         for (int i = 0; i < n; i++)
@@ -254,7 +243,6 @@ internal static unsafe partial class Sync
         uint key = r.ReadUInt32();
         int index = r.ReadByte();
         bool enabled = r.ReadBoolean();
-        if (_net == null || !_net.IsHost) return true; // calls go to the host only
         var (_, lid, el) = Elevators().FirstOrDefault(x => x.key == key);
         if (el == 0) { Log.Warn($"elevator {key:x8} not found"); return true; }
         if (enabled && !LiftEnabled(el)) SetLiftEnabled(el, true);

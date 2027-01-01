@@ -443,7 +443,7 @@ internal static unsafe partial class Sync
         switch (kind)
         {
             case Ev.WorldRequest:
-                if (_net!.IsHost && _net.Peers.TryGetValue(origin, out var peer))
+                if (_net!.Peers.TryGetValue(origin, out var peer))
                 {
                     peer.AsksWorld = true;
                     peer.HasWorld = peer.SharesLoot = false; // it left the one it had

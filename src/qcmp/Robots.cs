@@ -304,7 +304,7 @@ internal static unsafe partial class Sync
         var inHands = *(nint*)(robot + _robotFakeInHandsOff);
         if (inHands != 0 && Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_goActiveSelf, inHands)) != 0) mask |= 1;
         int bit = 1;
-        foreach (var go in Il2Cpp.ArrayItems(*(nint*)(robot + _robotFakeBoxesOff)))
+        foreach (var go in Il2Cpp.ArraySpan<nint>(*(nint*)(robot + _robotFakeBoxesOff)))
         {
             if (bit >= 31) break;
             if (go != 0 && Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_goActiveSelf, go)) != 0) mask |= 1u << bit;
@@ -319,7 +319,7 @@ internal static unsafe partial class Sync
         var inHands = *(nint*)(robot + _robotFakeInHandsOff);
         if (inHands != 0) Unity.SetActive(inHands, (mask & 1) != 0);
         int bit = 1;
-        foreach (var go in Il2Cpp.ArrayItems(*(nint*)(robot + _robotFakeBoxesOff)))
+        foreach (var go in Il2Cpp.ArraySpan<nint>(*(nint*)(robot + _robotFakeBoxesOff)))
         {
             if (bit >= 31) break;
             if (go != 0) Unity.SetActive(go, (mask & (1u << bit)) != 0);
