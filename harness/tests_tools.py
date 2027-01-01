@@ -158,14 +158,19 @@ def test_alltools(keep: bool = False) -> bool:
                 if len(users) == 2:
                     ok &= _upgrade(h, c, t.upgrades)
                     seconds = t.seconds
-                what, was, at, did = f"{t.name}, {who}", _put_right(h, c), next(patches), {}
-                for n, ctl in enumerate(users):
-                    _stand_at(ctl, tool, at, home, 90 * n)
-                time.sleep(2)  # the fall, and the tool is in the hand
-                if t.lying:
-                    users[0].call("pull_drop", pos=at, radius=8, count=12 * len(users), timeout_ms=30000)
-                    _all_landed(h, c)
-                _side_by_side(*(lambda ctl=ctl: did.update({ctl: _use(ctl, tool, at, seconds)}) for ctl in users))
+                what, was = f"{t.name}, {who}", _put_right(h, c)
+                for _ in range(3):  # carrots roll away on a slope, and not every place is one to stand at
+                    at, did = next(patches), {}
+                    for n, ctl in enumerate(users):
+                        _stand_at(ctl, tool, at, home, 90 * n)
+                    time.sleep(2)  # the fall, and the tool is in the hand
+                    if t.lying:
+                        users[0].call("pull_drop", pos=at, radius=8, count=12 * len(users), timeout_ms=30000)
+                        _all_landed(h, c)
+                    _side_by_side(*(lambda ctl=ctl: did.update({ctl: _use(ctl, tool, at, seconds)}) for ctl in users))
+                    if all(did.values()):
+                        break
+                    _log(f"{what}: nothing came of it at {[round(v, 1) for v in at]}: another place")
                 ok &= _check(all(did.values()), f"{what}: used on the carrots at {[round(v, 1) for v in at]}")
                 time.sleep(t.late)
                 ok &= _same(h, c, what, was)
