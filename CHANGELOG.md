@@ -6,6 +6,8 @@
 
 - The emote wheel works with a controller: up on the D-pad opens it, a stick points, A chooses, B closes, LB and RB turn the
   pages. The same button agrees to a high five or a hug. `emote_button` in qcmp.ini sets another one.
+- When carrots differ between two players' worlds, that is usually put right after 2 to 3 seconds instead of
+  10 to 20. With a slow line, or where many dig at the same place, it can take up to 10.
 - Fixed: a box of carrots that two players grabbed and sold at the same moment was paid twice.
 - Fixed: a carrot, key or mandragora picked up just before the connection broke could be lost. It is in your bag when you come
   back, also if the host saved or pulled the lever for lost carrots at that moment.

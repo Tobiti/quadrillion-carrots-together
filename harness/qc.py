@@ -485,7 +485,7 @@ def _common_lock_path() -> str:
 # One host and one client are launched once and every test in SHARED_TESTS runs on them, each from a fresh world
 # (tests.py, QC_SHARED=1). OWN_LAUNCH_TESTS start the game with broken settings, so they launch their own copies
 # afterwards; OFFLINE_TESTS need no game at all.
-SHARED_TESTS = ["presence", "economy", "carrots", "tool", "join", "world", "popup", "interactables", "paytwice", "avatar", "inventory",
+SHARED_TESTS = ["presence", "economy", "carrots", "carrotcheck", "tool", "join", "world", "popup", "interactables", "paytwice", "avatar", "inventory",
                 "purchases", "flight", "boxes", "boxjoin", "boxonce", "robots", "robotcarry", "robotcollect", "propeller", "beacon",
                 "elevator", "elevatorjoin", "hatch", "explosion", "blastpickup", "buysellpoint", "drops", "fieldsettle", "settlebig", "pause",
                 "robotbox", "creatures", "creaturesfar", "expansion", "objectives", "boss", "bossloot", "chat", "tweaks", "emotes", "emotepad", "bigjoin", "pad", "reconnect"]  # reconnect stops the hosting: keep it last
@@ -496,7 +496,7 @@ GAME_TESTS = SHARED_TESTS + OWN_LAUNCH_TESTS
 # For two groups. These use what there is only once: real keys and mouse, the window in front, qcmp.ini, the mods folder or Steam.
 # A new test that does belongs here.
 ONLY_ONE = {"tool", "avatar", "purchases", "flight", "robotcarry", "pause", "chat", "ipjoin", "door", "menu", "handover", "lang",
-            "ownbody", "mods", "modemotes", "content", "steam", "difficulty"}
+            "ownbody", "mods", "modemotes", "content", "steam", "difficulty", "pad", "emotepad", "update"}
 THREE_GAMES = {"trio", "lever", "looks"}  # with two more beside them the memory wouldn't do
 SECOND_GROUP = {"robotrest", "toughness", "race"}  # of OWN_LAUNCH_TESTS, so that both groups take about as long
 

@@ -302,6 +302,12 @@ def _carrots(ctl) -> list:
     return sorted((m["name"], m["collected"], m.get("in_ground_near"), m.get("in_ground_hash")) for m in r["managers"])
 
 
+def _repaired(*ctls) -> dict:
+    """What the carrot check has put right until now, in all these games together."""
+    all_ = [ctl.call("carrots", timeout_ms=15000) for ctl in ctls]
+    return {k[6:]: sum(r[k] for r in all_) for k in ("check_ghosts", "check_missing", "check_dug", "check_host_dug")}
+
+
 def _carrots_converge(h, c, what: str, timeout: float = 10.0) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -339,9 +345,10 @@ def test_carrots(keep: bool = False) -> bool:
             time.sleep(3)  # carrots fly before they count as dug up
             ok &= _carrots_converge(h, c, f"after {who} digs")
         # A blast that every game plays for itself, as those of the boss's carrots: a little apart, each digs up some the other
-        # doesn't. They are told, well before the check every 10 s would find them at its second look.
+        # doesn't. They are told: nothing for the carrot check to do.
         yaw = math.radians(h.call("state")["player"]["yaw"])
         spots = iter([(yaw + turn, ahead, up) for ahead in (6, 10, 14) for turn in (0.8, -0.8, 1.6, -1.6, 2.4, -2.4) for up in (0, -2, 2)])
+        was = _repaired(h, c)
         for what, ctls in (("the host alone", (h,)), ("the client alone", (c,)), ("both, a metre apart", (h, c))):
             for turn, ahead, up in spots:  # not everywhere do carrots grow
                 for d, ctl in enumerate(ctls, ahead):
@@ -352,6 +359,7 @@ def test_carrots(keep: bool = False) -> bool:
             _log(f"a blast of its own for {what}: {sum(m[1] for m in x)} and {sum(m[1] for m in y)} dug up")
             ok &= _check(x != y, "other ones in each game at first")
             ok &= _carrots_converge(h, c, "a moment later", timeout=5)
+        ok &= _check(_repaired(h, c) == was, f"and the carrot check did nothing: {was}, {_repaired(h, c)}")
         after = _carrots(h)
         dug = sum(a[1] for a in after) - sum(b[1] for b in before)
         _log(f"carrots dug in total: {dug}")

@@ -390,21 +390,21 @@ internal static unsafe partial class Sync
                 w.WriteNumber("price_depth", _priceDepth); // 0 again when the hook got to its end
                 return true;
             }
-            case "carrot_bits": // every block of ids with something dug up in it: [dug up, in a chunk, busy], for each manager
+            case "carrot_bits": // every block of ids with something dug up in it: [dug up, lying, busy], for each manager
                 foreach (var (m, name) in ManagerEntries())
-                    if (ViewOf(m, name) is { } view)
+                {
+                    var view = new CarrotView();
+                    if (!Fill(view, m, name, CheckOf(name), all: true)) continue;
+                    w.WriteStartObject(name);
+                    for (int key = 0; key < view.End; key++)
                     {
-                        w.WriteStartObject(name);
-
-                        foreach (var (key, b) in view.Blocks)
-                        {
-                            if (CarrotView.Hash(b) == 0) continue;
-                            w.WriteStartArray(key.ToString());
-                            foreach (var words in new[] { b.Dug, b.InChunk, b.Busy }) w.WriteStringValue(Convert.ToHexString(System.Runtime.InteropServices.MemoryMarshal.AsBytes<ulong>(words)));
-                            w.WriteEndArray();
-                        }
-                        w.WriteEndObject();
+                        if (view[key] is not { } b || CarrotView.Hash(b) == 0) continue;
+                        w.WriteStartArray(key.ToString());
+                        foreach (var words in new[] { b.Dug, b.Lying, b.Busy }) w.WriteStringValue(Convert.ToHexString(System.Runtime.InteropServices.MemoryMarshal.AsBytes<ulong>(words)));
+                        w.WriteEndArray();
                     }
+                    w.WriteEndObject();
+                }
                 return true;
             case "carrots":
                 if (req.TryGetProperty("near", out var near))

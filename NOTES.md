@@ -136,7 +136,19 @@ is game-derived and stays out of the repository.
   (`CullInteractiveCarrots`, every frame, without `TrySellDynamicCarrot`). Elsewhere than in the game that may sell it, it
   lies down there for 10 s (`Fallen`): if nobody told of it by then, the host is paid for it.
 - `Chunk.LooseCount` is right for every carrot that lies around, with an id or without (checked on 8000 of them after
-  random rounds): `LooseChunks` skips the chunks that have none, nineteen in twenty. Only the carrot check looks everywhere.
+  random rounds): `LooseChunks` skips the chunks that have none, nineteen in twenty. The carrot check does so too, and walks
+  a thirtieth of the others at each look, in case that count is wrong one day (it is logged then). All of them only at the first
+  look in a world and when it puts something right.
+- The carrot check (CarrotView.cs, CarrotCheck.cs) looks once a second. One answer of the host is enough to put a carrot right,
+  without waiting to see it again: there is one ordered line to each player, and the host passes on what a client tells before it
+  does it itself. So what the host knew when it answered is known here, and what was told here before the question is known
+  there. That only holds for the answer to this very question, hence the number in both: with a slow line a block is asked for
+  again before the first answer is there, and that one doesn't know what was told in between.
+- What isn't told yet has to be marked as busy (`Fill`), or the check undoes it: in the air, waiting for the launch, followed,
+  dug up in a blast of its own (`DugInReplay`), taken but not told (`_told`), and on the host also what couldn't be knocked out
+  there and lies at the digger's (`NotLaunched`). Whoever adds another way to wait has to add it there.
+  `harness/linkcheck/CarrotChecks.cs` plays this with up to 17 players on slow lines: that is how
+  the last one was found, and that the number is needed.
 - Every pickup of a lying carrot, by a robot too, runs `SaveDugUpCarrot` (hooked). Robots also take carrots out of the air:
   then only `Robot.CollectCarrot(field)` runs, so `AirTick` looks which one is gone. A sell point that was just bought does the
   same for a few seconds, only in the buyer's game (`VacuumIntoSellPoint`), even to one that was launched in that very frame.

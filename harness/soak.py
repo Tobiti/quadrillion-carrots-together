@@ -25,7 +25,7 @@ from tests_safety import _mod_log
 from tests_worlds import _pull_lever
 
 ROUND = 40    # seconds
-SETTLES = 45  # seconds after which the worlds must be the same: the carrot check needs up to two looks, 10 s apart
+SETTLES = 20  # seconds after which the worlds must be the same: the carrot check needs 1 to 3, with much going on up to 12
 
 
 class Player(threading.Thread):
@@ -264,10 +264,11 @@ def _bits(ctl) -> dict:
             continue
         for key, words in blocks.items():
             dug, there, busy = (int.from_bytes(bytes.fromhex(x), "little") for x in words)
-            for i in range(1024):
+            size = len(words[0]) * 4  # carrots in a block: a hex digit for each four
+            for i in range(size):
                 if (dug | busy) >> i & 1:
-                    pid = int(key) * 1024 + i
-                    res[name, pid] = ("dug up" if dug >> i & 1 else "planted") + (", in a chunk" if there >> i & 1 else "") + (", busy" if busy >> i & 1 else "")
+                    pid = int(key) * size + i
+                    res[name, pid] = ("dug up" if dug >> i & 1 else "planted") + (", lying" if there >> i & 1 else "") + (", busy" if busy >> i & 1 else "")
     return res
 
 
