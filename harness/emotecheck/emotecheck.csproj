@@ -15,6 +15,7 @@
     <Compile Include="../../src/qcmp/Lang.cs" />
     <Compile Include="../../src/qcmp/OldFiles.cs" />
     <Compile Include="../../src/qcmp/WorldCopies.cs" />
+    <Compile Include="../../src/qcmp/FriendWorlds.cs" />
     <Compile Include="../../src/qcmp/PadWheel.cs" />
     <Compile Include="../../src/qcmp/LogPack.cs" />
     <Using Include="Qcmp.Lang" Static="true" />

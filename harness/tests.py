@@ -34,7 +34,8 @@ DEFAULT_TUNE = {"timeout": 4, "hold": 0, "field_settle": 120, "field_settle_big"
                 "sim_loss": 0, "join_pad_kb": 0, "save_slow_ms": 0, "bundles": True, "hold_reports": False, "carrots_unreadable": False,
                 "skip_intro": True, "lang": "en"}
 GAMEPLAY = ("coin_multiplier", "price_multiplier", "tool_damage", "creature_toughness", "player_speed", "robot_speed")  # the host's count for everyone
-DEFAULT_TWEAKS = {**dict.fromkeys(GAMEPLAY, 1), "tweaks": 0, "max_players": 17, "boss_players": 17, "name_tags": 1, "chat": 1, "emotes": 1, "own_body": 1, "update_check": 1}
+DEFAULT_TWEAKS = {**dict.fromkeys(GAMEPLAY, 1), "tweaks": 0, "max_players": 17, "boss_players": 17, "name_tags": 1, "chat": 1, "emotes": 1, "own_body": 1, "update_check": 1,
+                  "friends_may_host": 0}
 
 
 def _shared_kill_all() -> None:
@@ -106,6 +107,24 @@ def one_game(role: str):
 THREE = {"host": "1 0 3 0 0 0 0 0 0 0", "first": "2 1 0 0 0 0 0 0 0 0", "second": "5 0 0 0 0 0 0 0 0 0"}
 
 
+def _launch_one_of_three(n: int) -> tuple:
+    tag, look = list(THREE.items())[n]
+    return tag, _real_launch("steam", HOST_CTRL + n, f"three-{tag}", width=480, height=270, extra_env={"QCMP_LOOK": look}), qc.Ctl(HOST_CTRL + n)
+
+
+def restart_one_of_three(n: int) -> tuple:
+    """This one's game crashes, if it still runs, and starts again with the saves it has. Returns (process, control)."""
+    _, p, _ = _S["three"][n]
+    if _alive(p):
+        qc.kill(p.pid)
+    p.wait(20)
+    tag, p, ctl = _S["three"][n] = _launch_one_of_three(n)
+    ctl.connect(120).wait_for(lambda s: s.get("scene") == "Menu", f"{tag} main menu", timeout=120)
+    _tune(ctl, **DEFAULT_TUNE)
+    _tune(ctl, auto_join=True, timeout=8)
+    return p, ctl
+
+
 def three_games() -> list:
     """Three small windows at the main menu: (tag, process, control) of each. Nobody hosts or joins on their own yet."""
     games = _S.get("three")
@@ -113,10 +132,9 @@ def three_games() -> list:
         _real_kill_all()
         time.sleep(1)
         games = []
-        for n, (tag, look) in enumerate(THREE.items()):
+        for n, tag in enumerate(THREE):
             shutil.rmtree(qc.RUNS / f"three-{tag}", ignore_errors=True)
-            p = _real_launch("steam", HOST_CTRL + n, f"three-{tag}", width=480, height=270, extra_env={"QCMP_LOOK": look})
-            games.append((tag, p, qc.Ctl(HOST_CTRL + n)))
+            games.append(_launch_one_of_three(n))
             time.sleep(2)
         for tag, _, ctl in games:
             ctl.connect(120).wait_for(lambda s: s.get("scene") == "Menu", f"{tag} main menu", timeout=120)
@@ -1490,3 +1508,4 @@ from tests_pad import *  # noqa: E402,F401,F403  both play by controller, withou
 from tests_update import *  # noqa: E402,F401,F403  "Update now", and the setup that the game starts
 from tests_copies import *  # noqa: E402,F401,F403  the copies of a host's world, putting one back
 from tests_parts import *  # noqa: E402,F401,F403  a part of the mod is missing after an update of the game
+from tests_carryon import *  # noqa: E402,F401,F403  a friend goes on hosting, and the host takes the world back

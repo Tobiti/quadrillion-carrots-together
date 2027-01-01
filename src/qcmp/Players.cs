@@ -20,6 +20,7 @@ namespace Qcmp;
 ///     then is there again, and what they picked up since then they keep (it's in the world again, too).
 ///   - A sale takes the carrots out of the bag half a second before it pays. Until then they are reported as still in it,
 ///     or they would be gone without coins if the connection broke in between.
+///   - A host who lets friends go on with the world tells them all of it now and then: CarryOn.cs.
 ///   - Whatever else changes the inventory is reported in the packet that tells what it was for (InventoryTick). Only carrots
 ///     aren't, while harvesting there would be too many reports: the host makes up for those (Unreported in Taken.cs).
 /// </summary>
@@ -101,6 +102,10 @@ internal static unsafe partial class Sync
             p.LateSeen = r.ReadInt32();
             return p;
         }
+
+        /// <summary>From another PC, for a file of this one: numbers that an inventory can have.</summary>
+        public bool IsPossible => Rev is >= 0 and < long.MaxValue / 2 && ByField.Length <= 1000
+            && ByField.Append(Carrots).Append(Mandragoras).Append(Ultimate).Append(Keys).All(n => n is >= 0 and <= 1_000_000_000);
 
         public void WriteJson(Utf8JsonWriter w)
         {
@@ -255,6 +260,7 @@ internal static unsafe partial class Sync
         _saves.Clear();
         _playersFile = null;
         _loadedAt = -1;
+        WorldOf = "";
         WorldCopies.Newest = null;
     }
 
@@ -285,8 +291,8 @@ internal static unsafe partial class Sync
         var id = RunIdOf(worldSave);
         if (id != _runId) Log.Info($"players: world run id {id}");
         _runId = id;
-        // While playing alone too: what the others have goes with this save as well.
-        if (_net is { IsHost: false }) return;
+        // While playing alone too: what the others have goes with this save as well. A client has that only to go on hosting (CarryOn.cs).
+        if (_net is { IsHost: false } && WorldOf.Length == 0) return;
         if (_playersRunId != id) LoadPlayers();
         _saves.Insert(0, new Saved
         {
@@ -354,6 +360,7 @@ internal static unsafe partial class Sync
         _players.Clear();
         _saves.Clear();
         _playersFile = null;
+        WorldOf = "";
         Emotes.Node.Gifts = [];
         Emotes.Node.Deals = [];
         try
@@ -362,6 +369,7 @@ internal static unsafe partial class Sync
             {
                 _playersFile = OldFiles.Players(PlayersPath, _loadedAt);
                 using var doc = JsonDocument.Parse(_playersFile);
+                if (doc.RootElement.TryGetProperty("world_of", out var of)) WorldOf = Log.Private(of.GetString() ?? "");
                 var all = doc.RootElement.GetProperty("saves").EnumerateArray().Select(Saved.FromJson).ToList();
                 var fits = all.Find(s => s.At == _loadedAt);
                 var use = fits ?? all[0]; // a backup was put back, or the world went on without the mod: the last that is known
@@ -385,7 +393,7 @@ internal static unsafe partial class Sync
     /// back in a world where none of it happened.</summary>
     private static void SavePlayers()
     {
-        if (_saves[0] is { Players.Count: 0, Gifts.Count: 0, Deals.Count: 0 } && !File.Exists(PlayersPath)) return; // nobody else was ever here
+        if (_saves[0] is { Players.Count: 0, Gifts.Count: 0, Deals.Count: 0 } && WorldOf.Length == 0 && !File.Exists(PlayersPath)) return; // nobody else was ever here
         try
         {
             var ms = new MemoryStream();
@@ -393,6 +401,7 @@ internal static unsafe partial class Sync
             {
                 w.WriteStartObject();
                 w.WriteString("run_id", _runId);
+                if (WorldOf.Length > 0) w.WriteString("world_of", WorldOf);
                 w.WriteStartArray("saves"); // newest first
                 foreach (var s in _saves) s.WriteJson(w);
                 w.WriteEndArray();
@@ -420,7 +429,8 @@ internal static unsafe partial class Sync
     /// <summary>Host: after a client's world went out, tell it which run this is and what it owned here.</summary>
     private static void SendInventoryAssignment(Peer peer)
     {
-        if (peer.PlayerId is { } id) { TakeTold(); SettleLate(id); }
+        if (peer.PlayerId is { } id) { KnowAgain(id); TakeTold(); SettleLate(id); }
+        peer.Shared.Clear(); // it forgets what the others had in the last world
         var stored = InvOf(peer);
         // This world only went on since the player's last report: that's what they get. If the world was loaded since then,
         // the client's own copy may be newer than the world: it decides, by the higher revision.
@@ -440,6 +450,7 @@ internal static unsafe partial class Sync
         {
             case Ev.InvReport: OnInvReport(origin, r); break;
             case Ev.InvAssign: OnInvAssign(r); break;
+            case Ev.InvShare: OnInvShare(r); break; // CarryOn.cs
         }
     }
 
@@ -580,6 +591,7 @@ internal static unsafe partial class Sync
     /// out: with what the last frame told it makes one packet, and the host gets both or neither.</summary>
     public static void InventoryTick(bool inGameplay)
     {
+        ShareInventories();
         // Cut off, this world will be replaced by the host's: what happens to the inventory meanwhile doesn't count either.
         if (_net is not { IsHost: false, Connected: true } || !InHostsWorld || _resync) return;
         if (!_invApplied || !inGameplay || HoldReports || NowMs < _nextInvCheckMs) return;

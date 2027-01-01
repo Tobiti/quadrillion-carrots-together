@@ -103,7 +103,8 @@ issue.
 
 By hand: unzip `QCMP-mod.zip` into the game folder (Steam: right-click the game > Manage > Browse local files), so that
 `version.dll` sits next to `Quadrillion_Carrots.exe` with the `QCMP` folder beside it. To uninstall, delete those two;
-first move the [copies of your world](#copies-of-your-world) out of `QCMP\world-copies` if you want to keep them.
+first move the [copies of your world](#copies-of-your-world) out of `QCMP\world-copies`, and
+[friends' worlds you went on with](#when-the-host-is-gone) out of `QCMP\friends-worlds`, if you want to keep them.
 
 ## Play
 
@@ -191,9 +192,10 @@ where you can also type values in between (with a point: `1.5`).
 | `emotes` | 0 or 1 | 1 | Emotes and interactions. At 0 there is no wheel, and nobody can pat or hug you or give you carrots |
 | `own_body` | 0 or 1 | 1 | Your own animal in first person: its paws on the tools, its body when you look down |
 | `update_check` | 0 or 1 | 1 | Ask GitHub for a newer version when you open the Multiplayer screen, once per start |
+| `friends_may_host` | 0 or 1 | 0 | In a game you host: friends may [go on hosting your world](#when-the-host-is-gone) when your game stops or crashes |
 
 - In multiplayer the **host's** gameplay options count for everyone. Friends see them in their screen but can't change
-  them, and get their own back when they leave. The last seven settings are each player's own.
+  them, and get their own back when they leave. The last eight settings are each player's own.
 - **The coins are real:** what you earn, save or lose through the multipliers goes into the host's saved world and stays
   there, also after you turn the options off. Copy your save first if that matters to you.
 - An option a game update broke shows "not available" and does nothing; the log says why.
@@ -262,6 +264,25 @@ You are recognised by `qcmp-player-id.txt` next to it; keep that file if you mov
 If someone doesn't come back, the host can have their things: in the world, open the Multiplayer screen, choose **Take over
 an absent player's things** and then the player. Should they return after all, they start with an empty inventory.
 
+## When the host is gone
+
+A friend can go on hosting your world when you stop or your game crashes, and you can take it back later. Allow it first, while you
+host: **Options**, **Friends may go on hosting** (`friends_may_host`). It is off unless you turn it on, and counts for everyone in
+your game. Their games are then told every few seconds what each player has in this world.
+
+- **Going on:** in the world of a host who is gone, a friend opens the Multiplayer screen from the pause menu and presses **Go on
+  hosting this world**. After a crash the button can take 15 seconds to appear (`timeout` in `qcmp.ini`): before that it could just
+  be a short break in the connection. The others join them as they would any host, and everyone has what they had. Whoever went
+  back to the main menu finds the world there under **Go on with a friend's world**, until they join somebody else.
+- **Where it is:** the friend's own save stays as it is. Your world gets a folder of its own in `QCMP\friends-worlds`, named after the
+  date and time, and stays there, also when they join other games. To continue it another day: main menu, Multiplayer, **Go on
+  with a friend's world**, then host it. The mod never deletes these folders; you can, while the game is closed.
+- **Taking it back:** join your friend. When they stop hosting, press **Go on hosting this world** in turn. The game sees that it is
+  your own world, and shows how long your save and this one were played and when yours was saved. If you choose this one, your save is
+  first copied to `QCMP\world-copies`, then replaced. Nothing is replaced without that question, or if the copy can't be made.
+- Both can go on separately, too: two worlds then, and only one of them can be your save.
+- After a crash, what the host picked up in the last seconds can be missing.
+
 ## Copies of your world
 
 What friends do in your world goes into your save. So when you host, the mod first copies your world, as it was last saved, to
@@ -294,7 +315,8 @@ so replace that file, don't just delete it. Friends' own PCs remember what they 
   friend did while cut off is undone then. The same happens if the host loaded another world or restarted the game
   meanwhile, or if the friend's internet address changed. In a full game, the place of a friend who is cut off goes to whoever joins.
 - **The host quits or crashes:** with Steam, friends are told the host stopped hosting and can keep playing that
-  world on their own until they go back to the main menu (then their own save comes back). Over UDP, friends wait
+  world on their own until they go back to the main menu (then their own save comes back), or
+  [go on hosting it](#when-the-host-is-gone) if the host allowed that. Over UDP, friends wait
   for the host to come back and then rejoin by themselves. After a crash the world is as it was last saved. You keep
   what you picked up since then, and what you used up since then is yours again: a key whose gate is closed again, or
   carrots you had sold.

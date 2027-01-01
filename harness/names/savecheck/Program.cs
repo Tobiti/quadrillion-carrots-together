@@ -69,6 +69,23 @@ unsafe static class X{
   var fresh=Rec("Game/World.bin"); ex=Write(fresh,"FRIEND WORLD"); Check(ex==null&&File.ReadAllText(redir+@"\Game\World.bin")=="FRIEND WORLD","client: the world goes to client-save "+ex); Check(Snap().SequenceEqual(before),"client: own save untouched");
   ex=Write(glob,"MY SETTINGS 2"); Check(ex==null&&File.ReadAllText(fake+@"\Game\Global.ns.json")=="MY SETTINGS 2","client: own settings still saved "+ex);
 
+  // Going on with a friend's world (CarryOn.cs): in one and the same game the world goes from client-save to a folder of its own, and then to the player's own save.
+  string join=root+@"\joined", kept=root+@"\friends-worlds\2027-01-31_20-15-00", wb=@"\Game\World.bin"; before=Snap();
+  void To(string dir){ R("Saves","Guard",dir,false); Q("Session").GetProperty("SaveRedirect",BF)!.SetValue(null,dir); }
+  To(join); ex=Write(world,"FRIEND 1"); To(kept); ex+=Write(world,"FRIEND 2"); Check(ex==""&&File.ReadAllText(join+wb)=="FRIEND 1"&&File.ReadAllText(kept+wb)=="FRIEND 2","gone on with: saved in its own folder, client-save is as it was "+ex);
+  ex=Write(world,"FRIEND 3"); Check(ex==null&&File.ReadAllText(kept+wb)=="FRIEND 3"&&Snap().SequenceEqual(before),"and again, own save untouched "+ex);
+  To(join); ex=Write(world,"FRIEND 4"); Check(ex==null&&File.ReadAllText(join+wb)=="FRIEND 4"&&File.ReadAllText(kept+wb)=="FRIEND 3","back to client-save, if the other place was no good "+ex);
+  Directory.Move(join,join+"2"); To(kept); ex=Write(world,"FRIEND 5"); Check(ex==null&&File.ReadAllText(kept+wb)=="FRIEND 5"&&File.ReadAllText(join+"2"+wb)=="FRIEND 4","client-save can be moved away whole "+ex);
+  To(""); string mine=File.ReadAllText(w); File.WriteAllText(w,"BY ANOTHER PROGRAM"); ex=Write(world,"FRIEND 6"); Check(ex!=null&&File.ReadAllText(w)=="BY ANOTHER PROGRAM","own save changed by something else meanwhile: the game leaves it alone ("+ex+")");
+  To(kept); ex=Write(world,"FRIEND 7"); Check(ex==null&&File.ReadAllText(kept+wb)=="FRIEND 7","then it goes on where it was "+ex);
+  To(""); File.WriteAllText(w,mine); ex=Write(world,"FRIEND 8"); Check(ex==null&&File.ReadAllText(w)=="FRIEND 8"&&File.ReadAllText(kept+wb)=="FRIEND 7","home: it takes the place of the own save "+ex);
+  Check(Directory.GetFiles(fake+@".recovery\Game\World.bin","*.bak").Any(f=>File.ReadAllText(f).Contains(mine)),"and the game has the one before in its history");
+  // A friend's world is opened from the main menu and can't be read: what the game's menu then offers to put away is that one, never the player's own save.
+  // (Here it was read fine, so the game itself refuses. What counts is where it looks.)
+  To(kept); Q("Session").GetField("_opening",BF)!.SetValue(null,true); before=Snap(); ex=Inv(Mth(fr,"ArchiveAndReset",0),world).ex;
+  Check((string)Q("Session").GetProperty("SaveRedirect",BF)!.GetValue(null)! == kept&&Snap().SequenceEqual(before),"a friend's world is put away while it is opened: that one, own save untouched ("+ex+")");
+  Q("Session").GetField("_opening",BF)!.SetValue(null,false); To(""); string kind=File.ReadAllText(kept+wb); ex=Write(world,"HOME"); Check(ex==null&&File.ReadAllText(w)=="HOME"&&File.ReadAllText(kept+wb)==kind,"and back: the own save is written again "+ex);
+
   // The mod's start failed after all that: its hooks are off, and the game writes where it always does.
   R("Hooks","AllOff"); R("Saves","Guard","",false); ex=Write(world,"MY REAL SAVE 3"); Check(ex==null&&File.ReadAllText(w)=="MY REAL SAVE 3","the mod stands aside: own save written "+ex);
 

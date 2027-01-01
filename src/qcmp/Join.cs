@@ -86,6 +86,8 @@ internal static unsafe partial class Sync
     private static nint LoadWorldHook(nint result, nint self, int mode, nint cancel, nint progress, nint method)
     {
         _loadsHosts = mode == 0 && _join == JoinState.Loading; // 0 = WorldLoadMode.Default: the saved world
+        try { if (mode != 0) Session.NewGame(); }
+        catch (Exception e) { Log.Error("LoadAsync hook", e); }
         return ((delegate* unmanaged<nint, nint, int, nint, nint, nint, nint>)_loadWorldOrig)(result, self, mode, cancel, progress, method);
     }
 
@@ -475,7 +477,7 @@ internal static unsafe partial class Sync
                     peer.HasWorld = peer.SharesLoot = false; // it left the one it had
                     if (WorldReady()) ReleaseHeldBy(id => id == origin);
                     // A copied QCMP folder has the same id: while both are here, the second one gets an inventory of its own.
-                    var pid = Chat.Trim(r.ReadString(), 64);
+                    var pid = Chat.Trim(r.ReadString(), 64).TrimStart(TokenMark);
                     // One that has gone quiet is this player's own connection from before a crash: it only ends after Net.TimeoutMs.
                     // shortcut: a copy that freezes for 5 s just then counts as gone, until ids are tied to a PC.
                     foreach (var old in PeersWho(p => p.Id != origin && p.Away && p.PlayerId == pid)) _net.Drop(old.Id); // its place isn't needed any more
@@ -549,6 +551,7 @@ internal static unsafe partial class Sync
         var path = Mod.WorldSavePath;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (File.Exists(path)) File.Copy(path, path + ".before-join", overwrite: true);
+        ForgetOldShares(Path.GetDirectoryName(path)!);
         File.WriteAllBytes(path, data);
         var save = Il2Cpp.Invoke(_gameGetSave, 0);
         byte yes = 1;

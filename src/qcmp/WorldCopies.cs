@@ -95,6 +95,21 @@ internal static class WorldCopies
     internal static string Make(string worldFile, string folder, DateTime now)
     {
         var (world, save) = Read(worldFile);
+        return Make(world, save, folder, now);
+    }
+
+    /// <summary>The same of a world that doesn't run here, before another one takes its place (CarryOn.cs). Nobody writes to it meanwhile.
+    /// Throws if it can't be copied, or isn't there any more.</summary>
+    internal static string MakeOf(string worldFile, Guid run, string folder, DateTime now)
+    {
+        var world = ReadAll(worldFile);
+        if (world.AsSpan().IndexOf(run.ToByteArray()) < 0) throw new IOException($"'{worldFile}' is another world by now");
+        var players = Path.Combine(Path.GetDirectoryName(worldFile)!, PlayersFile(run.ToString("N")));
+        return Make(world, new Save(run, -1, File.Exists(players) ? ReadAll(players) : null), folder, now);
+    }
+
+    private static string Make(byte[] world, Save save, string folder, DateTime now)
+    {
         var files = new List<(string Name, byte[] Data)> { (World, world) };
         if (save.Players != null) files.Add((PlayersFile(save.Run.ToString("N")), save.Players));
 
@@ -164,7 +179,7 @@ internal static class WorldCopies
     /// <summary>Without keeping the game from replacing the file meanwhile, which File.ReadAllBytes would.</summary>
     internal static FileStream Open(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
-    private static byte[] ReadAll(string path)
+    internal static byte[] ReadAll(string path)
     {
         using var f = Open(path);
         var data = new byte[f.Length];

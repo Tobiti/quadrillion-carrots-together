@@ -33,6 +33,8 @@ internal static class Tweaks
     public static bool NameTags => _own[Option.NameTags] != 0;
     public static bool OwnBody => _own[Option.OwnBody] != 0;
     public static bool UpdateCheck => _own[Option.UpdateCheck] != 0;
+    /// <summary>In a game this player hosts: friends can go on with the world when this game is gone (CarryOn.cs).</summary>
+    public static bool FriendsMayHost => _own[Option.FriendsMayHost] != 0;
     public static bool ChatOn => _own[Option.Chat] != 0;
     public static bool EmotesOn => _own[Option.Emotes] != 0;
 

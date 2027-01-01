@@ -11,6 +11,9 @@
 - If a version of the mod for a new version of the game can't do one thing yet, the rest still works. That can be the boss, elevators,
   propellers or the beacon. The Multiplayer screen says what is missing. Without the shared boss it rests while friends are in the game.
   You play together with everyone whose mod can do the same; others are turned away and told what differs.
+- New: a friend can go on hosting your world when you stop or your game crashes, with what everyone had, and you can take it back
+  later. Allow it under Options, **Friends may go on hosting** (`friends_may_host` in qcmp.ini): it is off unless you turn it on.
+  Nobody's own save is touched without asking, and a copy is made before one is replaced.
 
 ## 1.0.2.4 (2027-01-01)
 

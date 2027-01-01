@@ -166,13 +166,15 @@ The mod gives each test game a controller of its own for that (`{"cmd":"pad"}`, 
 `harness/soak.py` does for players who do far more, but by commands.
 `dotnet run -c Release --project harness/emotecheck` checks their messages and thousands of cut-off gifts without the game,
 the emotes that mods bring, that files of older versions (`OldFiles.cs`) keep everyone's inventory and settings, the copies of the
-host's world (`WorldCopies.cs`): which ones stay, and saves, full disks and crashes in the middle of one; and that nothing personal is
+host's world (`WorldCopies.cs`): which ones stay, and saves, full disks and crashes in the middle of one; which friends' worlds can be
+gone on with (`FriendWorlds.cs`); and that nothing personal is
 left in the logs that players pack for others (`LogPack.cs`). A name or typed address that gets into the log goes through
 `Log.Private` first, or it can't be taken out. `test copies` puts a copy of the world back. `test modemotes` plays
 mods' emotes with two players: the wheel's pages, sounds, messages between mods.
 `test avatar` checks the other player's figure (walk, crouch, jump, pulling, held tools) and saves screenshots of each pose.
 `test worlds` has the host change worlds under a friend and a friend start one of their own while waiting, `test handover`
-has players leave with a robot and a box in their hands, and `test alone` goes on without the host. In `test friendhosts` a friend does that and then hosts the world. `test carrotcheck` makes one
+has players leave with a robot and a box in their hands, and `test alone` goes on without the host. In `test friendhosts` a friend does that and then hosts the world. In
+`test carryon` the host allowed it, its game is killed, and the world goes round: to a friend, and back to the host's own save. `test carrotcheck` makes one
 game forget some carrots and measures how long that lasts.
 `harness\modcheck\check.cmd <dotnet.exe>` checks the mod loader without the game.
 `python harness/forgetcheck.py` looks for everything that `Sync` keeps from one frame to the next. What is forgotten when another world is
