@@ -440,7 +440,7 @@ internal static unsafe partial class Sync
             foreach (var b in WorldBoxes())
                 if (!BoxByPtr.ContainsKey(b)) Register(b, (MyId << 24) | (++_boxCounter & 0xFFFFFF), MyId);
 
-        List<(int id, Vec3 p, Quat q, byte flags)>? outgoing = null;
+        List<BoxPose>? outgoing = null;
         bool sendNow = now >= _nextBoxStream;
         if (sendNow) _nextBoxStream = now + 0.1f;
         foreach (var nb in NetBoxes.Values) // removing the current one while walking is allowed
@@ -460,7 +460,7 @@ internal static unsafe partial class Sync
                 else if (now - nb.SentAt < (now - nb.MovedAt < 5f || now < _newcomerUntil ? 1f : 5f)) continue;
                 nb.SentPos = p; nb.SentRot = q; nb.SentAt = now; nb.SentFlags = flags;
                 BoxPosesSent++;
-                (outgoing ??= new()).Add((nb.Id, p, q, flags));
+                (outgoing ??= new()).Add(new(nb.Id, p, q, flags));
             }
             else
             {
@@ -473,23 +473,7 @@ internal static unsafe partial class Sync
             }
         }
         if (outgoing == null) return;
-        for (int start = 0; start < outgoing.Count; start += 40)
-        {
-            var ms = new MemoryStream();
-            using (var w = new BinaryWriter(ms))
-            {
-                w.Write(StreamBoxes);
-                int count = Math.Min(40, outgoing.Count - start);
-                w.Write((ushort)count);
-                for (int i = start; i < start + count; i++)
-                {
-                    var (id, p, q, flags) = outgoing[i];
-                    w.Write(id); w.Write(p.X); w.Write(p.Y); w.Write(p.Z); w.Write(q.X); w.Write(q.Y); w.Write(q.Z); w.Write(q.W);
-                    w.Write(flags);
-                }
-            }
-            _net.SendStream(ms.ToArray());
-        }
+        foreach (var packet in Poses.Packets(StreamBoxes, outgoing, 40, static (b, w) => b.Write(w))) _net.SendStream(packet);
     }
 
     private static void OnBoxStream(byte origin, BinaryReader r)
@@ -497,10 +481,7 @@ internal static unsafe partial class Sync
         int n = r.ReadUInt16();
         for (int i = 0; i < n; i++)
         {
-            int id = r.ReadInt32();
-            var p = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
-            var q = new Quat(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
-            byte flags = r.ReadByte();
+            var (id, p, q, flags) = BoxPose.Read(r);
             if (!NetBoxes.TryGetValue(id, out var nb) || nb.Owner != origin) continue; // stale owner or unknown
             ApplyBoxFlags(nb, Il2Cpp.Target(nb.Handle), flags);
             nb.Target = p; nb.TargetRot = q; nb.HasTarget = true; nb.TargetAt = Unity.RealTime;

@@ -7,10 +7,11 @@ import time
 import qc
 import winshot
 from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _in_gameplay, _kill_proc, _log, _mp, _new_game, _real_click, _stand_up, _to_menu, _wait, _wait_for_field
+from tests_chat import PROTOCOL, other_versions_turned_away
 from tests_safety import _joined, _mod_log
 
 PORT, PASSWORD = 23456, "Möhre 7!"
-REJECT, PASSWORD_ASKED = 9, 11
+TURNED_AWAY, OTHER_MODS, PASSWORD_ASKED, WRONG_PASSWORD = 11, 2, 3, 4  # Net.MsgType and Net.Refusal
 SETS, CHANGES, TYPES = "Set a password", "Change the password", "Type the password"
 REMOVES, BACK = "Remove a player", "Let removed players back in"
 
@@ -22,11 +23,11 @@ class Stranger:
         self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.s.settimeout(1.5)
 
-    def hello(self, answer: bytes | None = b"") -> bytes:
-        """The host's answer ("" = none). answer None: a mod that doesn't know passwords."""
+    def hello(self, answer: bytes = b"") -> bytes:
+        """The host's answer ("" = none)."""
         text = lambda t: bytes([len(t)]) + t.encode()
-        data = bytes([1, 17]) + text("Stranger") + text("1.0.2") + bytes([7] * 32) + (1234).to_bytes(4, "little")
-        self.s.sendto(data + (b"" if answer is None else bytes([len(answer)]) + answer), ("127.0.0.1", PORT))
+        data = bytes([1, PROTOCOL]) + text("Stranger") + text("1.0.2") + bytes([7] * 32) + (1234).to_bytes(4, "little")
+        self.s.sendto(data + bytes([len(answer)]) + answer, ("127.0.0.1", PORT))
         try:
             return self.s.recvfrom(2048)[0]
         except OSError:
@@ -38,21 +39,41 @@ def _signed(password: str, asked: bytes) -> bytes:
 
 
 def _strangers(h) -> bool:
-    old = Stranger().hello(None)
-    ok = _check(old[:2] == bytes([REJECT, 17]) and len(old) == 3 + old[2], f"1.0.2 is told that it needs the host's version ({old.hex()})")
+    ok = other_versions_turned_away(h, PORT)  # not asked for a password: 1.0.2 knows nothing about those
     who = Stranger()
     asked = who.hello()
-    ok &= _check(asked[:2] == bytes([PASSWORD_ASKED, 0]) and len(asked) == 18, f"asked for the password ({asked.hex()})")
+    ok &= _check(asked[:2] == bytes([TURNED_AWAY, PASSWORD_ASKED]) and len(asked) == 18, f"asked for the password ({asked.hex()})")
     ok &= _check(PASSWORD.encode() not in asked, "which isn't in the question")
     wrong = who.hello(_signed(PASSWORD.lower(), asked))
-    ok &= _check(wrong[:2] == bytes([PASSWORD_ASKED, 1]), "a wrong one is refused")
+    ok &= _check(wrong[:2] == bytes([TURNED_AWAY, WRONG_PASSWORD]), "a wrong one is refused")
     ok &= _check(who.hello(_signed(PASSWORD, asked)) == b"", "and no other is looked at right after it")
-    ok &= _check(Stranger().hello(_signed(PASSWORD, asked))[:2] != bytes([REJECT, 17]), "an answer meant for someone else doesn't open it")
+    ok &= _check(Stranger().hello(_signed(PASSWORD, asked))[:2] != bytes([TURNED_AWAY, OTHER_MODS]), "an answer meant for someone else doesn't open it")
     time.sleep(2.2)
     # With the right one the next thing is the mods, and these are made up.
     reply = _wait(lambda: who.hello(_signed(PASSWORD, asked)), 6) or b""
-    ok &= _check(reply[:2] == bytes([REJECT, 17]) and len(reply) > 3 + reply[2], f"the right one gets past the door ({reply[:3].hex()}, {len(reply)} bytes)")
+    ok &= _check(reply[:2] == bytes([TURNED_AWAY, OTHER_MODS]), f"the right one gets past the door ({reply[:2].hex()}, {len(reply)} bytes)")
     ok &= _check(not h.call("state")["net"]["peers"], "none of them is in the game")
+    return ok
+
+
+def _older_host(proc, c, status) -> bool:
+    """Our player joins a host with 1.0.2, as far as that one's answer goes."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as host:
+        host.bind(("127.0.0.1", PORT + 1))
+        host.settimeout(5)
+        c.call("mp_join_ip", address=f"127.0.0.1:{PORT + 1}")
+        try:
+            hello, who = host.recvfrom(2048)
+            host.sendto(bytes([9, 17, 5]) + b"1.0.2", who)
+        except OSError as e:
+            hello = repr(e).encode()
+        ok = _check(hello[:2] == bytes([1, PROTOCOL]), f"a host with 1.0.2 sees another version ({hello[:12].hex()})")
+        want = (f"127.0.0.1:{PORT + 1} has multiplayer mod version 1.0.2 and you have {qc.mod_version()}: everyone needs the same version. "
+                f"Update with the newest QCMP-Setup.exe from github.com/{qc.repository()}.")
+        ok &= _check(bool(_wait(lambda: want in status(c), 5)), f"and our player is told what to do ({status(c)!r})")
+        winshot.capture_png(winshot.main_window(proc.pid), str(qc.RUNS / "client" / "other-version.png"))
+    c.call("mp_leave")
+    c.wait_for(lambda s: (s.get("mp") or {}).get("phase") == "Idle", "left that one", timeout=10)
     return ok
 
 
@@ -111,6 +132,7 @@ def test_door(keep: bool = False) -> bool:
         ok &= _check(bool(_wait(lambda: PASSWORD in status(h))), "and while hosting")
         winshot.capture_png(winshot.main_window(hp.pid), str(qc.RUNS / "host" / "password.png"))
         ok &= _strangers(h)
+        ok &= _older_host(cp, c, status)
         _new_game(h, "host")
         _stand_up("host", hp, h)
 

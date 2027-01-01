@@ -18,6 +18,7 @@ internal static unsafe partial class Sync
         JoinStatus = "idle";
         WorldBytesReceived = 0;
         ForgetDeeds();
+        BeaconUnheard.Clear();
         ForgetLootSession();
         try { if (!WorldBusy()) ReleaseAll(); }
         catch (Exception e) { Log.Error("letting go of what the others ran", e); }
@@ -46,6 +47,7 @@ internal static unsafe partial class Sync
             Il2Cpp.Free(p.Handle);
         }
         MandraPuppets.Clear();
+        CreatureIds.Clear();
         ForgetWildChases(all: true);
         foreach (var nb in NetBoxes.Values)
         {

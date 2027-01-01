@@ -512,8 +512,7 @@ def _landed(*ctls) -> list[dict]:
 
 
 def test_bossloot(keep: bool = False) -> bool:
-    """Whoever hits the boss, everyone sees the same carrots fall, and each can be picked up once. What a player on 1.0.2 hits
-    still falls for them alone."""
+    """Whoever hits the boss, everyone sees the same carrots fall, and each can be picked up once."""
     ok = True
 
     def check(good, what):
@@ -644,16 +643,6 @@ def test_bossloot(keep: bool = False) -> bool:
         check(x["field_pulled"] == y["field_pulled"], f"its field: {x['field_pulled']} pulled on the host, {y['field_pulled']} on the client")
         x, y = _loot(h), _loot(c)
         check(x["known"] == len(x["shared"]) and y["known"] == len(y["shared"]), f"every one is looked after: {x['known']} and {y['known']}")
-
-        # A player on 1.0.2 never asks for them: what they hit falls in their own game.
-        h.call("loot", forget=True, timeout_ms=15000)
-        for ctl, side in ((h, 1), (c, -1)):
-            ctl.call("teleport", pos=[home[0] + side * 14, home[1] + 2, home[2]])
-        before = _pids(h)
-        hits(c)
-        time.sleep(1)
-        alone, at_host, new = _loot(c)["own"], _loot(h)["own"], _pids(h) - before
-        check(alone and not at_host and not new, f"a client on 1.0.2 hits: {alone} for them alone, {len(new)} new ones on the host")
     except Exception as e:  # noqa: BLE001
         check(False, repr(e))
     finally:

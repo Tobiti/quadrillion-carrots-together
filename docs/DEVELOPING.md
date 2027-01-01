@@ -20,8 +20,10 @@ names, when that has a higher version. `harness/` drives two copies of the game 
 4. Releasing: change `VERSION` (MAJOR.MINOR.PATCH, in a fork a fourth number: see below), add a `CHANGELOG.md` entry, build, test, package, commit and
    tag `v<version>`. Pushing the tag to GitHub builds the setup and the zip there and publishes them as a Release
    with that version's changelog (`.github/workflows/release.yml`). The mod, the setup and Windows' Installed apps all take the version from that file. Bump
-   `Net.ProtocolVersion` whenever the network messages change: a host then turns away older mods and tells them
-   which version it has.
+   `Net.ProtocolVersion` whenever the network messages change: a host then turns away other versions and tells them
+   which one it has. A fork that changes them needs numbers far from everyone else's (this one counts from 101), or its games and
+   the others' take each other for the same version. The first number of `Hello`, all of `Reject` and the lobby's `qcmp`, `proto`
+   and `version` are what versions say to each other: they stay as they are.
 
 ### What the setup looks for
 
@@ -68,14 +70,16 @@ open the pause menu), checks the join/leave lines and the version handshake, and
 `test tweaks` checks that the host's gameplay options reach the client, that coins are multiplied once, and that nothing
 changes while they're off.
 `test emotes` checks emotes, interactions and giving carrots, also when a connection drops halfway.
-`dotnet run -c Release --project harness/emotecheck` checks their messages and thousands of cut-off gifts without the game, and
-the emotes that mods bring. `test modemotes` plays those with two players: the wheel's pages, sounds, messages between mods.
+`dotnet run -c Release --project harness/emotecheck` checks their messages and thousands of cut-off gifts without the game,
+the emotes that mods bring, and that files of older versions (`OldFiles.cs`) keep everyone's inventory. `test modemotes` plays
+mods' emotes with two players: the wheel's pages, sounds, messages between mods.
 `test avatar` checks the other player's figure (walk, crouch, jump, pulling, held tools) and saves screenshots of each pose.
 `test worlds` has the host change worlds under a friend and a friend start one of their own while waiting, `test handover`
 has players leave with a robot and a box in their hands, and `test alone` goes on without the host.
 `harness\modcheck\check.cmd <dotnet.exe>` checks the mod loader without the game.
 `dotnet run -c Release --project harness/linkcheck` checks the connection without the game: events over a network that loses and
-reorders packets, how late they are, who knows whom after joining, and what a host's frame costs with many friends.
+reorders packets, how late they are, who knows whom after joining, that the poses of boxes, robots and creatures come out as they
+went in, and what a host's frame costs with many friends.
 `dotnet run -c Release --project harness/guardcheck [World.bin ...]` checks what the mod lets through from other PCs, without the
 game: a new event or stream needs a rule in `Guard.cs` and an example in the check, or everyone refuses it. `WorldCheck.cs` looks
 through the host's world before the game loads it; if a game update adds a new kind of class to the save, it has to be allowed there.

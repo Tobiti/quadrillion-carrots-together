@@ -1,5 +1,5 @@
-// Several messages for one player in one packet (Bundle.cs), for linkcheck: that nothing else changes, that older versions and
-// broken ones do no harm, and what it saves a host.
+// Several messages for one player in one packet (Bundle.cs), for linkcheck: that nothing else changes, that broken ones do no harm,
+// and what it saves.
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
@@ -8,7 +8,7 @@ namespace Qcmp;
 
 internal static class BundleChecks
 {
-    private static readonly byte[] Box = [1, 1, .. new byte[34]];       // a stream: one box
+    private static readonly byte[] Box = [1, 1, .. new byte[24]];       // a stream: one box
     private static readonly byte[] Bye = [(byte)MsgType.Bye, 0];        // the host's goodbye: who takes it in is out
     private static readonly byte[] NameX = [(byte)MsgType.Name, 3, 1, (byte)'x'];
 
@@ -16,19 +16,18 @@ internal static class BundleChecks
 
     public static void Run(Action<bool, string> check)
     {
-        // The same session with friends who take bundles and with older ones.
-        var (now, before) = (Listen(older: false), Listen(older: true));
+        // The same session with and without them.
+        var (now, before) = (Listen(bundles: true), Listen(bundles: false));
         bool same = now.Messages.Zip(before.Messages).All(p => p.First.SequenceEqual(p.Second));
         check(same && now.Bundles > 0 && before.Bundles == 0,
             $"bundles: each friend gets the same {before.Messages.Sum(m => m.Count)} messages in the same order and the same frame, in {now.Packets} packets instead of {before.Packets}");
 
         foreach (var (loss, jitter) in new[] { (0.0, 0), (0.05, 60), (0.1, 60) })
         {
-            var a = Events(_ => true, loss, jitter);
-            var b = Events(i => i == 2, loss, jitter);
+            var (a, b) = (Events(false, loss, jitter), Events(true, loss, jitter));
             // With a tenth lost the delay is a matter of luck in both.
-            check(a.InOrder && b.InOrder && b.ToOlder == 0 && b.ToHost == 0 && b.ToNewer > 0 && a.ToNewer == 0 && (loss >= 0.1 || b.Late < a.Late * 1.25 + 20),
-                $"bundles, loss {loss:P0}, up to {jitter} ms out of order, one of three friends older: {b.Count} events once and in order, 98 % within {b.Late} ms (all older: {a.Late}); the older one and the host never get a bundle");
+            check(a.InOrder && b.InOrder && b.ToHost > 0 && b.ToFriends > 0 && a.ToHost + a.ToFriends == 0 && (loss >= 0.1 || b.Late < a.Late * 1.25 + 20),
+                $"bundles, loss {loss:P0}, up to {jitter} ms out of order: {b.Count} events once and in order, 98 % within {b.Late} ms (without: {a.Late})");
         }
 
         // What no healthy host sends. Addresses: the host 1, its friends 2 to 4.
@@ -46,36 +45,27 @@ internal static class BundleChecks
         foreach (int length in new[] { 0, 1, 3, 255, 65535 }) s.Forge(1, 1, [(byte)MsgType.Bundle, (byte)length, (byte)(length >> 8), .. Bye, .. Together(Bye)[1..]]);
         s.Forge(1, 1, Together(Enumerable.Repeat(Bye, 400).ToArray()));
         check(In(), "nor one that is cut short, has a wrong length in it or is longer than the mod makes them");
+        byte[] mine = [(byte)MsgType.Bye, one.MyId];
         int answers = 0;
-        s.Seen = (from, to, _) => { if (from == 0 && to > 3) answers++; };
-        s.Forge(2, 0, Together([(byte)MsgType.Bye, one.MyId]));
-        s.Forge(77, 0, Together(Bye, Bye));
-        check(In() && answers == 0, "a host takes none at all, and doesn't answer them");
+        s.Seen = (from, to, data) => { if (from == 0 && to > 3 && data[0] == (byte)MsgType.Reset) answers++; };
+        s.Lose = (to, _) => to > 3;
+        for (int i = 0; i < 50; i++) s.Forge(77, 0, Together(mine, mine));
+        s.Forge(2, 0, Together(Together(mine, mine)));
+        s.Forge(2, 0, Together(mine, mine)[..^1]);
+        check(In() && answers == 1, "a host takes none from a stranger, who is told once to say hello, and none of these from a friend");
         s.Seen = null;
         s.Forge(1, 1, Together([(byte)MsgType.State, 2], NameX));
         check(In() && one.Peers[3].Name == "x", "a broken message in one doesn't cost the others");
         s.Forge(1, 1, good);
         s.Run(10);
         check(one.HostLeft, "and a whole one counts");
-
-        // The same address, another version: the host still thinks that the old one is there.
-        int toOlder = 0, toNewer = 0;
-        bool older = false;
-        s = new Session(3) { Older = i => i == 1 && older };
-        s.Seen = (_, to, data) => { if (data[0] == (byte)MsgType.Bundle && to == 1) { if (older) toOlder++; else toNewer++; } };
-        s.Run(1000);
-        older = true;
-        s.Games[1] = s.Start(1);
-        s.Run(10); // what was on its way still arrives there
-        toOlder = 0;
-        s.Run(2000);
-        bool wasIn = s.Games[1].Connected && toNewer > 0 && toOlder == 0;
-        (older, toNewer) = (false, 0);
-        s.Games[1] = s.Start(1);
-        s.Run(2000);
-        check(wasIn && s.Games[1].Connected && toNewer > 0, "a friend who comes back with an older version gets no more of them, and with a newer one again");
+        s.Forge(3, 0, Together([(byte)MsgType.State, 2], [(byte)MsgType.Bye, s.Games[2].MyId]));
+        s.Run(10);
+        check(!host.Peers.ContainsKey(2) && host.Peers.ContainsKey(3), "for a host too");
 
         // In the middle of a frame, with other things for them waiting.
+        s = new Session(3);
+        s.Run(1000);
         void Once(Action<Net> what) { bool done = false; s.EachFrame = g => { if (!g.IsHost || done) return; done = true; g.SendStream(Box); what(g); }; }
         Once(g => g.Drop(1));
         s.Run(2000);
@@ -89,18 +79,19 @@ internal static class BundleChecks
     }
 
     /// <summary>What the host sends each of three friends, message by message, with the time. Everyone does all sorts of things.</summary>
-    private static (List<string>[] Messages, int Packets, int Bundles) Listen(bool older)
+    private static (List<string>[] Messages, int Packets, int Bundles) Listen(bool bundles)
     {
+        Net.Bundles = bundles;
         var got = Enumerable.Range(0, 3).Select(_ => new List<string>()).ToArray();
-        int packets = 0, bundles = 0, n = 0;
+        int packets = 0, together = 0, n = 0;
         long start = Environment.TickCount64;
-        var s = new Session(3) { Older = _ => older };
+        var s = new Session(3);
         s.Seen = (from, to, data) =>
         {
             if (from != 0) return;
             packets++;
             bool bundle = data[0] == (byte)MsgType.Bundle;
-            if (bundle) bundles++;
+            if (bundle) together++;
             foreach (var m in bundle ? Bundle.Split(data) : [data])
                 if (m[0] != (byte)MsgType.Welcome) got[to - 1].Add($"{Environment.TickCount64 - start}: {Convert.ToHexString(m)}"); // it has a random number in it
         };
@@ -113,17 +104,19 @@ internal static class BundleChecks
             if (n % 1009 == 0) for (int i = 0; i < 300; i++) g.SendEvent([91, .. new byte[30]]);
         };
         s.Run(20_000);
-        return (got, packets, bundles);
+        Net.Bundles = true;
+        return (got, packets, together);
     }
 
     /// <summary>A host and three friends, each of whom tells the others something every 50 ms.</summary>
-    private static (bool InOrder, int Count, long Late, int ToOlder, int ToNewer, int ToHost) Events(Func<int, bool> older, double loss, int jitter)
+    private static (bool InOrder, int Count, long Late, int ToFriends, int ToHost) Events(bool bundles, double loss, int jitter)
     {
+        Net.Bundles = bundles;
         var rng = new Random(7);
-        int toOlder = 0, toNewer = 0, toHost = 0, sent = 0;
+        int toFriends = 0, toHost = 0, sent = 0;
         bool rough = false, talk = false;
-        var s = new Session(3) { Older = older, Lose = (_, _) => rough && rng.NextDouble() < loss, Delay = (_, _) => rough ? rng.Next(jitter + 1) : 0 };
-        s.Seen = (_, to, data) => { if (data[0] == (byte)MsgType.Bundle) { if (to == 0) toHost++; else if (older(to)) toOlder++; else toNewer++; } };
+        var s = new Session(3) { Lose = (_, _) => rough && rng.NextDouble() < loss, Delay = (_, _) => rough ? rng.Next(jitter + 1) : 0 };
+        s.Seen = (_, to, data) => { if (data[0] == (byte)MsgType.Bundle) { if (to == 0) toHost++; else toFriends++; } };
         var got = new Dictionary<(Net, byte), List<int>>();
         var took = new List<long>();
         var at = new List<long>();
@@ -147,15 +140,17 @@ internal static class BundleChecks
         talk = false;
         s.Run(30_000);
         took.Sort();
-        return (got.Count == 12 && got.Values.All(l => l.SequenceEqual(Enumerable.Range(0, sent))), took.Count, took[took.Count * 98 / 100], toOlder, toNewer, toHost);
+        Net.Bundles = true;
+        return (got.Count == 12 && got.Values.All(l => l.SequenceEqual(Enumerable.Range(0, sent))), took.Count, took[took.Count * 98 / 100], toFriends, toHost);
     }
 
     // ---------------------------------------------------------------- what it saves
 
     /// <summary>Frames of a host whose friends each move (20 times a second), carry a box (10 streams) and do something now and then
     /// (2 events), not all in the same frame. Only its main thread is timed.</summary>
-    private static (double Ms, double Packets, double Bytes) Frames(int friends, bool older, bool udp)
+    private static (double Ms, double Packets, double Bytes) Frames(int friends, bool bundles, bool udp)
     {
+        Net.Bundles = bundles;
         const int warm = 20, frames = 100;
         using var line = new Line(udp);
         var host = new Net(line, true, 0, "host");
@@ -164,7 +159,6 @@ internal static class BundleChecks
             var hello = new MemoryStream();
             using var w = new BinaryWriter(hello);
             w.Write((byte)MsgType.Hello); w.Write(Net.ProtocolVersion); w.Write("name" + i); w.Write("0"); w.Write(new byte[32]); w.Write((uint)i); w.Write((byte)0);
-            if (!older) w.Write(true);
             line.In.Enqueue(((ulong)i, hello.ToArray()));
         }
         var links = Enumerable.Range(0, friends + 1).Select(_ => new ReliableLink()).ToArray();
@@ -174,7 +168,7 @@ internal static class BundleChecks
             long now = Environment.TickCount64 += 16;
             for (int i = 1; i <= friends; i++)
             {
-                if ((f + i) % 3 == 0) line.In.Enqueue(((ulong)i, [(byte)MsgType.State, (byte)i, .. BitConverter.GetBytes(f), .. new byte[22]]));
+                if ((f + i) % 3 == 0) line.In.Enqueue(((ulong)i, [(byte)MsgType.State, (byte)i, .. BitConverter.GetBytes((ushort)f), .. new byte[18]]));
                 if ((f + i) % 6 == 0) line.In.Enqueue(((ulong)i, [(byte)MsgType.Stream, (byte)i, .. Box]));
                 if ((f + 7 * i) % 30 == 0) links[i].Enqueue((byte)i, [24, 1, 0, 0, 0]);
                 foreach (var p in links[i].Flush(now)) line.In.Enqueue(((ulong)i, p));
@@ -200,9 +194,42 @@ internal static class BundleChecks
         return (ticks * 1e3 / Stopwatch.Frequency / frames, packets / (double)frames, bytes / (double)frames);
     }
 
+    /// <summary>Packets and bytes a frame of one of those friends: what the others do comes in, and is acknowledged.</summary>
+    private static (double Packets, double Bytes) FriendFrames(int friends, bool bundles)
+    {
+        Net.Bundles = bundles;
+        const int warm = 20, frames = 600;
+        using var line = new Line(false);
+        var me = new Net(line, false, 77, "me");
+        me.Pump(); // says hello
+        line.In.Enqueue((77, [(byte)MsgType.Welcome, 1, 9, 0, 0, 0, 1, (byte)'0']));
+        var link = new ReliableLink();
+        int packets = 0, bytes = 0;
+        for (int f = 0; f < warm + frames; f++)
+        {
+            long now = Environment.TickCount64 += 16;
+            for (int i = 2; i <= friends; i++) if ((f + 7 * i) % 30 == 0) link.Enqueue((byte)i, [24, 1, 0, 0, 0]);
+            foreach (var p in link.Flush(now)) line.In.Enqueue((77, p));
+            foreach (var (_, packet) in line.Out)
+                foreach (var m in packet[0] == (byte)MsgType.Bundle ? Bundle.Split(packet) : [packet])
+                    if (m[0] == (byte)MsgType.Ack) link.OnAck(BitConverter.ToUInt32(m, 1), now);
+                    else if (m[0] == (byte)MsgType.Event) line.In.Enqueue((77, [(byte)MsgType.Ack, .. BitConverter.GetBytes(BitConverter.ToUInt32(m, 1) + BitConverter.ToUInt16(m, 5) - 1)]));
+            line.Out.Clear();
+            using (me.Frame())
+            {
+                me.Pump();
+                if (f % 3 == 0) me.SendLocalState(default, 0, 0, 1);
+                if (f % 6 == 0) me.SendStream(Box);
+                if (f % 30 == 0) me.SendEvent([24, 1, 0, 0, 0]);
+            }
+            if (f >= warm) { packets += line.Out.Count; bytes += line.Out.Sum(p => p.data.Length); }
+        }
+        return (packets / (double)frames, bytes / (double)frames);
+    }
+
     /// <summary>To friends who are made up: over UDP to a socket of this PC, or only counted. Steam takes each packet in a call on
     /// the main thread; what that takes can't be told without it.</summary>
-    private sealed class Line : ITransport
+    internal sealed class Line : ITransport
     {
         public readonly Queue<(ulong, byte[])> In = new();
         public readonly List<(ulong to, byte[] data)> Out = new();
@@ -259,7 +286,7 @@ internal static class BundleChecks
             one = times.Order().ElementAt(runs / 2);
         }
 
-        foreach (bool udp in new[] { true, false }) foreach (bool older in new[] { true, false }) Frames(16, older, udp); // warm up
+        foreach (bool udp in new[] { true, false }) foreach (bool bundles in new[] { false, true }) Frames(16, bundles, udp); // warm up
         Console.WriteLine();
         Console.WriteLine($"a host's frame, {runs} runs of 100, the middle one (lowest to highest)      one by one                   bundled");
         foreach (int friends in new[] { 16, 3 })
@@ -268,7 +295,7 @@ internal static class BundleChecks
             for (int way = 0; way < 2; way++)
             {
                 (before[way], now[way]) = ([], []);
-                for (int k = 0; k < runs; k++) { before[way].Add(Frames(friends, true, way == 0)); now[way].Add(Frames(friends, false, way == 0)); }
+                for (int k = 0; k < runs; k++) { before[way].Add(Frames(friends, false, way == 0)); now[way].Add(Frames(friends, true, way == 0)); }
             }
             void Row(string what, Func<List<(double Ms, double Packets, double Bytes)>, string> cell) => Console.WriteLine($"{friends,2} friends, {what,-54} {cell(before[0]),-28} {cell(now[0])}");
             Row("packets (over Steam: calls on the main thread)", l => $"{l[0].Packets:F1}");
@@ -276,6 +303,9 @@ internal static class BundleChecks
             Row("main thread over UDP, ms", l => Spread(l.Select(r => r.Ms), "F3"));
             Console.WriteLine($"{friends,2} friends, {"main thread over Steam without Steam's own part, ms",-54} {Spread(before[1].Select(r => r.Ms), "F3"),-28} {Spread(now[1].Select(r => r.Ms), "F3")}");
             Row($"sending thread over UDP, {one * 1000:F1} us a packet, ms", l => $"{l[0].Packets * one:F3}");
+            var (alone, together) = (FriendFrames(friends, false), FriendFrames(friends, true));
+            Console.WriteLine($"{friends,2} friends, {"one of them: packets",-54} {alone.Packets,-28:F2} {together.Packets:F2}");
+            Console.WriteLine($"{friends,2} friends, {"one of them: bytes, with 28 for each packet",-54} {alone.Bytes + 28 * alone.Packets,-28:F1} {together.Bytes + 28 * together.Packets:F1}");
             if (friends == 16) check(now[0][0].Packets * 5 < before[0][0].Packets, "bundles: not even a fifth of the packets with 16 friends");
         }
     }

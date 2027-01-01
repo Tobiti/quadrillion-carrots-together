@@ -29,6 +29,21 @@ public static unsafe class Mod
     public static readonly string Version = System.Reflection.CustomAttributeExtensions
         .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Mod).Assembly)?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
+    /// <summary>Where this mod is on GitHub: OWNER/NAME, from the REPOSITORY file.</summary>
+    private static string Repository
+    {
+        get
+        {
+            using var r = new StreamReader(typeof(Mod).Assembly.GetManifestResourceStream("REPOSITORY")!);
+            return r.ReadToEnd().Trim();
+        }
+    }
+    /// <summary>Where players get it. The original's setup brings the original's version, and the two don't play together.</summary>
+    public static string Home => "github.com/" + Repository;
+    /// <summary>For players with another version of the mod: theirs says that they need this one, and maybe nothing else. It cuts
+    /// this off after 32 characters.</summary>
+    public static string VersionAndHome => $"{Version} (github.com/{Repository.Split('/')[0]})";
+
     public static bool AutoJoin { get => _cfg.AutoJoin; set => _cfg.AutoJoin = value; }
     public static string PlayerName => _cfg.Name;
     /// <summary>Where this player's own multiplayer files live (player id, inventory copies): the configured save

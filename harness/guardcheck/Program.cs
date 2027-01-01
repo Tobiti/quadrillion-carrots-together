@@ -16,8 +16,8 @@ Message[] events =
 [
     new(1, "CoinsDelta", Who.Anyone, w => w.F(-12.5f)),
     new(2, "FieldCollect", Who.Anyone, w => w.I(3).I(24500)),
-    new(4, "CarrotDug", Who.Anyone, w => w.T("Carrots").I(81234).I(-1).B(2)) { Least = 17 }, // how it came out may be missing
-    new(10, "WorldRequest", Who.Client, w => w.T("0123456789abcdef0123456789abcdef")) { Least = 1 },
+    new(4, "CarrotDug", Who.Anyone, w => w.T("Carrots").I(81234).I(-1).B(2)),
+    new(10, "WorldRequest", Who.Client, w => w.T("0123456789abcdef0123456789abcdef")),
     new(11, "WorldSnapshot", Who.Host, _ => { }) { Least = 1 },
     new(12, "WorldChunk", Who.Host, w => w.I(1000).Raw(1000)) { Least = 5 },
     new(13, "WorldDone", Who.Host, w => w.I(20_000).I(-5)),
@@ -32,9 +32,9 @@ Message[] events =
     new(27, "PickedUp", Who.Anyone, w => w.B(1).T("Boomerang")),
     new(28, "ZoneUnlocked", Who.Anyone, w => w.T("Zone 2").F(1.5f)),
     new(29, "PropPulled", Who.Anyone, w => w.T("Giant").F(0.4f).B(0)),
-    new(30, "InvReport", Who.Client, w => w.T("0123456789abcdef").Raw(40)) { Least = 18 },
+    new(30, "InvReport", Who.Client, w => w.Raw(40)) { Least = 1 },
     new(31, "InvAssign", Who.Host, w => w.T("0123456789abcdef").B(0)) { Least = 18 },
-    new(32, "Chat", Who.Anyone, w => w.T("Me").T("Hello there")),
+    new(32, "Chat", Who.Anyone, w => w.T("Hello there")),
     new(34, "BossField", Who.Host, w => w.I(7).I(-20)),
     new(40, "DoorState", Who.Anyone, w => w.T(Id).B(1).F(0).F(0.7f).F(0).F(0.7f)),
     new(41, "HingeDoorState", Who.Anyone, w => w.T(Id).B(1).F(-90)),
@@ -55,8 +55,6 @@ Message[] events =
     new(57, "BossCarrotOut (thrown)", Who.Host, w => w.I(5).B(1).Vec().Vec().F(4).F(1.2f).I(-1)),
     new(57, "BossCarrotOut (summoned)", Who.Host, w => w.I(6).B(0).Vec().Vec().F(4).B(2).T("")),
     new(58, "BossCarrotEnded", Who.Anyone, w => w.I(5).B(1)),
-    new(59, "BossLoot (from it)", Who.Host, w => w.B(0).Vec().Vec().I(40).F(1).F(2).F(3).F(4).F(5).B(2).I(1).I(2)),
-    new(59, "BossLoot (at a place)", Who.Host, w => w.B(1).Vec().Vec().I(40).F(1).F(2).F(3).B(1).I(1)),
     new(60, "CarrotBlast", Who.Anyone, w => w.T("Carrots").Vec().F(6).F(2).F(2).F(1).Any(float.PositiveInfinity)),
     new(61, "CarrotTaken", Who.Anyone, w => w.T("Carrots").I(81234).I(7).F(1.5f)),
     new(62, "BoxSpawn", Who.Anyone, w => w.I(w.Me << 24 | 17).Vec().Rot().I(250).S(3).I(100).I(0).I(150)),
@@ -96,9 +94,9 @@ Message[] events =
 ];
 Message[] streams =
 [
-    new(1, "boxes", Who.Anyone, w => w.S(2).I(1).Vec().Rot().B(0).I(2).Vec().Rot().B(1)),
-    new(2, "robots", Who.Anyone, w => w.S(1).I(5).Vec().Rot().I(7).Any(float.PositiveInfinity).I(0).Any(0).I(3)),
-    new(3, "creatures", Who.Host, w => w.S(1).T(Id).Vec().Rot().I(7).Any(float.PositiveInfinity).B(1)),
+    new(1, "boxes", Who.Anyone, w => w.S(2).I(1).Vec().Raw(6).B(0).I(2).Vec().Raw(6, 255).B(1)),
+    new(2, "robots", Who.Anyone, w => w.S(2).I(5).Vec().Raw(6).B(1).I(7).Any(float.PositiveInfinity).I(0).Any(0).I(3).I(6).Vec().Raw(6).B(0)),
+    new(3, "creatures", Who.Host, w => w.S(2).I(5).Vec().Raw(6).I(7).Any(float.PositiveInfinity).B(5).T(Id).I(6).Vec().Raw(6).I(0).Any(0).B(0)),
     new(4, "the wallet", Who.Host, w => w.I(12).D(1e15)),
     new(5, "elevators", Who.Host, w => w.S(1).I(-77).B(1).B(1).Vec().Vec()),
     new(6, "carrot check", Who.Host, w => w.B(2).T("Carrots").I(1).T("Big carrots").I(-1)),
@@ -151,8 +149,7 @@ Check(Event(2, 61, w => w.T("Carrots").I(81234).I(-1).F(0)) && !Event(2, 61, w =
 Check(!Event(2, 89, w => w.S(1).I(81234).I(7)) && !Event(2, 89, w => w.S(1).I(-1).I(7)) && !Event(2, 89, w => w.S(1).I(int.MinValue).I(7)), "ids the boss's carrots don't have");
 Check(!Event(2, 60, w => w.T("Carrots").Vec().F(5000).F(2).F(2).F(1).F(1000)) && !Event(2, 73, w => w.Vec().Vec().F(5000).B(1)), "a blast over the whole world");
 Check(!Event(2, 67, w => w.T(Id).Any(float.NaN).B(0)) && !Event(2, 67, w => w.T(Id).Any(-5).B(0)) && Event(2, 67, w => w.T(Id).Any(12).B(0)), "damage that isn't a number or heals");
-Check(!Event(2, 23, w => w.F(1e30f).F(0).F(0)) && !Guard.State(1e30f, 0, 0, 0, 0) && !Guard.State(0, float.NaN, 0, 0, 0) && !Guard.State(0, 0, 0, float.NaN, 0)
-    && Guard.State(600, -50_000, 3, 270, -20), "places far outside of any world");
+Check(!Event(2, 23, w => w.F(1e30f).F(0).F(0)) && !Guard.Place(1e30f, 0, 0) && !Guard.Place(0, float.NaN, 0) && Guard.Place(600, -50_000, 3), "places far outside of any world");
 Check(!Event(0, 34, w => w.I(7).I(int.MinValue)), "a count without an absolute value");
 Check(!Event(2, 62, w => w.I(0 << 24 | 17).Vec().Rot().I(250).S(0)) && !Event(2, 62, w => w.I(2 << 24 | 17).Vec().Rot().I(-1).S(0)), "a box in the host's name, a box with less than nothing");
 Check(!Event(2, 20, w => w.Raw(6, 0xFF)), "a text that never says how long it is");

@@ -107,6 +107,7 @@ internal static unsafe partial class Sync
         ForgetLifts();
         ForgetBoss();
         ForgetDeeds();
+        BeaconUnheard.Clear();
         try { HostWorldChanged(); } catch (Exception e) { Log.Error("RegenerateWorld hook", e); }
         OnWorldLoading(save);
         try { LeaveOutLoot(save); } catch (Exception e) { Log.Error("loot of the host's world", e); }
@@ -241,8 +242,7 @@ internal static unsafe partial class Sync
                 {
                     var name = r.ReadString();
                     int pid = r.ReadInt32(), fieldId = r.ReadInt32();
-                    byte how = r.BaseStream.Position < r.BaseStream.Length ? r.ReadByte() : DugPlain;
-                    ApplyCarrotDug(name, pid, fieldId, how, origin);
+                    ApplyCarrotDug(name, pid, fieldId, r.ReadByte(), origin);
                     break;
                 }
                 default:

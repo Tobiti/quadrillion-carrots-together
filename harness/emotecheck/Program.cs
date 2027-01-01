@@ -1,4 +1,5 @@
-// Emotes, interactions and giving carrots (EmoteNode.cs) between a host and three clients. No game needed:
+// Emotes, interactions and giving carrots (EmoteNode.cs) between a host and three clients, and the files that inventories are
+// in (FileChecks.cs). No game needed:
 //   dotnet run -c Release --project harness/emotecheck
 // The network here does what the real one can do: any delay, everything on its way lost with a connection, a connection
 // replaced without the host noticing. Players crash back to their last saved inventory, lose that file, fill up.
@@ -287,6 +288,10 @@ for (int seed = 0; seed < games; seed++)
 }
 Check(off == 0 && gifts > games && breaks > games, $"{games} random games, {gifts} carrots moved, {breaks} connections, players and hosts cut off: no carrot lost or doubled ({owed} still owed)");
 Check(miscounted == 0 && underway > 1000, $"{known} times the host knew every inventory, {underway} times with carrots in none of them: it counted them right");
+// ---------------------------------------------------------------- files of older versions
+
+FileChecks.Run(Check);
+
 Console.WriteLine(bad == 0 ? "all good" : $"{bad} FAILED");
 return bad;
 
@@ -584,5 +589,11 @@ sealed class Sim
 
 namespace Qcmp
 {
-    internal static class Log { public static void Warn(string _) { } }
+    internal static class Log
+    {
+        public static int Errors;
+        public static void Info(string _) { }
+        public static void Warn(string _) { }
+        public static void Error(string _, Exception e) => Errors++;
+    }
 }
