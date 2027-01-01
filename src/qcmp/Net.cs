@@ -763,9 +763,7 @@ internal sealed class Net : IDisposable
                 break;
             }
             case MsgType.Back:
-                if (MyId == 0) return;
-                Send(_hostEp, Build(MsgType.Back, w => { w.Write(MyId); w.Write(_connection); }));
-                _hostLink.Resume(); // what we sent meanwhile didn't count
+                if (MyId != 0) Send(_hostEp, Build(MsgType.Back, w => { w.Write(MyId); w.Write(_connection); }));
                 break;
             case MsgType.Name when !IsHost:
             {

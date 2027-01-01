@@ -118,6 +118,24 @@ internal static class HoldChecks
             check(p.Wrong() is "" && p.Reconnects == "0 0 0", "two away at once, for 40 and 50 s: " + p.Wrong());
         }
 
+        // A lot was said before the connection was known to be gone, and while it was. It doesn't come one by one.
+        {
+            var p = new Play(2);
+            p.S.Delay = (_, _) => 30;
+            p.S.Run(1000);
+            p.Line(1, false);
+            for (int s = 0; s < 600; s++)
+            {
+                for (int i = 0; i < 2; i++) { int what = i * 1_000_000 + p.Said[i].Count; p.Said[i].Add(what); p.S.Games[i].SendEvent([(byte)Ev.ToolUnlocked, .. BitConverter.GetBytes(what)]); }
+                p.S.Run(100);
+            }
+            var (fromHost, toHost) = (p.Said[0].Count, p.Said[1].Count);
+            p.Line(1, true);
+            int ms = 0;
+            for (; ms < 30_000 && (p.Got[1, 0].Count < fromHost || p.Got[0, 1].Count < toHost); ms += 50) p.S.Run(50);
+            check(ms < 2000 && p.Wrong() is "", $"60 s with {fromHost} and {toHost} events on a line of 100 ms: all of them are there after {ms} ms {p.Wrong()}");
+        }
+
         // Only one direction is broken. Whoever isn't heard doesn't know it, as the host goes silent for them only then.
         foreach (bool up in new[] { true, false })
         {
@@ -145,10 +163,10 @@ internal static class HoldChecks
                 if (rng.Next(3) > 0) p.Line(who, true);
                 p.S.Run(rng.Next(100, 20_000));
                 for (int k = 1; k < 4; k++) p.Line(k, true);
-                p.S.Run(rng.Next(100, 20_000));
+                p.S.Run(rng.Next(3000, 20_000)); // long enough to hear each other, or two breaks are one that is too long
             }
             p.S.Run(10_000);
-            check(p.Wrong() is "" && p.Reconnects == "0 0 0" && p.Said[1].Count > 1000, $"25 breaks on a bad line: all of {p.Said.Sum(x => x.Count)} events once and in order {p.Wrong()}");
+            check(p.Wrong() is "" && p.Reconnects == "0 0 0" && p.Said[1].Count > 1000, $"25 breaks on a bad line: all of {p.Said.Sum(x => x.Count)} events once and in order {p.Wrong()} {p.Reconnects}");
         }
 
         // What each message is worth then (the column Gap).
