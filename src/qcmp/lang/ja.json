@@ -445,5 +445,14 @@
  "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windowsがアップデートを起動できませんでした。ゲームを終了し、{0}にある最新のQCMP-Setup.exeを使ってください。",
  "Couldn't reach GitHub. Check your internet connection and try again.": "GitHubに接続できません。インターネット接続を確認して、もう一度お試しください。",
  "You have the newest version ({0}). If a friend has another one, they have to update.": "最新バージョン（{0}）です。フレンドのバージョンが違う場合は、フレンド側の更新が必要です。",
- "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "ワールドのバックアップコピーを作成できませんでした（{0}）。そのままプレイできます。ゲームはいつもどおりワールドを保存します。"
+ "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "ワールドのバックアップコピーを作成できませんでした（{0}）。そのままプレイできます。ゲームはいつもどおりワールドを保存します。",
+ "Missing in this version of the multiplayer mod since the game's last update: {0}": "ゲームの前回のアップデート以降、このバージョンのマルチプレイMODにないもの：{0}",
+ "The host's multiplayer mod can do this, yours can't: {0}": "ホストのマルチプレイMODにはあり、あなたのMODにはないもの：{0}",
+ "Your multiplayer mod can do this, the host's can't: {0}": "あなたのマルチプレイMODにはあり、ホストのMODにはないもの：{0}",
+ "You and the host need the same version of the game and of the multiplayer mod.": "あなたとホストには、同じバージョンのゲームとマルチプレイMODが必要です。",
+ "The boss (it rests while friends are here)": "ボス（フレンドがいる間は休みます）",
+ "Shared elevators": "エレベーターの共有",
+ "Shared propellers": "プロペラの共有",
+ "The shared beacon": "ビーコンの共有",
+ "Skipping the intro": "イントロのスキップ"
 }

@@ -72,6 +72,8 @@ GAME int game_two(int x) { return x; }
 GAME int game_three(int x) { return x; }
 GAME int game_four(int x) { return x; }
 GAME int game_five(int x) { return x; }
+GAME int game_six(int x) { return x; }
+GAME int game_seven(int x) { return x; }
 
 // What il2cpp_runtime_invoke does: the hooks' C# code calls the game through it.
 GAME int game_invoke(int (*f)(int), int x, void **error) {

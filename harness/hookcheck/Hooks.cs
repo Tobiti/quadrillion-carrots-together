@@ -79,10 +79,15 @@ unsafe static class Check
             Add("four");
             Is(Hooks.GoLive() && Call("four") == 105 && Call("three") == 5 && Call("one") == 105, "nor with those of the next one");
             Hooks.Collect();
+            Hooks.AllOrNone(() => Add("six"));
+            bool failed = false;
+            try { Hooks.AllOrNone(() => { Add("seven"); Add("six"); }); } catch (InvalidOperationException) { failed = true; }
+            Is(failed && Call("six") == 5 && Hooks.GoLive() && Call("six") == 105 && Call("seven") == 5, "a part of the mod: all of its hooks go live, or none");
+            Hooks.Collect();
             Add("five");
             Hooks.InstallAt((nint)stuck, live, "stuck");
             Is(!Hooks.GoLive() && Call("five") == 105 && stuck(5) == 15, "one that can't go live: it is told, the other one works");
-            Is(Hooks.AllOff() && new[] { "one", "two", "three", "four", "five" }.All(n => Call(n) == 5), "all off: the game runs as without the mod");
+            Is(Hooks.AllOff() && new[] { "one", "two", "three", "four", "five", "six", "seven" }.All(n => Call(n) == 5), "all off: the game runs as without the mod");
             Hooks.Api.EnableHook(NativeLibrary.GetExport(_game, "game_crash")); // for the last check
             return 0;
         }

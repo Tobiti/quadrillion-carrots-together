@@ -249,6 +249,13 @@ internal static class Messages
     public static Message? Stream(byte number) => StreamsByNumber[number];
     public static Message Of(Ev kind) => EventsByNumber[(byte)kind]!;
 
+    /// <summary>The part of the mod that applies them is off (Groups.cs): from now on they are as unknown as a number that nothing has.</summary>
+    public static void Without(By by)
+    {
+        foreach (var m in Events) if (m.By == by) EventsByNumber[m.Number] = null;
+        foreach (var m in Streams) if (m.By == by) StreamsByNumber[m.Number] = null;
+    }
+
     private static Message?[] ByNumber(Message[] all)
     {
         var table = new Message?[256];

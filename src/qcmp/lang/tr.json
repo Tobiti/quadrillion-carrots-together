@@ -445,5 +445,14 @@
  "Windows didn't start the update. Close the game and use the newest QCMP-Setup.exe from {0}.": "Windows güncellemeyi başlatmadı. Oyunu kapat ve {0} adresindeki en yeni QCMP-Setup.exe dosyasını kullan.",
  "Couldn't reach GitHub. Check your internet connection and try again.": "GitHub'a ulaşılamadı. İnternet bağlantını kontrol edip tekrar dene.",
  "You have the newest version ({0}). If a friend has another one, they have to update.": "En yeni sürüm sende ({0}). Bir arkadaşında başka sürüm varsa onun güncellemesi gerekir.",
- "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "Dünyanın yedek kopyası alınamadı ({0}) Oynamaya devam edebilirsin: oyun onu her zamanki gibi kaydediyor."
+ "Your world couldn't be copied as a backup ({0}) You can play on: the game saves it as always.": "Dünyanın yedek kopyası alınamadı ({0}) Oynamaya devam edebilirsin: oyun onu her zamanki gibi kaydediyor.",
+ "Missing in this version of the multiplayer mod since the game's last update: {0}": "Oyunun son güncellemesinden beri çok oyunculu modun bu sürümünde olmayanlar: {0}",
+ "The host's multiplayer mod can do this, yours can't: {0}": "Kurucunun çok oyunculu modu bunu yapabiliyor, seninki yapamıyor: {0}",
+ "Your multiplayer mod can do this, the host's can't: {0}": "Senin çok oyunculu modun bunu yapabiliyor, kurucununki yapamıyor: {0}",
+ "You and the host need the same version of the game and of the multiplayer mod.": "Sana ve kurucuya oyunun ve çok oyunculu modun aynı sürümü gerekiyor.",
+ "The boss (it rests while friends are here)": "Boss (arkadaşların buradayken dinlenir)",
+ "Shared elevators": "Ortak asansörler",
+ "Shared propellers": "Ortak pervaneler",
+ "The shared beacon": "Ortak işaret vericisi",
+ "Skipping the intro": "Girişi atlama"
 }

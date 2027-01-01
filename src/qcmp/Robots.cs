@@ -37,7 +37,7 @@ internal static unsafe partial class Sync
     private static nint _robotTryCarryOrig, _agentGetEnabled;
     private static int _robotAngryOff;
     public static int PuppetCarriesAllowed, PuppetCarriesRefused;
-    private static nint _robotUpdateOrig, _robotLateUpdateOrig, _robotPurchaseOrig, _robotInteractOrig, _robotPurchase, _animGetState, _animPlay,
+    private static nint _robotUpdateOrig, _robotLateUpdateOrig, _robotPurchaseOrig, _robotInteractOrig, _robotBlastOrig, _robotPurchase, _animGetState, _animPlay,
         _behaviourSetEnabled, _goActiveSelf;
     private static int _robotAnimatorOff, _robotAgentOff, _robotFakeBoxesOff, _robotFakeInHandsOff, _robotCarriedOff;
     public static int RobotCarriesSent, RobotReleasesSent;
@@ -49,7 +49,7 @@ internal static unsafe partial class Sync
 
     private const uint Flying = 1u << 31; // in the props a robot shows
     private static nint _robotStartFlight, _robotStopFlight, _robotSpringWeights, _robotPresent, _robotAudio;
-    private static int _robotFlyingOff, _robotTakingOffOff;
+    private static int _robotFlyingOff, _robotTakingOffOff, _robotHasPropOff;
     private static float _frame; // kept: the length of this frame
 
     private static void InitRobots()
@@ -61,6 +61,7 @@ internal static unsafe partial class Sync
         _robotAudio = Il2Cpp.Method(_robotClass, "UpdateRobotAudio", 1);
         _robotFlyingOff = Il2Cpp.FieldOffset(_robotClass, "_propellerFlying");
         _robotTakingOffOff = Il2Cpp.FieldOffset(_robotClass, "_takingOff");
+        _robotHasPropOff = Il2Cpp.FieldOffset(_robotClass, "_hasPropeller");
         _robotAnimatorOff = Il2Cpp.FieldOffset(_robotClass, "Animator");
         _robotAgentOff = Il2Cpp.FieldOffset(_robotClass, "Agent");
         _robotFakeBoxesOff = Il2Cpp.FieldOffset(_robotClass, "FakeBoxes");
@@ -90,6 +91,7 @@ internal static unsafe partial class Sync
             (nint)(delegate* unmanaged<nint, nint, void>)&RobotPurchaseHook, "Robot.Purchase");
         _robotInteractOrig = Hooks.Install(Il2Cpp.Method(_robotClass, "Interact", 1),
             (nint)(delegate* unmanaged<nint, nint, nint, void>)&RobotInteractHook, "Robot.Interact");
+        _robotBlastOrig = Hooks.Install(Il2Cpp.Method(_robotClass, "KnockAway", 1), (nint)(delegate* unmanaged<nint, Vec3*, nint, void>)&RobotBlastHook, "Robot knocked away");
     }
 
     private static bool IsPuppet(nint robot) => PuppetByPtr.TryGetValue(robot, out var p) && p.Puppeted;
@@ -99,6 +101,13 @@ internal static unsafe partial class Sync
     {
         if (IsPuppet(self)) return; // the host drives this robot
         ((delegate* unmanaged<nint, nint, void>)_robotUpdateOrig)(self, method);
+    }
+
+    /// <summary>A robot the host runs goes where the host says, whatever hits it here.</summary>
+    [UnmanagedCallersOnly]
+    private static void RobotBlastHook(nint self, Vec3* force, nint method)
+    {
+        if (!IsPuppet(self)) ((delegate* unmanaged<nint, Vec3*, nint, void>)_robotBlastOrig)(self, force, method);
     }
 
     [UnmanagedCallersOnly]
