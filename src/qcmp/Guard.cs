@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace Qcmp;
 
@@ -156,8 +157,10 @@ internal static class Guard
             return v;
         }
 
-        private void Numbers(int n) { while (n-- > 0) Number(); }
-        private void Place() { Need(Within(Number())); Need(Within(Number())); Need(Within(Number())); }
+        /// <summary>All of them at once: most of what comes in are places and rotations.</summary>
+        private ReadOnlySpan<float> Floats(int n) => MemoryMarshal.Cast<byte, float>(Take(n * 4));
+        private void Numbers(int n) { foreach (float v in Floats(n)) Need(float.IsFinite(v)); }
+        private void Place() => Need(Floats(3) is [var x, var y, var z] && Guard.Place(x, y, z));
         private void Field() => Need(Int() is >= -1 and <= MaxFieldId);
         private void Amount() => Need(Int() is >= 0 and <= MaxCount);
         private void Block() => Need(Int() is >= 0 and <= MaxCarrotId >> CarrotBlockBits);

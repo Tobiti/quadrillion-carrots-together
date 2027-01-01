@@ -46,8 +46,9 @@ foreach (var (what, names, lines, pass) in new (string, Dictionary<byte, string>
     Check(!Enumerable.Range(0, 256).Any(k => !names.ContainsKey((byte)k) && (pass(0, new byte[2000].Also(b => b[0] = (byte)k)) || pass(2, new byte[2000].Also(b => b[0] = (byte)k)))),
         $"any other {what} is refused");
 }
+
+// Whoever has to apply one has a case for it.
 {
-    // And whoever applies it knows it.
     var src = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/qcmp"));
     if (!Directory.Exists(src)) src = Path.GetFullPath("src/qcmp");
     string Code(string file) => File.Exists(Path.Combine(src, file)) ? File.ReadAllText(Path.Combine(src, file)) : "";
