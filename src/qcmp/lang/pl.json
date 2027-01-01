@@ -112,6 +112,8 @@
  "With: {0}.": "W grze też: {0}.",
  "Multiplayer": "Gra wieloosobowa",
  "Quadrillion Carrots was updated, and this version of the multiplayer mod is for another version of the game.\n\nThe game runs without the mod until you install a newer version of it.": "Gra Quadrillion Carrots została zaktualizowana, a ta wersja moda gry wieloosobowej jest przeznaczona dla innej wersji gry.\n\nGra będzie działać bez moda, dopóki nie zainstalujesz jego nowszej wersji.",
+ "The multiplayer mod didn't start. The game runs normally without it, and your saves are fine.\n\nThe log says why:\n{0}": "Mod gry wieloosobowej nie uruchomił się. Gra działa bez niego normalnie, a twoje zapisy są nienaruszone.\n\nPrzyczyna jest w logu:\n{0}",
+ "The multiplayer mod didn't start properly and couldn't be turned off either. Please quit the game and start it again.\n\nThe log says why:\n{0}": "Mod gry wieloosobowej nie uruchomił się poprawnie i nie udało się go też wyłączyć. Zamknij grę i uruchom ją ponownie.\n\nPrzyczyna jest w logu:\n{0}",
  "the zip has just changed, press Refresh": "plik zip właśnie się zmienił, naciśnij „Odśwież”",
  "Something went wrong with the mods folder: see the log.": "Coś poszło nie tak z folderem modów: szczegóły w logu.",
  "Mods weren't loaded: another copy of the game was starting.": "Mody nie zostały wczytane: uruchamiała się druga kopia gry.",

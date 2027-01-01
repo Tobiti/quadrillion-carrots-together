@@ -112,6 +112,8 @@
  "With: {0}.": "一起游玩的玩家：{0}。",
  "Multiplayer": "多人游戏",
  "Quadrillion Carrots was updated, and this version of the multiplayer mod is for another version of the game.\n\nThe game runs without the mod until you install a newer version of it.": "Quadrillion Carrots 已更新，当前版本的多人游戏模组适用于另一个版本的游戏。\n\n在你安装新版模组之前，游戏将在不加载模组的情况下运行。",
+ "The multiplayer mod didn't start. The game runs normally without it, and your saves are fine.\n\nThe log says why:\n{0}": "多人游戏模组未能启动。游戏在没有该模组的情况下正常运行，你的存档没有问题。\n\n原因请查看日志：\n{0}",
+ "The multiplayer mod didn't start properly and couldn't be turned off either. Please quit the game and start it again.\n\nThe log says why:\n{0}": "多人游戏模组未能正常启动，也无法将其关闭。请退出游戏后重新启动。\n\n原因请查看日志：\n{0}",
  "the zip has just changed, press Refresh": "zip 文件刚刚发生了变化，请按“刷新”",
  "Something went wrong with the mods folder: see the log.": "模组文件夹出现问题，请查看日志。",
  "Mods weren't loaded: another copy of the game was starting.": "未加载模组：另一个游戏程序正在启动。",

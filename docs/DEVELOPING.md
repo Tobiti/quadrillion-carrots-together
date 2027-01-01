@@ -28,6 +28,8 @@ The code has every text in English, inside `Tr("...")` or `Trf($"...")` (src/qcm
 them in another language; what isn't in it stays English. After changing a text, `python harness/langcheck.py` says
 which translations are missing, left over or have other values. `python harness/qc.py test lang` goes through all
 languages in the game and takes pictures (`runs/lang`). The tests run in English (`QCMP_LANG=en`).
+One text is in `version.dll` too, for when `qcmp.dll` can't be loaded: after changing it, `python harness/langcheck.py --write`
+writes it to `src/proxy/notice.h`.
 
 ## Testing
 
@@ -45,6 +47,9 @@ without the game, with the code and the meshes that the mod uses; harness/avatar
 `harness\hookcheck\check.cmd <dotnet.exe>` checks the hooks of `build\version.dll` without the game: every kind of argument, and
 errors of the game (C++ exceptions) that must get through hooks written in C#. With the game's folder as second argument it
 also hooks a method of the game's own code. Run it after any change to `src/proxy`.
+`python harness/noticecheck.py [folder for the pictures]` checks the message that the mod didn't start, without the game and on a
+hidden desktop: every way to fail, every language, and that it never comes with `save_dir` set or `role = off`, as nobody would
+click it away in a test. Run it after any change to how the mod starts (`src/proxy`, `Init` to `StandAside` in `Mod.cs`).
 `test chat` sends chat both ways, types into the real game window (typing doesn't move the player, Esc doesn't
 open the pause menu), checks the join/leave lines and the version handshake, and that an older mod is turned away.
 `test tweaks` checks that the host's gameplay options reach the client, that coins are multiplied once, and that nothing

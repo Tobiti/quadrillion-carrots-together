@@ -112,6 +112,8 @@
  "With: {0}.": "У грі також: {0}.",
  "Multiplayer": "Мережева гра",
  "Quadrillion Carrots was updated, and this version of the multiplayer mod is for another version of the game.\n\nThe game runs without the mod until you install a newer version of it.": "Гра Quadrillion Carrots оновилася, а ця версія мода для мережевої гри розрахована на іншу версію гри.\n\nГра працюватиме без мода, доки ви не встановите його новішу версію.",
+ "The multiplayer mod didn't start. The game runs normally without it, and your saves are fine.\n\nThe log says why:\n{0}": "Мод для мережевої гри не запустився. Гра працює без нього як завжди, ваші збереження в порядку.\n\nПричину вказано в журналі:\n{0}",
+ "The multiplayer mod didn't start properly and couldn't be turned off either. Please quit the game and start it again.\n\nThe log says why:\n{0}": "Мод для мережевої гри запустився з помилкою, і вимкнути його теж не вдалося. Закрийте гру й запустіть її знову.\n\nПричину вказано в журналі:\n{0}",
  "the zip has just changed, press Refresh": "zip-файл щойно змінився, натисніть «Оновити»",
  "Something went wrong with the mods folder: see the log.": "Щось не так із папкою модів: подробиці в журналі.",
  "Mods weren't loaded: another copy of the game was starting.": "Моди не завантажено: запускалася ще одна копія гри.",

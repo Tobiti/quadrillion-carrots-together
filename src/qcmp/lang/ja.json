@@ -112,6 +112,8 @@
  "With: {0}.": "一緒にプレイ中：{0}。",
  "Multiplayer": "マルチプレイ",
  "Quadrillion Carrots was updated, and this version of the multiplayer mod is for another version of the game.\n\nThe game runs without the mod until you install a newer version of it.": "Quadrillion Carrotsがアップデートされました。このバージョンのマルチプレイMODは、別のバージョンのゲーム用です。\n\n新しいバージョンのMODをインストールするまで、ゲームはMODなしで動作します。",
+ "The multiplayer mod didn't start. The game runs normally without it, and your saves are fine.\n\nThe log says why:\n{0}": "マルチプレイMODを起動できませんでした。ゲームはMODなしで通常どおり動作し、セーブデータにも問題はありません。\n\n原因はログに記録されています：\n{0}",
+ "The multiplayer mod didn't start properly and couldn't be turned off either. Please quit the game and start it again.\n\nThe log says why:\n{0}": "マルチプレイMODが正しく起動せず、オフにすることもできませんでした。ゲームを終了して、もう一度起動してください。\n\n原因はログに記録されています：\n{0}",
  "the zip has just changed, press Refresh": "zipが変更されました。「再読み込み」を押してください",
  "Something went wrong with the mods folder: see the log.": "MODフォルダーで問題が発生しました。ログを確認してください。",
  "Mods weren't loaded: another copy of the game was starting.": "ゲームがもう1つ起動中だったため、MODは読み込まれませんでした。",

@@ -112,6 +112,8 @@
  "With: {0}.": "Mit: {0}.",
  "Multiplayer": "Mehrspieler",
  "Quadrillion Carrots was updated, and this version of the multiplayer mod is for another version of the game.\n\nThe game runs without the mod until you install a newer version of it.": "Quadrillion Carrots wurde aktualisiert, und diese Version der Mehrspieler-Mod ist für eine andere Version des Spiels.\n\nDas Spiel läuft ohne die Mod, bis du eine neuere Version davon installierst.",
+ "The multiplayer mod didn't start. The game runs normally without it, and your saves are fine.\n\nThe log says why:\n{0}": "Die Mehrspieler-Mod ist nicht gestartet. Das Spiel läuft ohne sie ganz normal, und deine Spielstände sind in Ordnung.\n\nWarum, steht im Log:\n{0}",
+ "The multiplayer mod didn't start properly and couldn't be turned off either. Please quit the game and start it again.\n\nThe log says why:\n{0}": "Die Mehrspieler-Mod ist nicht richtig gestartet und ließ sich auch nicht abschalten. Bitte beende das Spiel und starte es neu.\n\nWarum, steht im Log:\n{0}",
  "the zip has just changed, press Refresh": "die ZIP-Datei wurde gerade geändert, drücke „Aktualisieren“",
  "Something went wrong with the mods folder: see the log.": "Mit dem Mod-Ordner ist etwas schiefgelaufen: siehe Log.",
  "Mods weren't loaded: another copy of the game was starting.": "Die Mods wurden nicht geladen: Eine andere Instanz des Spiels wurde gerade gestartet.",
