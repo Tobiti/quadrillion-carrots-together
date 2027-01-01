@@ -23,7 +23,7 @@ internal enum Ev : byte
     Explosion = 73, PropTakeAsk = 74, PropTaken = 75, PropPlaced = 76, PropInstallAsk = 77, PropInstalled = 78, PropRefused = 79,
     BeaconPlaced = 80, CarrotMoved = 81, CarrotAsk = 82, CarrotBlock = 83, CarrotWant = 84, CarrotRestore = 85, WildCarrotWoke = 86,
     LootShare = 87, LootAsk = 88, LootTaken = 89, Tweaks = 90, Emotes = 91, Mods = 92, LootMoved = 93,
-    CarrotLate = 94, CarrotUnsold = 95, CarrotNews = 96,
+    CarrotLate = 94, CarrotUnsold = 95, CarrotNews = 96, InvShare = 97,
 }
 
 /// <summary>The streams: what goes on all the time, where the newest counts and one that gets lost doesn't matter.</summary>
@@ -159,6 +159,7 @@ internal static class Messages
         new(Ev.WorldDone, FromHost, Now, No, By.Join, [Size, I32]),
         new(Ev.InvReport, ToHost, Now, No, By.Players, [Rest]),
         new(Ev.InvAssign, FromHost, Now, No, By.Players, [Text, Rest]),
+        new(Ev.InvShare, FromHost, Hold, No, By.Players, [Text, Text, Rest]), // newer than the world, and forgotten when it loads
 
         // things of the world, each by the id it has in the save
         new(Ev.GateUnlocked, Everyone, Hold, PaysKey, By.World, [Text]),

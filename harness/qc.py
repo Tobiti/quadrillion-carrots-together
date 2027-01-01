@@ -528,7 +528,7 @@ SHARED = {
             "toughness", "creatures", "elevator", "chat", "pad", "beacon", "expansion", "purchases", "carrots", "badnet", "pause",
             "elevatorjoin", "blastpickup", "popup"],
     "one": ["menu", "ownbody", "lang"],  # menu needs a save that is still empty
-    "three": ["looks", "trio", "lever"],  # looks: dressed as they started
+    "three": ["looks", "trio", "lever", "carryon"],  # looks: dressed as they started
 }
 # One after the other in the same world: they leave nothing that bothers the next of them, and don't mind what was there before. Any other
 # test gets a fresh one, and so does each of these after one that failed.

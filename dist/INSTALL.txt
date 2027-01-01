@@ -56,8 +56,8 @@ the newest of them when World.bin is missing or broken: so replace that file, do
 Uninstall
 ---------
 Delete version.dll and the QCMP folder from the game folder. Nothing else in the game is changed.
-Your single-player save stays where the game keeps it. Copies of your world are in QCMP\world-copies: move them somewhere
-else first if you want to keep them.
+Your single-player save stays where the game keeps it. Copies of your world are in QCMP\world-copies, and worlds of friends that
+you went on hosting in QCMP\friends-worlds: move them somewhere else first if you want to keep them.
 
 Licenses
 --------

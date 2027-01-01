@@ -293,6 +293,7 @@ Check(miscounted == 0 && underway > 1000, $"{known} times the host knew every in
 PadChecks.Run(Check);
 FileChecks.Run(Check);
 CopyChecks.Run(Check);
+WorldChecks.Run(Check);
 LogChecks.Run(Check);
 
 Console.WriteLine(bad == 0 ? "all good" : $"{bad} FAILED");
