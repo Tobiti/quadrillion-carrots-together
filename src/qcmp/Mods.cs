@@ -182,7 +182,9 @@ internal static unsafe partial class Mods
             {
                 Mark(z);
                 Log.Info($"mods: loading {z.Name} {z.Version} ({z.File}, {z.Sha})");
+                Hooks.Collect(); // its hooks go live in one step, once it's sure that it runs
                 Start(hold.Name, z);
+                if (!Hooks.GoLive()) throw new InvalidOperationException("its hooks can't go live");
             }
             finally { Mark(); } // doesn't run if the mod takes the game down
             Loaded.Add(z);
@@ -194,7 +196,7 @@ internal static unsafe partial class Mods
             Log.Error($"mods: {z.Name} {z.Version} not loaded", e);
             // Its DLL stays in memory, but nothing calls it any more.
             _callbacks.RemoveAll(c => c.Who == z.Name);
-            foreach (var target in _newHooks) Hooks.Api.DisableHook(target);
+            Hooks.TurnOff(_newHooks);
         }
         _current = null;
     }

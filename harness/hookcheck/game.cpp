@@ -67,6 +67,12 @@ GAME int game_std(int kind) {
 GAME DWORD WINAPI game_thread(void *x) { return (DWORD)(size_t)x + 1; }
 GAME int game_crash(int *p) { return *p + 1; }
 GAME int game_quick(int x) { return x + 1; }
+static volatile int g_calls[5];
+GAME int game_one(int x) { g_calls[0]++; return x; }
+GAME int game_two(int x) { g_calls[1]++; return x; }
+GAME int game_three(int x) { g_calls[2]++; return x; }
+GAME int game_four(int x) { g_calls[3]++; return x; }
+GAME int game_five(int x) { g_calls[4]++; return x; }
 
 // What il2cpp_runtime_invoke does: the hooks' C# code calls the game through it.
 GAME int game_invoke(int (*f)(int), int x, void **error) {
@@ -180,6 +186,16 @@ static DWORD crash() {
     __try { bad(NULL); return 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return GetExceptionCode(); }
 }
 
+// Code that can't be made writable, so that no hook on it can go live: a view that was mapped without that right.
+static void *stuck() {
+    HANDLE h = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_EXECUTE_READWRITE, 0, 4096, NULL);
+    unsigned char *w = (unsigned char *)MapViewOfFile(h, FILE_MAP_WRITE, 0, 0, 0);
+    if (!w) return NULL;
+    memcpy(w, "\x89\xC8\x01\xC8\x01\xC8\xC3\x90\x90\x90\x90\x90\x90\x90\x90\x90", 16); // int f(int x) { return x + x + x; }
+    UnmapViewOfFile(w);
+    return MapViewOfFile(h, FILE_MAP_READ | FILE_MAP_EXECUTE, 0, 0, 0);
+}
+
 // The game's own Int32.Parse with a text that is no number, and its garbage collector while the error waits.
 static void real(const char *dir, HMODULE hooks) {
     std::string d = dir;
@@ -226,6 +242,8 @@ int main(int argc, char **argv) {
     threads();
     speed();
     if (argc > 3) real(argv[3], hooks);
+    void *code = stuck();
+    is(code && !((int (*)(void *, void *))GetProcAddress(hooks, "hook_steps"))(code, (void *)is), "the steps in which hooks go live");
     is(crash() == EXCEPTION_ACCESS_VIOLATION && traced(""), "a crash is not swallowed: it stays the crash it was");
     printf(g_bad ? "RESULT: %d FAILED\n" : "RESULT: PASS\n", g_bad);
     fflush(stdout);

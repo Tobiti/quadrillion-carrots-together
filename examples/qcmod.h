@@ -46,7 +46,7 @@ typedef struct QcModApi {
     void *(*method_pointer)(void *method);
 
     // Replaces a method from find_method by detour, and gives what to call for the original. Methods that run on the
-    // main thread only. Returns a QCMOD_ code.
+    // main thread only. Those made in qcmod_init go live once it has returned 0, later ones at once. Returns a QCMOD_ code.
     int (*create_hook)(void *method, void *detour, void **original);
 
     // Calls callback once per frame. Returns a QCMOD_ code.
