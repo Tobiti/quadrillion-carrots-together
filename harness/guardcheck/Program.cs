@@ -154,6 +154,38 @@ Check(!Event(0, 34, w => w.I(7).I(int.MinValue)), "a count without an absolute v
 Check(!Event(2, 62, w => w.I(0 << 24 | 17).Vec().Rot().I(250).S(0)) && !Event(2, 62, w => w.I(2 << 24 | 17).Vec().Rot().I(-1).S(0)), "a box in the host's name, a box with less than nothing");
 Check(!Event(2, 20, w => w.Raw(6, 0xFF)), "a text that never says how long it is");
 
+// ---------------------------------------------------------------- several messages in one packet (Bundle.cs)
+
+{
+    const byte Type = 21;
+    byte[] Of(params byte[][] messages) => [Type, .. messages.SelectMany(m => (byte[])[.. BitConverter.GetBytes((ushort)m.Length), .. m])];
+    byte[] One(int length, byte type = 3) => new byte[length].Also(m => m[0] = type);
+    var whole = Of(One(28), One(1), One(38, 20), One(300, 6));
+    Check(Guard.Bundle(whole) && Guard.Bundle(Of(One(1))) && Guard.Bundle(Of(One(600), One(545))), "a bundle: whole messages, up to 1150 bytes");
+    Check(!Guard.Bundle(Of(One(600), One(546))) && !Guard.Bundle(Of(Enumerable.Repeat(One(1), 20_000).ToArray())), "a bundle longer than the mod makes them is refused");
+    var ends = new HashSet<int>(); // between two messages: what is there is whole
+    for (int at = 1; at < whole.Length; at += 2 + BitConverter.ToUInt16(whole, at)) ends.Add(at);
+    ends.Remove(1);
+    Check(Enumerable.Range(0, whole.Length).All(n => Guard.Bundle(whole.AsSpan(0, n)) == ends.Contains(n)), "and one that is cut short inside a message");
+    Check(!Guard.Bundle([]) && !Guard.Bundle([Type]) && !Guard.Bundle([Type, 0, 0]) && !Guard.Bundle([Type, 0, 0, 1, 0, 3]) && !Guard.Bundle([.. whole, 0]) && !Guard.Bundle([.. whole, 0, 0]),
+        "and one with nothing in it, with an empty message, with something after the last one");
+    Check(!Guard.Bundle(Of(whole)) && !Guard.Bundle(Of(One(5), One(1, Type), One(5))), "and one inside another");
+    var rng = new Random(5);
+    int taken = 0;
+    for (int i = 0; i < 300_000; i++)
+    {
+        var broken = (byte[])whole.Clone();
+        for (int k = rng.Next(1, 4); k > 0; k--) broken[rng.Next(4) == 0 ? rng.Next(broken.Length) : new[] { 1, 2, 31, 32, 34, 35, 74, 75 }[rng.Next(8)]] = (byte)rng.Next(256);
+        if (!Guard.Bundle(broken)) continue;
+        // Then whoever takes it apart comes out exactly at its end, and finds no other bundle in it.
+        taken++;
+        int at = 1;
+        while (at < broken.Length) { if (broken[at + 2] == Type || BitConverter.ToUInt16(broken, at) == 0) break; at += 2 + BitConverter.ToUInt16(broken, at); }
+        if (at != broken.Length) { Check(false, "a damaged one was taken: " + Convert.ToHexString(broken)); break; }
+    }
+    Check(taken is > 1000 and < 300_000, $"300000 damaged bundles: each is judged, and the {taken} taken are whole");
+}
+
 // ---------------------------------------------------------------- who may come in (Door.cs)
 
 {

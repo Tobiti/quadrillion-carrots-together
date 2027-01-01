@@ -426,6 +426,7 @@ internal static unsafe partial class Sync
                         case "sim_delay_ms": UdpTransport.SimDelayMs = prop.Value.GetInt32(); break;
                         case "sim_loss": UdpTransport.SimLoss = prop.Value.GetDouble(); break;
                         case "sim_queue_kb": UdpTransport.SimQueueKb = prop.Value.GetInt32(); break;
+                        case "bundles": Net.Bundles = prop.Value.GetBoolean(); break;
                         case "join_pad_kb": JoinPadKb = prop.Value.GetInt32(); break;
                         case "save_slow_ms": Saves.SlowMs = prop.Value.GetInt32(); break;
                     }

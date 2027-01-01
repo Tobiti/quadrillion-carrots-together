@@ -25,6 +25,8 @@ internal static class Guard
     private const float MaxCoordinate = 1e9f;
     /// <summary>Metres. A blast digs up all it reaches.</summary>
     private const float MaxBlast = 100;
+    /// <summary>Bytes. As big as the reliable link makes its packets: that goes over the internet and Steam's relays in one piece.</summary>
+    public const int MaxBundle = 1150;
 
     /// <summary>An event of player "from" (0 = the host). The numbers are those of Sync.Ev and the Ev constants beside it.</summary>
     public static bool Event(byte from, ReadOnlySpan<byte> payload)
@@ -176,6 +178,23 @@ internal static class Guard
                 break;
             default: return false;
         }
+        return !r.Bad;
+    }
+
+    /// <summary>Several messages in one packet, with its type byte (Bundle.cs): all of them whole, and none a bundle itself. Each is
+    /// then checked on its own.</summary>
+    public static bool Bundle(ReadOnlySpan<byte> packet)
+    {
+        if (packet.Length > MaxBundle) return false;
+        var r = new In(packet);
+        byte bundle = r.Byte();
+        do
+        {
+            int length = r.Short();
+            r.Need(r.Byte() != bundle);
+            r.Skip(length - 1);
+        }
+        while (r.More);
         return !r.Bad;
     }
 
