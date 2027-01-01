@@ -315,6 +315,7 @@ internal static unsafe partial class Sync
     private static void TakeLying(nint manager, nint chunk, int index, int pid)
     {
         if (pid < 0) { RemoveFromChunk(chunk, index); return; } // the boss's: in no list of the game
+        ShowTaken(manager, pid, chunk: chunk, index: index);
         int noField = -1;
         bool was = _applyingRemote;
         _applyingRemote = true;

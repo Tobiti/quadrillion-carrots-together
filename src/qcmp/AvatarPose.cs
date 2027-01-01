@@ -67,6 +67,7 @@ internal struct AvatarPose
     }
 
     private const float Deg = 180f / MathF.PI;
+    public const float StrokePace = 9f; // radians a second
 
     public static AvatarPose Moving(in AvatarMotion m)
     {
@@ -91,7 +92,7 @@ internal struct AvatarPose
         // Standing still: breathing, and the weight going slowly from one foot to the other. The feet stay where they are.
         float breath = MathF.Sin(m.Time * 1.9f), shift = MathF.Sin(m.Time * 0.55f) * still * (1 - low);
         shift *= 1.5f - 0.5f * shift * shift; // it rests on each
-        float cycle = m.Holding ? Stroke(m.UseTime * 9f) * m.Use : 0, bow = m.Holding ? 6f * m.Use : (22f - 4f * (pullL.Up + pullR.Up)) * hands;
+        float cycle = m.Holding ? Stroke(m.UseTime * StrokePace) * m.Use : 0, bow = m.Holding ? 6f * m.Use : (22f - 4f * (pullL.Up + pullR.Up)) * hands;
         float feet = (m.FeetL + m.FeetR) / 2, air = m.Air, up = air * MathF.Max(0, m.Rise), down = air * MathF.Max(0, -m.Rise), top = air - up - down;
 
         float forward = MathF.Max(m.Way, -0.4f);
@@ -176,11 +177,15 @@ internal struct AvatarPose
         return (Ease(t, 0.12f, 0.42f) * (1 - back), MathF.Sin(MathF.PI * back));
     }
 
+    /// <summary>When a blow lands, as a part of the time from one to the next; and so long after it the tool is held as if there were none.</summary>
+    public const float Blow = 0.88f, Level = 1 - (Blow - Down) / 2;
+    private const float Down = 0.62f;
+
     /// <summary>A blow, over and over: slowly up (-1), quickly down (1). turned: radians.</summary>
     private static float Stroke(float turned)
     {
         float t = turned / MathF.Tau - MathF.Floor(turned / MathF.Tau);
-        return t < 0.62f ? 1 - 2 * Ease(t, 0, 0.55f) : 2 * Ease(t, 0.62f, 0.88f) - 1;
+        return t < Down ? 1 - 2 * Ease(t, 0, 0.55f) : 2 * Ease(t, Down, Blow) - 1;
     }
 
     // ---------------------------------------------------------------- emotes

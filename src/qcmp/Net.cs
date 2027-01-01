@@ -28,6 +28,7 @@ internal struct PlayerState
     public float Yaw, Pitch;
     public byte Flags; // bit0 in gameplay, bit1 crouched, bit2 sprinting, bit3 using tool, bit4 airborne (Mod.StateFlags)
     public byte Tool;  // selected ToolType, 255 = none
+    public byte Work;  // does it run, and how often did it hit (ToolWork)
 }
 
 internal sealed class Peer
@@ -952,11 +953,11 @@ internal sealed class Net : IDisposable
 
     private long _lastKnockMs;
 
-    public void SendLocalState(Vec3 pos, float yaw, float pitch, byte flags, byte tool = 255)
+    public void SendLocalState(Vec3 pos, float yaw, float pitch, byte flags, byte tool = 255, byte work = 0)
     {
         if (!Connected || Away && NowMs - _lastKnockMs < 500) return; // away: only so that the host hears us once it can
         _lastKnockMs = NowMs;
-        var s = new PlayerState { Id = MyId, Seq = ++_seq, Pos = pos, Yaw = yaw, Pitch = pitch, Flags = flags, Tool = tool };
+        var s = new PlayerState { Id = MyId, Seq = ++_seq, Pos = pos, Yaw = yaw, Pitch = pitch, Flags = flags, Tool = tool, Work = work };
         var data = Build(MsgType.State, w => WriteState(w, s));
         if (IsHost) Broadcast(data, except: null);
         else Send(_hostEp, data);
@@ -988,14 +989,14 @@ internal sealed class Net : IDisposable
         w.Write(s.Id); w.Write(s.Seq);
         w.WriteVec(s.Pos);
         w.Write((short)(int)MathF.Round(s.Yaw / AngleStep)); w.Write((short)(int)MathF.Round(s.Pitch / AngleStep)); // -180 to 180
-        w.Write(s.Flags); w.Write(s.Tool);
+        w.Write(s.Flags); w.Write(s.Tool); w.Write(s.Work);
     }
 
     private static PlayerState ReadState(BinaryReader r) => new()
     {
         Id = r.ReadByte(), Seq = r.ReadUInt16(),
         Pos = r.ReadVec(),
-        Yaw = r.ReadInt16() * AngleStep, Pitch = r.ReadInt16() * AngleStep, Flags = r.ReadByte(), Tool = r.ReadByte(),
+        Yaw = r.ReadInt16() * AngleStep, Pitch = r.ReadInt16() * AngleStep, Flags = r.ReadByte(), Tool = r.ReadByte(), Work = r.ReadByte(),
     };
 
     public void Dispose()

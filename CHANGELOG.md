@@ -4,6 +4,10 @@
 
 **Everyone needs this version.** It doesn't play together with older ones.
 
+- New: you hear and see what your friends do with their tools. The fork and the rake hit the ground with a thud and a puff of dust, the
+  vacuum hums and whirls, and the carrots fly to whoever takes them. It comes from where they are, quieter with the distance and always
+  quieter than your own tool. The game's volume settings go for it, too.
+
 ## 1.0.2.5 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones.

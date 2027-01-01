@@ -248,6 +248,7 @@ public static unsafe class Mod
                 Updates.Init(Repository, Version, Path.GetDirectoryName(_modDir)!);
                 if (Session.SteamMode) Menu.Init(); else Groups.Start(Groups.Menu, Menu.Init);
                 if (!Groups.Start(Groups.OwnBody, OwnBody.Init)) Tweaks.Problem[Option.OwnBody] = Groups.OwnBody.Problem;
+                Groups.Start(Groups.ToolEffects, ToolEffects.Init);
             }
             else Session.InitSavesOnly(_cfg);
             if (!Hooks.GoLive()) throw new InvalidOperationException("not all hooks went live");
@@ -381,7 +382,7 @@ public static unsafe class Mod
                     {
                     var (flags, tool) = LocalFlags(player);
                     if (!Sync.InHostsWorld) flags &= (byte)~StateFlags.InGame; // walking in another world
-                    _net.SendLocalState(PlayerPosition(player), *(float*)(player + _yawOffset), *(float*)(player + _pitchOffset), flags, tool);
+                    _net.SendLocalState(PlayerPosition(player), *(float*)(player + _yawOffset), *(float*)(player + _pitchOffset), flags, tool, ToolEffects.Work());
                 }
                 else
                     _net.SendLocalState(default, 0, 0, 0);
@@ -393,9 +394,10 @@ public static unsafe class Mod
             if (player != 0) Sync.MoversTick(dt);
             Cost.Lap(Cost.Part.World, t);
         }
-        else if (Avatars.Count > 0)
+        else
         {
             // The session ended: nobody else is here any more.
+            ToolEffects.Clear();
             foreach (var av in Avatars.Values) av.Destroy();
             Avatars.Clear();
         }
@@ -503,6 +505,7 @@ public static unsafe class Mod
         var local = LivePlayer();
         bool inGame = local != 0;
         var camera = inGame ? Unity.Find(Unity.ComponentTransform(local), "Body/PlayerCamera") : 0;
+        ToolEffects.Tick(net, local, dt);
         // Remove avatars of departed players.
         foreach (var id in Avatars.Keys.Where(id => !net.Peers.ContainsKey(id)).ToList())
         {
@@ -533,6 +536,7 @@ public static unsafe class Mod
             }
             bool inside = PlayerPosition(local).DistanceTo(peer.Last.Pos) < 0.6f; // the body would fill the screen
             av.SetHidden(inside);
+            ToolEffects.Show(peer.Id, av, inside, dt);
             if (inside) continue;
             if (Environment.TickCount64 - av.DressedMs > 250) av.SetLook(peer.Look!.Value); // repainting takes a moment: not at any rate a peer likes
             av.Update(peer.Last, dt, local);
@@ -617,6 +621,7 @@ public static unsafe class Mod
                         w.WriteNumber("yaw", peer.Last.Yaw);
                         w.WriteNumber("flags", peer.Last.Flags);
                         w.WriteNumber("tool", peer.Last.Tool);
+                        ToolEffects.WriteState(w, peer.Id);
                         if (Avatars.TryGetValue(peer.Id, out var av))
                         {
                             w.WriteVec("avatar_pos", av.Pos);
@@ -624,6 +629,8 @@ public static unsafe class Mod
                             w.WriteNumber("avatar_speed", Math.Round(av.Speed, 2));
                             w.WriteNumber("avatar_tool", av.Tool);
                             w.WriteNumber("tool_parts", av.ToolParts);
+                            w.WriteBoolean("whirls", av.Whirls);
+                            w.WriteNumber("whirl", av.WhirlParticles);
                             w.WriteString("name_tag", av.TagText);
                             w.WriteString("avatar_look", Wardrobe.Text(av.Look));
                         }
@@ -634,6 +641,7 @@ public static unsafe class Mod
                     w.WriteEndObject();
                 }
                 OwnBody.WriteState(w);
+                ToolEffects.WriteState(w);
                 Tweaks.WriteState(w);
                 w.WriteStartObject("off"); // parts of the mod that are missing, and why
                 foreach (var g in Groups.All) if (g.Off) w.WriteString(g.Key, g.Problem);

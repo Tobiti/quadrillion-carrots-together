@@ -115,13 +115,7 @@ internal static unsafe class Unity
         if (_raycastBroken) return null;
         try
         {
-            if (_raycast == 0) _raycast = Il2Cpp.Method(Il2Cpp.Class("UnityEngine.PhysicsModule", "UnityEngine", "Physics"), "Raycast",
-                "UnityEngine.Vector3", "UnityEngine.Vector3", "UnityEngine.RaycastHit&", "System.Single", "System.Int32", "UnityEngine.QueryTriggerInteraction");
-            var down = new Vec3(0, -1, 0);
-            byte* hit = stackalloc byte[128]; // a RaycastHit, which starts with the point
-            int layers = -5, ignoreTriggers = 1; // Physics.DefaultRaycastLayers
-            bool any = Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_raycast, 0, (nint)(&from), (nint)(&down), (nint)hit, (nint)(&far), (nint)(&layers), (nint)(&ignoreTriggers))) != 0;
-            return any ? ((Vec3*)hit)->Y : null;
+            return Hit(from, new Vec3(0, -1, 0), far, -5 /* Physics.DefaultRaycastLayers */, triggers: false)?.Y;
         }
         catch (Exception e)
         {
@@ -129,6 +123,16 @@ internal static unsafe class Unity
             Log.Error("ground (avatars stand at their player's position)", e);
             return null;
         }
+    }
+
+    /// <summary>Where a ray first meets something of these layers (one bit each), or null. triggers: also what can be walked through.</summary>
+    public static Vec3? Hit(Vec3 from, Vec3 ahead, float far, int layers, bool triggers)
+    {
+        if (_raycast == 0) _raycast = Il2Cpp.Method(Il2Cpp.Class("UnityEngine.PhysicsModule", "UnityEngine", "Physics"), "Raycast",
+            "UnityEngine.Vector3", "UnityEngine.Vector3", "UnityEngine.RaycastHit&", "System.Single", "System.Int32", "UnityEngine.QueryTriggerInteraction");
+        byte* hit = stackalloc byte[128]; // a RaycastHit, which starts with the point
+        int with = triggers ? 2 : 1; // Collide, Ignore
+        return Il2Cpp.Flag(_raycast, 0, (nint)(&from), (nint)(&ahead), (nint)hit, (nint)(&far), (nint)(&layers), (nint)(&with)) ? *(Vec3*)hit : null;
     }
 
     /// <summary>Quaternion.Euler: degrees, turned around z, then x, then y.</summary>

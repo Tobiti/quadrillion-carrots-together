@@ -525,11 +525,11 @@ SHARED = {
             "presence", "tweaks", "economy", "hatch", "world", "explosion",  # SAME_WORLD
             "paytwice", "emotes", "update", "door", "propeller", "interactables", "worlds", "race", "robotrest", "handover", "robots",
             "friendhosts", "objectives", "ipjoin", "reconnect", "hold", "bigjoin", "robotcollect", "boxonce", "pausemenu", "creaturesfar", "join",
-            "boxjoin", "avatar", "emotepad", "boxes", "robotbox", "tool", "robotcarry", "flight", "drops", "buysellpoint", "fieldsettle",
+            "boxjoin", "avatar", "toolfx", "emotepad", "boxes", "robotbox", "tool", "robotcarry", "flight", "drops", "buysellpoint", "fieldsettle",
             "toughness", "creatures", "elevator", "chat", "pad", "beacon", "expansion", "purchases", "carrots", "badnet", "pause",
             "elevatorjoin", "blastpickup", "popup"],
     "one": ["menu", "ownbody", "lang"],  # menu needs a save that is still empty
-    "three": ["looks", "trio", "lever", "holdthree", "carryon"],  # looks: dressed as they started
+    "three": ["looks", "trio", "lever", "holdthree", "toolcrowd", "carryon"],  # looks: dressed as they started
 }
 # One after the other in the same world: they leave nothing that bothers the next of them, and don't mind what was there before. Any other
 # test gets a fresh one, and so does each of these after one that failed.
