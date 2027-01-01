@@ -80,6 +80,9 @@ internal static unsafe partial class Sync
             (nint)(delegate* unmanaged<nint, nint, void>)&MandraCatchHook, "Mandragora caught");
     }
 
+    /// <summary>The lever brings dead ones back, and they keep their ids.</summary>
+    private static void ForgetCaught() => MandrasCaught.Clear();
+
     private static bool CaughtLately(string id) => MandrasCaught.TryGetValue(id, out var c) && Unity.RealTime - c.At < TwiceMs / 1000f;
 
     /// <summary>

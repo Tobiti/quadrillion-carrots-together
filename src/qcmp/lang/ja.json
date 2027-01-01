@@ -469,7 +469,7 @@
  "You may go on hosting this world: the others can join you, and everyone keeps what they had.": "このワールドのホストを引き継げます。ほかのプレイヤーはあなたに参加でき、全員の持ち物はそのままです。",
  "Make this my own save again": "もう一度自分のセーブデータにする",
  "Copying your own save first...": "先に自分のセーブデータをコピーしています...",
- "This is your own world, as your friends went on with it. It takes the place of the save you have, which is copied to QCMP\\world-copies first.": "これはフレンドが続けてくれた、あなた自身のワールドです。今のセーブデータと置き換わります。今のものは先に QCMP\\world-copies へコピーされます。",
+ "This is your own world, as your friends went on with it. It takes the place of the save you have, which is copied to QCMP\\world-copies\\replaced first.": "これはフレンドが続けてくれた、あなた自身のワールドです。今のセーブデータと置き換わります。今のものは先に QCMP\\world-copies\\replaced へコピーされます。",
  "Yours: {0}": "自分のデータ: {0}",
  "This one: {0}": "このワールド: {0}",
  "{0}'s world: {1}": "{0}のワールド: {1}",

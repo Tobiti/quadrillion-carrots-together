@@ -118,7 +118,7 @@ internal static unsafe partial class Sync
     /// <summary>Once per frame in gameplay.</summary>
     public static void MoversTick(float dt)
     {
-        if (_net != null && _net.Peers.Values.Any(p => (p.Last.Flags & (byte)Mod.StateFlags.InGame) == 0)) _newcomerUntil = Unity.RealTime + 3f;
+        if (_net != null && _net.Peers.Values.Any(p => !p.Away && (p.Last.Flags & (byte)Mod.StateFlags.InGame) == 0)) _newcomerUntil = Unity.RealTime + 3f;
         FlightTick();
         BoxTick(dt);
         TwiceTick();

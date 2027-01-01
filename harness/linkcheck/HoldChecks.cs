@@ -174,6 +174,9 @@ internal static class HoldChecks
             var p = new Play(2);
             var (host, one) = (p.Host, p.S.Games[1]);
             p.Line(1, false);
+            p.S.Run(1000);
+            one.SendEvent([(byte)Ev.PropTakeAsk, 6, 0, 0, 0, one.MyId]); // nobody knows yet that the line is cut
+            host.SendEvent([(byte)Ev.BossEffect, .. new byte[21]]);
             p.S.Run(16_000);
             one.SendEvent([(byte)Ev.PropTakeAsk, 7, 0, 0, 0, one.MyId]);
             one.SendEvent([(byte)Ev.Chat, 1, (byte)'x']);
@@ -184,9 +187,26 @@ internal static class HoldChecks
             p.S.Run(5000);
             p.Line(1, true);
             p.S.Run(3000);
-            check(p.Others[0] is [[(byte)Ev.Chat, ..]] && p.Others[1].Count == 0 && p.Others[2].Count == 2 && p.Reconnects == "0 0",
+            check(p.Others[0] is [[(byte)Ev.Chat, ..]] && p.Others[1].Count == 0 && p.Others[2].Count == 3 && p.Reconnects == "0 0",
                 "what was good for that moment only isn't kept for who is away, the others have it");
             check(p.Door.All(d => d != null && d.AsSpan().SequenceEqual(p.Door[0])), "both used the same door meanwhile: it is the same in every game");
+            one.SendEvent([(byte)Ev.PropTakeAsk, 8, 0, 0, 0, one.MyId]);
+            host.SendEvent([(byte)Ev.BossEffect, .. new byte[21]]);
+            p.S.Run(1000);
+            check(p.Others[0].Count == 2 && p.Others[1].Count == 1, "and after the break it counts again");
+
+            // Used again right after the break, on a line so slow that what the host did during it comes only after that.
+            p.Line(1, false);
+            p.S.Run(20_000);
+            p.UseDoor(0, true);
+            p.S.Delay = (_, _) => 400;
+            p.Line(1, true);
+            for (int ms = 0; ms < 5000 && p.Host.Peers[1].Away; ms += 50) p.S.Run(50);
+            p.S.Run(100);
+            p.UseDoor(1, false);
+            p.S.Run(5000);
+            p.S.Delay = (_, _) => 0;
+            check(p.Door.All(d => d!.AsSpan().SequenceEqual(p.Door[0])), "the door was used again before all from the break was there: it is the same in every game");
             p.Line(1, false);
             p.S.Run(1000);
             host.SendEventTo(1, [(byte)Ev.WorldSnapshot]);
@@ -270,7 +290,7 @@ internal static class HoldChecks
                     if (from == 0 && to == 1 && m[0] == (byte)MsgType.Reset) resets++;
                 }
             };
-            byte[] Back(byte id, uint n) => [(byte)MsgType.Back, id, .. BitConverter.GetBytes(n)];
+            byte[] Back(byte id, uint n) => [(byte)MsgType.Back, id, .. BitConverter.GetBytes(n), 0, 0, 0, 0];
             bool Kept() { p.S.Run(200); return p.Host.Peers[1] is { Away: true, Name: "name1" } && p.Host.Peers.Count == 2; }
             // Once for real, to know the number.
             p.Line(1, false); p.S.Run(20_000); p.Line(1, true); p.S.Run(3000);

@@ -8,8 +8,9 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    /// <summary>Longer than a message can be on its way, also if the connection of a player was away meanwhile (Net.HoldMs).</summary>
-    private static long TwiceMs => 20_000 + Net.HoldMs;
+    /// <summary>Longer than a message can be on its way, also if the connection of whoever says it was away meanwhile, and then that of
+    /// whoever hears it (Net.HoldMs: also the host's counts, which needn't be ours).</summary>
+    private static long TwiceMs => 20_000 + 2 * Math.Max(Net.HoldMs, 120_000);
 
     /// <summary>Something this player did that can only be done once, and what it changed for them.</summary>
     private sealed class Deed
@@ -158,7 +159,7 @@ internal static unsafe partial class Sync
         Payments.Clear();
         _frameCoinsPaid = _frameCoinsGot = 0;
         Owed.Clear();
-        MandrasCaught.Clear();
+        ForgetCaught();
         _ultimatePaid = 0;
         _shortfall = 0;
     }

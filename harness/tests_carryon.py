@@ -123,7 +123,7 @@ def test_carryon(keep: bool = False) -> bool:
         ok &= _check(bool(_wait(lambda: _mp(h)["can_go_home"], 30)), "the friend stopped: the old host can take it back")
         h.call("mp_go_home")
         ok &= _check(settled(h) and _mp(h)["phase"] == "Hosting" and _mp(h)["save_redirect"] == str(saves[0]) and not _mp(h)["world_of"], f"it is their own world again, and hosted ({_mp(h)['error']})")
-        copies = [game_files(c) for c in below(saves[0] / "world-copies")]
+        copies = [game_files(c) for c in below(saves[0] / "world-copies" / "replaced")]
         ok &= _check(last in copies, f"the save that was there before is in one of {len(copies)} copies")
         ok &= _check(game(saves[0])["World.bin"] != last["World.bin"] and abs(_world(h)["coins"] - coins) < 0.01, "and the new one in its place")
         save(a, folders[0] / "Game" / "World.bin")

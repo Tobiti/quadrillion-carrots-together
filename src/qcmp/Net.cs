@@ -10,12 +10,12 @@ internal enum MsgType : byte
     Bye = 4,       // any: playerId
     Name = 5,      // host -> clients: playerId, name, whether its connection is away (Net.HoldMs)
     Event = 6,     // reliable game events, packed: first seq, count, then per event origin, len, payload
-    Ack = 7,       // cumulative ack: seq
+    Ack = 7,       // cumulative ack: seq; client -> host also: the last event it has said itself
     Reset = 8,     // host -> unknown sender: "I don't know you (any more), say Hello again"
     Reject = 9,    // host -> client with another protoVersion: the host's, and its mod version in words. Never changes: older versions, the original and later ones read it
     Look = 10,     // any, every second and when it changes: playerId, how its animal is dressed; host relays
     TurnedAway = 11, // host -> client: why it can't come in (Net.Refusal), then for the password: the number to sign with it (Door.cs); for other mods: the host's list
-    Back = 12,     // host -> client that was away (Net.HoldMs): is that still you? client -> host: playerId, the connection from its Hello
+    Back = 12,     // host -> client that was away (Net.HoldMs): is that still you? client -> host: playerId, the connection from its Hello. Both: the last event so far
     Stream = 20,   // unreliable world state stream (moving boxes, robots, ...): origin, payload; host relays
     Bundle = 21,   // any: several of the others in one packet, in order, each behind its length (Bundle.cs)
 }
@@ -42,7 +42,9 @@ internal sealed class Peer
     public Look? Look;               // null until its first Look message
     public long LastHeardMs;
     public bool Away;                 // nothing heard for a while, but its place is kept (Net.HoldMs)
-    public long BackMs = -1_000_000;  // host side: when it came back from that
+    // Host side, since it came back from that: the last event that had waited for it, and the last one it had said itself before it heard
+    // that one (uint.MaxValue: not known yet).
+    public uint SaidUpTo, UnawareUpTo;
     public ReliableLink Link = new(); // host side: reliable channel to this client
     // Host side, from Join.cs. It can ask again while the world it asked for before is still being written.
     public bool AsksWorld;            // waits for the host to be in gameplay
@@ -432,7 +434,7 @@ internal sealed class Net : IDisposable
         {
             Log.Info($"net: {Who(p)} is back and goes on in this world, {p.Link.Unacked} events waited");
             Breaks.Back(_transport.Person(p.EndPoint!.Value), NowMs);
-            (p.Away, p.BackMs) = (false, NowMs);
+            (p.Away, p.SaidUpTo, p.UnawareUpTo) = (false, p.Link.LastOut, uint.MaxValue);
             p.Link.Resume();
             SendName(p);
         }
@@ -443,8 +445,8 @@ internal sealed class Net : IDisposable
     /// <summary>Host: this player is in the game, and not away.</summary>
     public bool Here(byte id) => Peers.TryGetValue(id, out var p) && !p.Away;
 
-    /// <summary>Host: what comes from this player may still be from a while ago, all at once.</summary>
-    public bool JustBack(byte id) => Peers.TryGetValue(id, out var p) && NowMs - p.BackMs < 10_000;
+    /// <summary>For OnEvent: this one was said before or during a break that is over now. Such events come all at once.</summary>
+    public bool Late { get; private set; }
 
     /// <summary>Client: the same of the host.</summary>
     private void HeardHost()
@@ -618,9 +620,9 @@ internal sealed class Net : IDisposable
         var type = (MsgType)r.ReadByte();
         // Someone else can have got the address meanwhile: nothing counts before they have said which connection they are. In a bundle
         // each message is looked at on its own.
-        if (IsHost && type is not (MsgType.Hello or MsgType.Back or MsgType.Bye or MsgType.Bundle) && PeerAt(ep) is { Away: true })
+        if (IsHost && type is not (MsgType.Hello or MsgType.Back or MsgType.Bye or MsgType.Bundle) && PeerAt(ep) is { Away: true } silent)
         {
-            if (Due(ep, "back", 500)) Send(ep, Build(MsgType.Back, _ => { }));
+            if (Due(ep, "back", 500)) Send(ep, Build(MsgType.Back, w => w.Write(silent.Link.LastOut)));
             return;
         }
         switch (type)
@@ -762,12 +764,16 @@ internal sealed class Net : IDisposable
                 break;
             case MsgType.Back when IsHost:
             {
-                var (id, connection) = (r.ReadByte(), r.ReadUInt32());
-                if (PeerAt(ep) is { } peer && peer.Id == id && peer.Connection == connection) Heard(peer); else ResetUnknown(ep);
+                var (id, connection, last) = (r.ReadByte(), r.ReadUInt32(), r.ReadUInt32());
+                if (PeerAt(ep) is not { } peer || peer.Id != id || peer.Connection != connection) { ResetUnknown(ep); break; }
+                if (peer.Away) peer.Link.LateUpTo = last;
+                Heard(peer);
                 break;
             }
             case MsgType.Back:
-                if (MyId != 0) Send(_hostEp, Build(MsgType.Back, w => { w.Write(MyId); w.Write(_connection); }));
+                if (MyId == 0) break;
+                _hostLink.LateUpTo = r.ReadUInt32();
+                Send(_hostEp, Build(MsgType.Back, w => { w.Write(MyId); w.Write(_connection); w.Write(_hostLink.LastOut); }));
                 break;
             case MsgType.Name when !IsHost:
             {
@@ -830,14 +836,19 @@ internal sealed class Net : IDisposable
                 var ready = new List<(byte origin, byte[] payload)>();
                 link.Receive(data, ready);
                 if (from != null) Heard(from);
-                var ack = new byte[5];
+                var ack = new byte[IsHost ? 5 : 9];
                 ack[0] = (byte)MsgType.Ack;
                 BitConverter.TryWriteBytes(ack.AsSpan(1), link.Delivered);
+                if (!IsHost) BitConverter.TryWriteBytes(ack.AsSpan(5), link.LastOut);
                 Send(ep, ack);
+                uint seq = link.Delivered - (uint)ready.Count;
                 foreach (var (o, pl) in ready)
                 {
+                    Late = ++seq <= link.LateUpTo;
                     if (from != null && o != from.Id) continue; // a client speaks for itself only, never for the host or another player
                     if (!Guard.Event(o, pl)) { Refuse(o, pl.Length > 0 ? $"event {pl[0]}" : "an empty event"); continue; }
+                    var gap = Messages.Event(pl[0])!.Gap;
+                    if (Late && gap == Gap.Skip) continue; // from before it was known that the line is cut
                     EventsHeard[pl[0]]++;
                     if (IsHost && (ShouldRelay == null || ShouldRelay(pl)))
                     {
@@ -845,10 +856,12 @@ internal sealed class Net : IDisposable
                         foreach (var p in Peers.Values)
                             if (p != from && p.EndPoint != null) Queue(p.Link, p.Away, o, pl);
                     }
-                    if (from != null && Messages.Event(pl[0])!.Gap == Gap.SayBack && JustBack(from.Id)) Queue(from.Link, false, MyId, pl);
+                    // What we said during the break comes to them after they said this, and would undo it there.
+                    if (from != null && gap == Gap.SayBack && seq <= from.UnawareUpTo) Queue(from.Link, false, MyId, pl);
                     try { OnEvent?.Invoke(o, pl); }
                     catch (Exception e) { Log.Error("event handler", e); }
                 }
+                Late = false;
                 break;
             }
             case MsgType.Stream:
@@ -881,8 +894,11 @@ internal sealed class Net : IDisposable
             {
                 if (!Connected) return;
                 var upTo = r.ReadUInt32();
-                if (IsHost) PeerAt(ep)?.Link.OnAck(upTo, NowMs);
-                else _hostLink.OnAck(upTo, NowMs);
+                if (!IsHost) { _hostLink.OnAck(upTo, NowMs); break; }
+                var last = r.ReadUInt32();
+                if (PeerAt(ep) is not { } acks) break;
+                acks.Link.OnAck(upTo, NowMs);
+                if (acks.UnawareUpTo == uint.MaxValue && upTo >= acks.SaidUpTo) acks.UnawareUpTo = last;
                 break;
             }
             case MsgType.Bye:

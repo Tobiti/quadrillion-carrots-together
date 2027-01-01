@@ -111,7 +111,7 @@ internal sealed class Config
         if (values.TryGetValue("send_rate", out v) && int.TryParse(v, out i) && i > 0) c.SendRateHz = i;
         if (values.TryGetValue("tag", out v)) c.Tag = v;
         if (values.TryGetValue("timeout", out v) && int.TryParse(v, out i) && i >= 2) c.TimeoutSec = i;
-        if (values.TryGetValue("hold", out v) && int.TryParse(v, out i) && i is >= 0 and <= 600) c.HoldSec = i;
+        if (values.TryGetValue("hold", out v) && int.TryParse(v, out i) && i >= 0) c.HoldSec = Math.Min(i, 600);
         if (values.TryGetValue("save_dir", out v) && v.Length > 0) { c.SaveDir = v; c.SaveDirSet = c.SaveAll = true; }
         // save_all = 0: save_dir only takes the world (as for a client in a friend's world); used by the tests.
         if (values.TryGetValue("save_all", out v) && v is "0" or "off" or "false") c.SaveAll = false;

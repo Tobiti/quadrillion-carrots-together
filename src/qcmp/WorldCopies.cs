@@ -10,6 +10,7 @@ namespace Qcmp;
 ///   - Both files are of one moment: what the others have comes from Players.cs together with the play time of the save it goes
 ///     with, and the world is taken once it has that play time in it. So a save that is being written is waited for.
 ///   - A copy has its name once all of it is on the disk. Until then, and while it is deleted, the folder ends in ".part".
+///   - The player's own save that a friend's world replaces (CarryOn.cs) is copied to "replaced" in there, and that copy is never deleted.
 ///   - Only folders with such a name and nothing else in them than these files are ever deleted, file by file.
 /// All of that on another thread: a slow or full disk, or a file in use, costs the copy and not the game.
 /// No game calls here: harness/emotecheck (CopyChecks.cs) runs it without the game.
@@ -95,20 +96,20 @@ internal static class WorldCopies
     internal static string Make(string worldFile, string folder, DateTime now)
     {
         var (world, save) = Read(worldFile);
-        return Make(world, save, folder, now);
+        return Make(world, save, folder, now, keepAll: false);
     }
 
     /// <summary>The same of a world that doesn't run here, before another one takes its place (CarryOn.cs). Nobody writes to it meanwhile.
-    /// Throws if it can't be copied, or isn't there any more.</summary>
+    /// It is nowhere else then, so it stays: they have a folder of their own. Throws if it can't be copied, or isn't there any more.</summary>
     internal static string MakeOf(string worldFile, Guid run, string folder, DateTime now)
     {
         var world = ReadAll(worldFile);
         if (world.AsSpan().IndexOf(run.ToByteArray()) < 0) throw new IOException($"'{worldFile}' is another world by now");
         var players = Path.Combine(Path.GetDirectoryName(worldFile)!, PlayersFile(run.ToString("N")));
-        return Make(world, new Save(run, -1, File.Exists(players) ? ReadAll(players) : null), folder, now);
+        return Make(world, new Save(run, -1, File.Exists(players) ? ReadAll(players) : null), folder, now, keepAll: true);
     }
 
-    private static string Make(byte[] world, Save save, string folder, DateTime now)
+    private static string Make(byte[] world, Save save, string folder, DateTime now, bool keepAll)
     {
         var files = new List<(string Name, byte[] Data)> { (World, world) };
         if (save.Players != null) files.Add((PlayersFile(save.Run.ToString("N")), save.Players));
@@ -131,7 +132,7 @@ internal static class WorldCopies
             throw;
         }
         // The old ones go only now that there is a new one.
-        foreach (var old in Outdated(Copies(folder), now).Concat(Copies(folder, Unfinished)))
+        foreach (var old in (keepAll ? [] : Outdated(Copies(folder), now)).Concat(Copies(folder, Unfinished)))
             try
             {
                 var gone = Path.Combine(folder, old);

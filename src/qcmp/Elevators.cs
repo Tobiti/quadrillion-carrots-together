@@ -22,7 +22,7 @@ internal static unsafe partial class Sync
     {
         public int Known = -1;           // the floor we last set or saw, to tell new local calls apart
         public int Pending = -1;         // client: a floor called here that the host hasn't confirmed yet
-        public float PendingUntil;
+        public float PendingUntil, TellAgain;
         public int HostIndex = -1;       // client: the host's latest
         public bool HostEnabled;
         public Vec3 HostPos, HostVel;
@@ -135,6 +135,12 @@ internal static unsafe partial class Sync
                 s.Known = Floor(el);
             }
             if (s.HostEnabled && !LiftEnabled(el)) SetLiftEnabled(el, true);
+            else if (!s.HostEnabled && LiftEnabled(el) && s.Pending < 0 && now >= s.TellAgain)
+            {
+                // Turned on here while the line was cut: that call didn't count, as it would have moved the lift much later.
+                s.TellAgain = now + 5f;
+                CallElevator(key, Floor(el), true);
+            }
             Reconcile(id, el, s, now);
         }
         HatchTick();

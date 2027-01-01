@@ -469,7 +469,7 @@
  "You may go on hosting this world: the others can join you, and everyone keeps what they had.": "Bu dünyayı devralıp oyunu kurabilirsin: diğerleri sana katılabilir ve herkes elindekileri korur.",
  "Make this my own save again": "Yeniden kendi kaydım yap",
  "Copying your own save first...": "Önce kendi kaydın kopyalanıyor...",
- "This is your own world, as your friends went on with it. It takes the place of the save you have, which is copied to QCMP\\world-copies first.": "Bu, arkadaşlarının devam ettirdiği hâliyle kendi dünyan. Elindeki kaydın yerini alır; o kayıt önce QCMP\\world-copies klasörüne kopyalanır.",
+ "This is your own world, as your friends went on with it. It takes the place of the save you have, which is copied to QCMP\\world-copies\\replaced first.": "Bu, arkadaşlarının devam ettirdiği hâliyle kendi dünyan. Elindeki kaydın yerini alır; o kayıt önce QCMP\\world-copies\\replaced klasörüne kopyalanır.",
  "Yours: {0}": "Seninki: {0}",
  "This one: {0}": "Bu: {0}",
  "{0}'s world: {1}": "{0} adlı oyuncunun dünyası: {1}",

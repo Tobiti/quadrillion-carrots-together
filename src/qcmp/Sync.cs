@@ -129,7 +129,7 @@ internal static unsafe partial class Sync
         EventsSent++;
         if (kind == Ev.CoinsDelta && BitConverter.ToSingle(payload, 1) is < 0 and var paid) CoinsPaid -= paid;
         NoteDeed(kind, payload);
-        if (ChangesInventory(kind)) _nextInvCheckMs = 0;
+        if (ChangesInventory(kind)) _nextInvCheckMs = _nextShareMs = 0;
     }
 
     [UnmanagedCallersOnly]

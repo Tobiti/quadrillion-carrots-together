@@ -53,6 +53,8 @@ internal static unsafe partial class Sync
         _menuContinue = Il2Cpp.Method(_menuScreenClass, "OnContinueButton", 0);
         _captureWorldOrig = Hooks.Install(Il2Cpp.Method(world, "CaptureWorldSave", 2),
             (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&CaptureWorldSaveHook, "WorldService.CaptureWorldSave");
+        _newGameOrig = Hooks.Install(Il2Cpp.Method(_menuScreenClass, "OnNewGameButton", 0), (nint)(delegate* unmanaged<nint, nint, void>)&NewGameHook, "MenuScreen.OnNewGameButton");
+        _newGamePlusOrig = Hooks.Install(Il2Cpp.Method(_menuScreenClass, "OnNewGamePlusButton", 0), (nint)(delegate* unmanaged<nint, nint, void>)&NewGamePlusHook, "MenuScreen.OnNewGamePlusButton");
         _loadWorldOrig = Hooks.Install(Il2Cpp.Method(world, "LoadAsync", 3),
             (nint)(delegate* unmanaged<nint, nint, int, nint, nint, nint, nint>)&LoadWorldHook, "WorldService.LoadAsync");
         _recoverSalesOrig = Hooks.Install(Il2Cpp.Method(world, "RecoverPendingSales", 1),
@@ -77,17 +79,34 @@ internal static unsafe partial class Sync
         return ((delegate* unmanaged<nint, nint, nint>)_recoverSalesOrig)(worldSave, method);
     }
 
+    private static nint _newGameOrig, _newGamePlusOrig;
+
+    [UnmanagedCallersOnly] private static void NewGameHook(nint self, nint method) => NewGame(_newGameOrig, self, method);
+    [UnmanagedCallersOnly] private static void NewGamePlusHook(nint self, nint method) => NewGame(_newGamePlusOrig, self, method);
+
+    /// <summary>Not while a friend's world is being opened: the new one would be saved in its place. Then these do nothing, as they do
+    /// while the game looks for saves.</summary>
+    private static void NewGame(nint orig, nint self, nint method)
+    {
+        if (Session.Opening) Log.Info("menu: no new game now, a friend's world is being opened");
+        else ((delegate* unmanaged<nint, nint, void>)orig)(self, method);
+    }
+
     private static nint _loadWorldOrig;
     private static bool _loadsHosts; // client: the last world that was loaded comes from the file the host sent. kept: set for every world
 
     /// <summary>A world is loaded. Of two presses in the menu the game takes the first: a player's New Game can win from our Continue.
-    /// The task it returns is larger than a register, so where it goes comes first.</summary>
+    /// Where a friend's world is saved (CarryOn.cs) there are no new games: the question whether to replace the save was there before that
+    /// world was chosen, and is answered only now. Then it is that world which is loaded. The task it returns is larger than a register, so where it goes comes first.</summary>
     [UnmanagedCallersOnly]
     private static nint LoadWorldHook(nint result, nint self, int mode, nint cancel, nint progress, nint method)
     {
         _loadsHosts = mode == 0 && _join == JoinState.Loading; // 0 = WorldLoadMode.Default: the saved world
-        try { if (mode != 0) Session.NewGame(); }
-        catch (Exception e) { Log.Error("LoadAsync hook", e); }
+        if (mode != 0 && Session.InCarried)
+        {
+            Log.Warn("join: no new game in the place of a friend's world, loading that one");
+            mode = 0;
+        }
         return ((delegate* unmanaged<nint, nint, int, nint, nint, nint, nint>)_loadWorldOrig)(result, self, mode, cancel, progress, method);
     }
 
@@ -120,6 +139,15 @@ internal static unsafe partial class Sync
     private static void AskCaptureAgain()
     {
         foreach (var p in PeersWho(p => p.AwaitsCapture)) (p.AsksWorld, p.AwaitsCapture) = (true, false);
+    }
+
+    /// <summary>Saves go to another folder from now on. What was saved for those who are on their way in is in the old one, and what
+    /// is in the new one is older.</summary>
+    internal static void SavesMoved()
+    {
+        if (_net is not { IsHost: true }) return;
+        AskCaptureAgain();
+        if (PeersWho(p => p.AwaitsFile).Count > 0) AskAgain("the world is saved elsewhere now");
     }
 
     private static bool WorldReady()

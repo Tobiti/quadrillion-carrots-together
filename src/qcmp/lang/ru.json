@@ -469,7 +469,7 @@
  "You may go on hosting this world: the others can join you, and everyone keeps what they had.": "Вы можете стать хостом этого мира: остальные смогут присоединиться к вам, и у каждого останется то, что было.",
  "Make this my own save again": "Снова сделать моим сохранением",
  "Copying your own save first...": "Сначала копируется ваше собственное сохранение...",
- "This is your own world, as your friends went on with it. It takes the place of the save you have, which is copied to QCMP\\world-copies first.": "Это ваш собственный мир в том виде, в каком его продолжили друзья. Он заменит ваше сохранение, которое сначала копируется в QCMP\\world-copies.",
+ "This is your own world, as your friends went on with it. It takes the place of the save you have, which is copied to QCMP\\world-copies\\replaced first.": "Это ваш собственный мир в том виде, в каком его продолжили друзья. Он заменит ваше сохранение, которое сначала копируется в QCMP\\world-copies\\replaced.",
  "Yours: {0}": "Ваше: {0}",
  "This one: {0}": "Этот мир: {0}",
  "{0}'s world: {1}": "Мир игрока {0}: {1}",

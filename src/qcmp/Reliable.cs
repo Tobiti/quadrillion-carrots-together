@@ -71,6 +71,8 @@ internal sealed class ReliableLink
     public uint Acked => _lastAck;
     /// <summary>Sequence number of the last event that can't come late (Gap.Reload in Messages.cs; 0 = none).</summary>
     public uint LastReload;
+    /// <summary>Of what comes in: the last event that the other side had said before a break was over (0 = none).</summary>
+    public uint LateUpTo;
     /// <summary>What waits for room in the window, in bytes, with about as much as it takes to keep each event.</summary>
     public int Waiting { get; private set; }
     private const int Keeping = 64;

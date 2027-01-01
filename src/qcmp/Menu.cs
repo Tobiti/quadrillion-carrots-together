@@ -370,7 +370,7 @@ internal static unsafe partial class Menu
         if (Session.Copying) return Tr("Copying your own save first...");
         items.Add((Session.CanGoOn ? Tr("Go on hosting this world") : Tr("Make this my own save again"), Session.GoHome));
         items.Add((Tr("Back"), Back));
-        return ErrorLine + Tr("This is your own world, as your friends went on with it. It takes the place of the save you have, which is copied to QCMP\\world-copies first.") +
+        return ErrorLine + Tr("This is your own world, as your friends went on with it. It takes the place of the save you have, which is copied to QCMP\\world-copies\\replaced first.") +
                "\n" + Trf($"Yours: {Described(Session.OwnSave!)}") + "\n" + Trf($"This one: {Played(WorldCopies.Newest?.At ?? -1)}");
     }
 

@@ -120,6 +120,11 @@ internal static class WorldChecks
         check(Directory.GetFiles(copy).Length == 2 && File.ReadAllBytes(Path.Combine(copy, "World.bin")).AsSpan().SequenceEqual(was)
               && File.ReadAllBytes(Path.Combine(copy, WorldCopies.PlayersFile(ann.ToString("N")))).AsSpan().SequenceEqual(wasPlayers), "  with what the others had in it");
         check(WorldCopies.MakeOf(ownWorld, ann, copies, evening.AddMinutes(1)) == "same as 2027-01-31_20-15-00" && Made().Length == 1, "  once");
+        {
+            var (many, now) = (Path.Combine(dir, "replaced"), evening);
+            for (int i = 0; i < 15; i++) { File.AppendAllText(ownWorld, "x"); WorldCopies.MakeOf(ownWorld, ann, many, now = now.AddMinutes(1)); }
+            check(Directory.GetDirectories(many).Length == 15, "  and all of these copies stay");
+        }
 
         Save(own, null, ann, Players(ann, "", 7300, 1800.75), evening); // what the mod writes, a moment before the game writes the world
         check(FriendWorlds.Look(own, ann.ToString("N")) is { At: 1800.75, Of: "" }, "the game goes down before it writes the other world there: the old one, with what belongs to it");

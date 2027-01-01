@@ -279,7 +279,7 @@ your game. Their games are then told every few seconds what each player has in t
   with a friend's world**, then host it. The mod never deletes these folders; you can, while the game is closed.
 - **Taking it back:** join your friend. When they stop hosting, press **Go on hosting this world** in turn. The game sees that it is
   your own world, and shows how long your save and this one were played and when yours was saved. If you choose this one, your save is
-  first copied to `QCMP\world-copies`, then replaced. Nothing is replaced without that question, or if the copy can't be made.
+  first copied to `QCMP\world-copies\replaced`, where the mod never deletes it, then replaced. Nothing is replaced without that question, or if the copy can't be made.
 - Both can go on separately, too: two worlds then, and only one of them can be your save.
 - After a crash, what the host picked up in the last seconds can be missing.
 

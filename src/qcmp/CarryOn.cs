@@ -17,7 +17,7 @@ namespace Qcmp;
 //   3. Carl joins Ben and gets what he had, from the file or from his own PC, whichever is newer: as at any host's (Players.cs).
 //   4. Ann comes back, joins Ben, and gets what she had as a host. A world that isn't the host's own is always handed on as in 1. So
 //      when Ben stops, she has the same button. Her game sees that she has a save of this very world: this one takes its place there, if
-//      she says so, after a copy of hers went to QCMP\world-copies. From then on it is her world again, and Ben's folder stays as it is.
+//      she says so, after a copy of hers went to QCMP\world-copies\replaced. From then on it is her world again, and Ben's folder stays as it is.
 // Which state counts nobody decides but the player: where there are two, both are shown with how long they were played and when they were
 // saved. A world is only ever written by the game's own code, to where nothing is yet or, in 4, where the older one is kept twice: by
 // that copy and by the game itself. If it doesn't get there within half a minute, saves go to where they went before.
@@ -64,6 +64,8 @@ internal static partial class Session
     // ---------------------------------------------------------------- what the Multiplayer screen asks
 
     public static bool Opening => _opening;
+    /// <summary>A friend's world is played here, or opened: saves go to its folder.</summary>
+    public static bool InCarried => _carried.Length > 0;
     public static bool Copying => _copying != null;
 
     private static bool InFriendsWorld => SteamMode && SavesApart && _clientWorld && !_opening && _moved == null && Sync.WorldOf.Length > 0 && Sync.CanSave;
@@ -117,7 +119,7 @@ internal static partial class Session
     {
         if (!CanGoHome || _copying != null) return;
         LastError = "";
-        var (world, run, copies) = (Path.Combine(OwnFolder, "Game", "World.bin"), Guid.Parse(Sync.RunId), Path.Combine(Mod.PlayerDataDir, "world-copies"));
+        var (world, run, copies) = (Path.Combine(OwnFolder, "Game", "World.bin"), Guid.Parse(Sync.RunId), Path.Combine(Mod.PlayerDataDir, "world-copies", "replaced"));
         _copying = Task.Run(() => WorldCopies.MakeOf(world, run, copies, DateTime.Now));
     }
 
@@ -177,15 +179,6 @@ internal static partial class Session
         Sync.ReloadSave();
     }
 
-    /// <summary>The player starts a new game just when a friend's world is being opened: that one is their own, and goes to their own save.</summary>
-    public static void NewGame()
-    {
-        if (!_opening) return;
-        (_clientWorld, _carried, _opening) = (false, "", false);
-        SetSaves(_cfg.SaveDir);
-        Log.Info("session: a new game instead of the friend's world: saves are the player's own again");
-    }
-
     // ---------------------------------------------------------------- every frame
 
     private static void CarryOnTick(string scene)
@@ -207,7 +200,7 @@ internal static partial class Session
             }
         }
         // Back at the main menu from there. Nobody can go on hosting it from here: a new game would be saved in its place.
-        else if (_carried.Length > 0 && scene == "Menu" && State != Phase.Idle) Leave();
+        else if (_clientWorld && scene == "Menu" && State is Phase.Hosting or Phase.CreatingLobby) Leave();
 
         if (_copying is { IsCompleted: true } copied)
         {
@@ -269,7 +262,7 @@ internal static unsafe partial class Sync
 
     /// <summary>Whose world this is, if it isn't this player's own and they may go on hosting it; "" = neither.</summary>
     public static string WorldOf = "";
-    private static PlayerInv? _ownShared;       // host: its own inventory as it was told last. kept: only to see whether it changed
+    private static PlayerInv? _ownShared;       // host: its own inventory as it was told last in this session
     private static long _nextShareMs;
 
     internal static string RunId => _runId;
@@ -325,8 +318,9 @@ internal static unsafe partial class Sync
                 (own.Name, own.Gifts) = (net.MyName, [.. Emotes.Node.Gifts]);
                 if (_ownShared == null || !_ownShared.SameAs(own))
                 {
-                    own.Rev = _ownShared?.Rev ?? 0;
-                    own.Outrank(); // they may have a copy from when this player was a guest in this world
+                    // There may be one from when this player was a guest in this world, by the clock of that host.
+                    own.Rev = (_ownShared ?? LoadLocalInv(_playersRunId))?.Rev ?? 0;
+                    own.Outrank();
                     _ownShared = own;
                 }
                 all.Add((Token(PlayerId), Bytes(_ownShared)));
@@ -350,6 +344,8 @@ internal static unsafe partial class Sync
             }
         }
     }
+
+    private static void ForgetOwnShared() => _ownShared = null;
 
     /// <summary>Client: kept as a host keeps it, and saved with the world from now on (OnWorldCaptured).</summary>
     private static void OnInvShare(BinaryReader r)

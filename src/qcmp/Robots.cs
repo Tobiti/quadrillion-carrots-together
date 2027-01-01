@@ -517,6 +517,9 @@ internal static unsafe partial class Sync
         if (inv != 0 && *(nint*)(inv + held) == robot) *(nint*)(inv + held) = 0;
         *(byte*)(robot + _robotCarriedOff) = 0;
         Unity.SetParent(Unity.ComponentTransform(robot), 0, true);
+        // If the other one has put it down again before the host hears that we lifted it, the host thinks that we still hold it. In any other
+        // case this changes nothing there.
+        if (_net is { IsHost: false }) SendNews(() => SendRobotRelease(robot));
         Chat.Notice(Tr("Someone else picked up that robot first."));
     }
 

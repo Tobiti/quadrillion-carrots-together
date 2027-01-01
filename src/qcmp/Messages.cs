@@ -65,7 +65,7 @@ internal enum Gap : byte
     /// <summary>The last one counts. The host says it back, so that it is the last one for whoever was away as well.</summary>
     SayBack,
     /// <summary>It was good for that moment only, like a noise, or is about something that only moves in the host's world and stood
-    /// still here. It isn't kept for someone who is away.</summary>
+    /// still here. It isn't kept for someone who is away, and doesn't count if it comes late.</summary>
     Skip,
     /// <summary>It can't be made up for: then the connection is given up, and the world is loaded again.</summary>
     Reload,
@@ -155,7 +155,7 @@ internal static class Messages
         new(Ev.CarrotDug, Everyone, Hold, CatchUp, No, By.Sync, [Text, Carrot, Field, UpTo3]),
         new(Ev.CarrotBlast, Everyone, Hold, CatchUp, No, By.Flight, [Text, Place, Blast, Triple, Damage]),
         new(Ev.Explosion, Everyone, Drop, Skip, No, By.Flight, [Place, Triple, Blast, U8]), // only its flash and bang: what it digs up is a CarrotBlast
-        new(Ev.CarrotMoved, Everyone, Hold, CatchUp, No, By.Flight, [Text, Carrot, Pose]),
+        new(Ev.CarrotMoved, Everyone, Hold, SayBack, No, By.Flight, [Text, Carrot, Pose]),
         new(Ev.CarrotTaken, Everyone, Hold, CatchUp, Own, By.Taken, [Text, Carrot, Field, NotNegative]),
         new(Ev.CarrotLate, FromHost, Hold, CatchUp, No, By.Taken, [I32, Field]),
         new(Ev.CarrotUnsold, Everyone, Hold, CatchUp, No, By.Taken, [Field, Some]),

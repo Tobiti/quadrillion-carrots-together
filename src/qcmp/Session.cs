@@ -39,6 +39,7 @@ internal static partial class Session
         Saves.Guard(dir, _cfg.SaveAll);
         SaveRedirect = dir;
         RedirectAll = _cfg.SaveAll;
+        Sync.SavesMoved();
     }
 
     public static void SetSavesFrom(Config cfg)
@@ -378,7 +379,7 @@ internal static partial class Session
             if (lobby != Lobby) Join(lobby, Tr("a friend"));
         }
 
-        if (PendingLobby != 0 && State == Phase.Idle && scene == "Menu")
+        if (PendingLobby != 0 && State == Phase.Idle && scene == "Menu" && !_clientWorld) // else saves go home first, see Tick
         {
             _call = Steam.JoinLobby(PendingLobby);
             HostName = PendingName;
@@ -402,9 +403,10 @@ internal static partial class Session
                 LastError = Net.Lost ? Trf($"Lost the connection to {HostName}. Reconnecting...") : Trf($"Can't reach {HostName}. Still trying...");
             // The host stopped hosting or quit: it said goodbye, or it isn't in the lobby any more (Steam would
             // otherwise hand the lobby to one of us, and friends would try to join a player who isn't hosting). One who was only away
-            // for a while can be missing there too: as long as we hear them they are there.
+            // for a while can be missing there too, as Steam takes whoever loses the connection out of the lobby: as long as Net keeps
+            // the connection (Net.HoldMs) they may come back.
             bool gone = Net.HostLeft;
-            if (!gone && Net.HostSilentMs > 5000 && now - _lastHostCheckMs > 2000)
+            if (!gone && !Net.Connected && Net.HostSilentMs > 5000 && now - _lastHostCheckMs > 2000)
             {
                 _lastHostCheckMs = now;
                 try { var m = Lobby != 0 ? Steam.LobbyMembers(Lobby) : []; gone = m.Count > 0 && !m.Contains(HostSteamId); }

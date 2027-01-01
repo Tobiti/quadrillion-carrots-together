@@ -469,7 +469,7 @@
  "You may go on hosting this world: the others can join you, and everyone keeps what they had.": "你可以继续当这个世界的房主：其他人可以加入你，每个人原有的物品都会保留。",
  "Make this my own save again": "重新作为我自己的存档",
  "Copying your own save first...": "正在先复制你自己的存档...",
- "This is your own world, as your friends went on with it. It takes the place of the save you have, which is copied to QCMP\\world-copies first.": "这是你自己的世界，由好友继续玩到了现在。它会取代你现有的存档，现有存档会先复制到 QCMP\\world-copies。",
+ "This is your own world, as your friends went on with it. It takes the place of the save you have, which is copied to QCMP\\world-copies\\replaced first.": "这是你自己的世界，由好友继续玩到了现在。它会取代你现有的存档，现有存档会先复制到 QCMP\\world-copies\\replaced。",
  "Yours: {0}": "你的存档：{0}",
  "This one: {0}": "这个世界：{0}",
  "{0}'s world: {1}": "{0} 的世界：{1}",

@@ -469,7 +469,7 @@
  "You may go on hosting this world: the others can join you, and everyone keeps what they had.": "Puedes seguir alojando este mundo: los demás pueden unirse a ti y todos conservan lo que tenían.",
  "Make this my own save again": "Volver a convertirlo en mi partida",
  "Copying your own save first...": "Copiando primero tu propia partida...",
- "This is your own world, as your friends went on with it. It takes the place of the save you have, which is copied to QCMP\\world-copies first.": "Este es tu propio mundo, tal como lo continuaron tus amigos. Ocupa el lugar de la partida que tienes, que antes se copia en QCMP\\world-copies.",
+ "This is your own world, as your friends went on with it. It takes the place of the save you have, which is copied to QCMP\\world-copies\\replaced first.": "Este es tu propio mundo, tal como lo continuaron tus amigos. Ocupa el lugar de la partida que tienes, que antes se copia en QCMP\\world-copies\\replaced.",
  "Yours: {0}": "La tuya: {0}",
  "This one: {0}": "Esta: {0}",
  "{0}'s world: {1}": "Mundo de {0}: {1}",

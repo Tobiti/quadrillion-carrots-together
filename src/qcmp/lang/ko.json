@@ -469,7 +469,7 @@
  "You may go on hosting this world: the others can join you, and everyone keeps what they had.": "이 월드의 호스팅을 이어갈 수 있습니다. 다른 플레이어들이 참가할 수 있고, 모두 가지고 있던 것을 그대로 유지합니다.",
  "Make this my own save again": "다시 내 저장 데이터로 만들기",
  "Copying your own save first...": "먼저 내 저장 데이터를 복사하는 중...",
- "This is your own world, as your friends went on with it. It takes the place of the save you have, which is copied to QCMP\\world-copies first.": "친구들이 이어서 플레이한 내 월드입니다. 지금 있는 내 저장 데이터를 대신하며, 기존 데이터는 먼저 QCMP\\world-copies에 복사됩니다.",
+ "This is your own world, as your friends went on with it. It takes the place of the save you have, which is copied to QCMP\\world-copies\\replaced first.": "친구들이 이어서 플레이한 내 월드입니다. 지금 있는 내 저장 데이터를 대신하며, 기존 데이터는 먼저 QCMP\\world-copies\\replaced에 복사됩니다.",
  "Yours: {0}": "내 데이터: {0}",
  "This one: {0}": "이 월드: {0}",
  "{0}'s world: {1}": "{0}의 월드: {1}",

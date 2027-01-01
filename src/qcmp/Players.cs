@@ -104,7 +104,7 @@ internal static unsafe partial class Sync
         }
 
         /// <summary>From another PC, for a file of this one: numbers that an inventory can have.</summary>
-        public bool IsPossible => Rev is >= 0 and < long.MaxValue / 2 && ByField.Length <= 1000
+        public bool IsPossible => Rev is >= 0 and < long.MaxValue / 2 && ByField.Length <= 1000 && Gifts.Count <= Gift.MaxOpen
             && ByField.Append(Carrots).Append(Mandragoras).Append(Ultimate).Append(Keys).All(n => n is >= 0 and <= 1_000_000_000);
 
         public void WriteJson(Utf8JsonWriter w)
@@ -459,6 +459,7 @@ internal static unsafe partial class Sync
         if (!_net!.Peers.TryGetValue(origin, out var peer) || peer.PlayerId is not { } pid) return;
         var inv = PlayerInv.Read(r);
         if (_players.TryGetValue(pid, out var old) && old.Rev > inv.Rev) return;
+        if (old?.Keys != inv.Keys) _nextShareMs = 0; // a gate is open, or a chest: with the key as it was before, one of them would count twice
         TakeTold(); // whose its carrots are came before it
         Unreported.RemoveAll(u => u.player == pid);
         TakeOutLate(pid, inv);
