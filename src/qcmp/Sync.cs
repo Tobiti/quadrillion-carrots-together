@@ -11,8 +11,8 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private static Net? _net;
-    private static bool _applyingRemote;
+    private static Net? _net; // kept: Attach and Detach
+    private static bool _applyingRemote; // kept: true within one call
 
     private static nint _inventoryClass, _fieldClass;
     private static int _invCoinsOff, _invCarrotsOff, _invKeysOff, _fieldIdOff, _fieldTargetOff;
@@ -92,14 +92,7 @@ internal static unsafe partial class Sync
     private static void RegenerateWorldHook(nint managers, nint fields, nint save, nint method)
     {
         _loadingDepth++;
-        _fieldWatch.Clear();
-        ForgetLooseCarrots(); // carrot ids repeat from world to world: nothing pending may carry over
-        ForgetManagers();
-        ForgetPropellers();
-        ForgetLifts();
-        ForgetBoss();
-        ForgetDeeds();
-        BeaconUnheard.Clear();
+        Forget(When.WorldLoads);
         try { HostWorldChanged(); } catch (Exception e) { Log.Error("RegenerateWorld hook", e); }
         OnWorldLoading(save);
         try { LeaveOutLoot(save); } catch (Exception e) { Log.Error("loot of the host's world", e); }
@@ -110,8 +103,7 @@ internal static unsafe partial class Sync
     public static void Attach(Net net)
     {
         _net = net;
-        _fieldWatch.Clear(); // nobody looked since the last session
-        ForgetLootSession();
+        Forget(When.SessionStarts);
         net.OnEvent = OnEvent;
         net.ShouldRelay = p => Messages.Event(p[0]) is { Way: Way.Everyone };
         net.OnStream = OnStream;
@@ -300,7 +292,7 @@ internal static unsafe partial class Sync
         return Unity.Alive(inv) ? inv : Unity.FindAny(_inventoryClass);
     }
 
-    private static readonly Dictionary<int, nint> FieldHandles = new();
+    private static readonly Dictionary<int, nint> FieldHandles = new(); // kept: FindField looks whether they still live
 
     private static nint FindField(int id)
     {
@@ -424,7 +416,6 @@ internal static unsafe partial class Sync
                 }
                 return true;
             case "carrots":
-                if (req.TryGetProperty("unreadable", out var unreadable)) UnreadableForTest = unreadable.GetBoolean();
                 if (req.TryGetProperty("near", out var near))
                     WriteCarrots(w, near.ReadVec(), req.TryGetProperty("radius", out var rad) ? rad.GetSingle() : 20f);
                 else WriteCarrots(w);
@@ -456,6 +447,7 @@ internal static unsafe partial class Sync
                         case "bundles": Net.Bundles = prop.Value.GetBoolean(); break;
                         case "join_pad_kb": JoinPadKb = prop.Value.GetInt32(); break;
                         case "hold_reports": HoldReports = prop.Value.GetBoolean(); break;
+                        case "carrots_unreadable": UnreadableForTest = prop.Value.GetBoolean(); break;
                         case "save_slow_ms": Saves.SlowMs = prop.Value.GetInt32(); break;
                     }
                 w.WriteBoolean("auto_join", Mod.AutoJoin);

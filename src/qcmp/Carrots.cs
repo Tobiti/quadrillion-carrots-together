@@ -163,7 +163,7 @@ internal static unsafe partial class Sync
         return res;
     }
 
-    private static int _lastChunkFound;
+    private static int _lastChunkFound; // kept: only where a search begins
 
     /// <summary>The chunk holding a carrot and its place in it (0 = in none). Every carrot event looks, so it starts at
     /// the chunk of the last one found: carrots dug one after another mostly come from the same place.</summary>
@@ -196,8 +196,8 @@ internal static unsafe partial class Sync
     private static int FieldAt(nint chunk, int index) => Il2Cpp.NativeList<int>(chunk, _chunkFieldIdOff)[index];
 
     // Inside the game's RemoveCarrotAt on this side: the carrots it digs up, sent when it returns.
-    private static bool _pulling;
-    private static readonly List<(string name, int pid, int field)> _pulled = new();
+    private static bool _pulling; // kept: true within one call
+    private static readonly List<(string name, int pid, int field)> _pulled = new(); // kept: filled and emptied by one call
     public static long CarrotsDroppedSent, CarrotsDroppedApplied;
 
     private static int LocalCarrotCount()
@@ -250,7 +250,7 @@ internal static unsafe partial class Sync
         if (found != 0) { _dropToolHandle = Il2Cpp.Pin(found); _dropToolCheckedFrame = frame; }
         return found;
     }
-    private static nint _dropToolHandle;
+    private static nint _dropToolHandle; // kept: another is looked up when that tool is gone
     private static int _dropToolCheckedFrame = -1;
 
     /// <summary>Test helper: a tool that picks up what it knocks out.</summary>

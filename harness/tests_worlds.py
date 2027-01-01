@@ -9,7 +9,7 @@ import qc
 import winshot
 from pad import Pad
 from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _all_landed, _dug, _sell_point, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
-                   _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _peer, _repaired, _skip, _sold, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
+                   _in_gameplay, _inv, _joined, _log, _mp, _new_game, _open_gates, _peer, _repaired, _skip, _sold, _start_client, _start_host, _to_menu, _tune, _wait, _world, start_pair)
 from tests_movers import _boxes, _flight, _robots
 from tests_safety import _mod_log
 
@@ -603,6 +603,88 @@ def test_alone(keep: bool = False) -> bool:
     return bool(ok)
 
 
+def test_friendhosts(keep: bool = False) -> bool:
+    """A friend goes on alone when the host stops, and then hosts that world without having loaded it again. What the old host
+    knocked out is the new one's to sell now, and the old host can come in as a friend."""
+    ok = True
+    try:
+        env = {"QCMP_PORT": str(qc.IP_PORT), "QCMP_TIMEOUT": "8"}
+        games = []
+        for n, tag in enumerate(("oldhost", "newhost")):
+            shutil.rmtree(qc.RUNS / tag, ignore_errors=True)
+            proc = qc.launch("steam", HOST_CTRL + n, tag, extra_env=env)
+            games.append(qc.Ctl(HOST_CTRL + n))
+            winshot.move_window(winshot.main_window(proc.pid), 980 * n, 40)
+            time.sleep(2)
+        a, b = games
+        for ctl in games:
+            ctl.connect(120).wait_for(lambda s: s.get("scene") == "Menu", "main menu", timeout=120)
+        time.sleep(2)
+        a.call("mp_host_ip")
+        _new_game(a, "oldhost")
+        b.call("mp_join_ip", address="127.0.0.1")
+        b.wait_for(_joined, "the friend in the host's world", timeout=120)
+        time.sleep(3)
+        me = a.call("state")["player"]["pos"]
+        p = _sell_point(a, me)["pos"]
+        for ctl in games:
+            ctl.call("teleport", pos=[p[0] + 8, p[1] + 2, p[2] + 8])
+        time.sleep(2)
+
+        # Where they fall into the sell point, tried out by the one whose carrots they are.
+        name, ids = _knock_out(a, games, me, 25)
+        grid = [[p[0] + dx, p[1] + 6, p[2] + dz] for dx in (0, -1, 1, -2, 2) for dz in (0, -1, 1, -2, 2)][:len(ids)]
+        _where(a, name, ids, at=grid)
+        time.sleep(4)
+        spots = [at for at, w in zip(grid, _where(a, name, ids)) if w == "gone"]
+        ok &= _check(bool(spots), f"{len(spots)} of {len(ids)} fell into the sell point")
+        over = lambda ids: [spots[n % len(spots)] for n in range(len(ids))]
+        name, ids = _knock_out(a, games, me, 12)
+        ok &= _check(len(ids) >= 8, f"the host knocked out {len(ids)} more")
+        mine, later = ids[:4], ids[4:]
+
+        # As long as the host is there, its carrots are its own to sell.
+        counts = lambda: (lambda r, w: {"sold here": r["carrot_sales"], "refused": r["carrot_sales_blocked"], "coins": w["coins"],
+                                        "in the fields": sum(f["sold"] for f in w["fields"])})(_robots(b)[1], _world(b))
+        was = counts()
+        _where(b, name, mine, at=over(mine))
+        time.sleep(3)
+        now = counts()
+        ok &= _check(now["sold here"] == was["sold here"] and now["refused"] > was["refused"], f"the friend's game doesn't sell the host's: {was} -> {now}")
+
+        # The host stops, the friend stays in that world and hosts it.
+        a.call("mp_leave")
+        ok &= _check(bool(_wait(lambda: _mp(b).get("phase") == "Idle", 15)), "the friend hears that the host stopped")
+        ok &= _check(_in_gameplay(b.call("state")), "and is still in that world")
+        b.call("mp_host_ip")
+        ok &= _check(bool(_wait(lambda: _mp(b).get("phase") == "Hosting", 10)) and _in_gameplay(b.call("state")), "and hosts it from there")
+        ids = [i for i, w in zip(later, _where(b, name, later)) if w == "lying"]
+        ok &= _check(len(ids) >= 4, f"{len(ids)} of the old host's carrots lie there")
+        was = counts()
+        _where(b, name, ids, at=over(ids))
+        time.sleep(4)
+        now, gone = counts(), _where(b, name, ids).count("gone")
+        diff = {k: round(now[k] - was[k], 3) for k in now}
+        ok &= _check(gone == len(ids) and diff["refused"] == 0 and diff["sold here"] == diff["in the fields"] == gone and diff["coins"] > 0,
+                     f"{gone} of {len(ids)} were sold: {diff}")
+
+        # The old host comes in.
+        _to_menu(a, "oldhost")
+        a.call("mp_join_ip", address="127.0.0.1")
+        a.wait_for(_joined, "the old host in the new one's world", timeout=180)
+        time.sleep(3)
+        ok &= _converge(b, a, lambda w: w.get("coins"), "coins")
+        ok &= _carrots_converge(b, a, "in the new host's world")
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e!r}")
+        ok = False
+    finally:
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
+
+
 def _where(ctl, name: str, ids: list, **kw) -> list:
     """Where these dug-up carrots are in one game: flying, lying, below (the world) or gone. at=[...]: throws them there first."""
     return ctl.call("loose", name=name, ids=ids, timeout_ms=15000, **kw)["where"]
@@ -701,7 +783,7 @@ def test_carrotcheck(keep: bool = False) -> bool:
             ok &= _check(r["look_ms"] < 2, f"{who}: a look takes {r['look_ms']} ms")
 
         # If the game's own list can't be read any more, the check gives up after ten tries. The player has to hear of it, once.
-        c.call("carrots", unreadable=True)
+        _tune(c, carrots_unreadable=True)
         said = lambda: [ln for ln in c.call("chat_state")["chat"]["lines"] if "can't compare the carrots" in ln["text"]]
         ok &= _check(bool(_wait(said, 40)), "the client's list can't be read: the player is told that the check is off")
         time.sleep(15)

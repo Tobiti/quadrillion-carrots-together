@@ -20,8 +20,8 @@ internal static unsafe partial class Sync
         _tutorialRunClass;
     private static int _worldTutorialOff, _tutorialRunOff, _runConfigOff, _runProgressOff, _configStepsOff, _stepIdOff, _stepConditionOff, _stepTargetOff, _countsOff,
         _gateIdsOff, _collectedOff, _toolTakenOff, _propHarvestedOff, _propHealthOff, _propWaitOff, _propDelayOff, _propSaveHarvestedOff;
-    private static float _nextObjectiveCheck, _nextPropSend, _propDamage;
-    private static nint _prop; // a handle: the giant carrot pulled at here, _propDamage of it not sent yet
+    private static float _nextObjectiveCheck, _nextPropSend, _propDamage; // kept: with _prop
+    private static nint _prop; // a handle: the giant carrot pulled at here, _propDamage of it not sent yet. kept: not sent if it's gone
 
     private static void InitObjectives()
     {
@@ -162,8 +162,8 @@ internal static unsafe partial class Sync
             }
     }
 
-    private static readonly List<nint> _objectiveObjects = new(); // handles
-    private static nint _objectiveObjectsFor;
+    private static readonly List<nint> _objectiveObjects = new(); // handles. kept: ObjectiveObjects looks whether they still live
+    private static nint _objectiveObjectsFor; // kept: as above
 
     /// <summary>The world's key pillars or gates. A world keeps those it has, so the scene is searched once for each objective
     /// and not every second.</summary>
@@ -298,6 +298,7 @@ internal static unsafe partial class Sync
 
     // ---------------------------------------------------------------- tests
 
+    // kept: a table
     private static readonly (string Kind, Func<nint> Klass)[] OnceKinds =
         [("collectable", () => _collectableClass), ("toolpickup", () => _toolPickupClass), ("zone", () => _zoneClass), ("prop", () => _propClass)];
 

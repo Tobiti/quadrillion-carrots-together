@@ -9,10 +9,10 @@ namespace Qcmp;
 internal static unsafe partial class Sync
 {
     /// <summary>Where the game finds the player here; null (always, outside such a step): where they really are.</summary>
-    private static Vec3? PlayerSeemsAt;
+    private static Vec3? PlayerSeemsAt; // kept: set within one call
     private static nint _characterPosOrig, _characterPos;
     private static int _othersFrame = -1;
-    private static readonly List<(byte id, Vec3 pos)> Others = [];
+    private static readonly List<(byte id, Vec3 pos)> Others = []; // kept: of this frame
 
     private static void InitPlayerPlace()
     {

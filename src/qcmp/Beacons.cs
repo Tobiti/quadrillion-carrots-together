@@ -24,6 +24,8 @@ internal static unsafe partial class Sync
     /// <summary>Client: where this player placed it and the host hasn't said yet that it heard of that.</summary>
     private static readonly Queue<Vec3> BeaconUnheard = new();
 
+    private static void ForgetBeacons() => BeaconUnheard.Clear();
+
     private static void InitBeacons()
     {
         _beaconClass = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "Beacon");

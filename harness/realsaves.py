@@ -61,6 +61,7 @@ class Watch:
     def __init__(self, copy: Path, on_change, base: Path = BASE):
         self.copy, self.base, self.on_change = copy, base, on_change
         self.stopped = threading.Event()
+        self._looking = threading.Lock()
         self.hashes = digest(copy)
         self.stamp = stamp(base)
         if digest(base) != self.hashes:
@@ -75,11 +76,14 @@ class Watch:
                 return
 
     def check(self) -> bool:
-        now = stamp(self.base)
-        if now == self.stamp:
-            return True
-        changed = sorted(k for k in now.keys() | self.stamp.keys() if now.get(k) != self.stamp.get(k))
-        self.stopped.set()
+        with self._looking:  # two threads ask, and only one of them puts the saves back
+            if self.stopped.is_set():
+                return False
+            now = stamp(self.base)
+            if now == self.stamp:
+                return True
+            changed = sorted(k for k in now.keys() | self.stamp.keys() if now.get(k) != self.stamp.get(k))
+            self.stopped.set()
         self.on_change(self, changed)
         return False
 
@@ -116,9 +120,9 @@ def protect(backups: Path, stop_games) -> Watch:
                 print(f"RESTORE FAILED: {e} (copy: {w.copy})", flush=True)
             os._exit(3)
         _watch = Watch(Path(os.environ.get("QC_SAVES_COPY") or make_copy(backups)), changed)
-        # The tests fail at once without their games, and this process could end while the other thread still puts the saves back.
-        # That one ends it, when it's done.
-        atexit.register(lambda: _watch.stopped.is_set() and time.sleep(60))
-    if _watch.stopped.is_set() or (_watch.copy / CHANGED).exists() or not _watch.check():
+        # A last look, for what changed since the thread's. And the tests fail at once without their games, so this process could end
+        # while that thread still puts the saves back: it ends the process, when it's done.
+        atexit.register(lambda: _watch.check() or time.sleep(60))
+    if (_watch.copy / CHANGED).exists() or not _watch.check():
         sys.exit("the real save folder changed: no more test games")
     return _watch

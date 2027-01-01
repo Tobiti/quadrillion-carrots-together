@@ -181,7 +181,7 @@ internal static unsafe partial class Sync
 {
     private static nint _robotPriceOrig, _sellPointPriceOrig, _toolDamageOrig,
         _mandraDamage1Next, _mandraDamageNext, _maxSpeedOrig, _setTravelSpeed, _setTravelSpeedOrig, _upgradeGetCurrency;
-    private static List<(nint klass, nint method)>? _gameMethods;
+    private static List<(nint klass, nint method)>? _gameMethods; // kept: only used at the start
 
     private static void InitTweaks()
     {
@@ -270,7 +270,7 @@ internal static unsafe partial class Sync
 
     // What an upgrade costs is abstract in Upgrade: the code is in the classes derived from it, and several of them can
     // share one. So every piece of code is hooked once, and the upgrade's class says which original to go on to.
-    private static readonly Dictionary<nint, nint> NextCostOrig = new(), UnlockedCostOrig = new();
+    private static readonly Dictionary<nint, nint> NextCostOrig = new(), UnlockedCostOrig = new(); // kept: a table of the game's code
 
     /// <summary>Fills byClass with the code each kind of upgrade runs for this method, and returns the distinct ones.</summary>
     private static List<nint> UpgradeCode(string name, Dictionary<nint, nint> byClass)
@@ -368,7 +368,7 @@ internal static unsafe partial class Sync
     }
 
     // For the tests: what the game last said, before the multiplier.
-    public static float RobotPriceRaw, SellPointPriceRaw, ToolDamageRaw;
+    public static float RobotPriceRaw, SellPointPriceRaw, ToolDamageRaw; // kept: as above
     public static int ToolDamageCalls;
 
     private static int _priceDepth; // a price worked out from other prices is only scaled as a whole
@@ -464,7 +464,7 @@ internal static unsafe partial class Sync
         ((delegate* unmanaged<nint, nint, float>)_maxSpeedOrig)(self, method) * Tweaks.Active(Option.PlayerSpeed);
 
     /// <summary>The speed the game last gave each robot (object → gchandle, speed), to apply a changed multiplier at once.</summary>
-    private static readonly Dictionary<nint, (nint handle, float speed)> RobotTravel = new();
+    private static readonly Dictionary<nint, (nint handle, float speed)> RobotTravel = new(); // kept: ForgetDeadRobots
 
     [UnmanagedCallersOnly]
     private static void SetTravelSpeedHook(nint self, float speed, nint method)
