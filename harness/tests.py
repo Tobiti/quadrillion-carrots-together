@@ -1548,4 +1548,5 @@ from tests_copies import *  # noqa: E402,F401,F403  the copies of a host's world
 from tests_parts import *  # noqa: E402,F401,F403  a part of the mod is missing after an update of the game
 from tests_map import *  # noqa: E402,F401,F403  the friends on the game's map
 from tests_carryon import *  # noqa: E402,F401,F403  a friend goes on hosting, and the host takes the world back
+from tests_contest import *  # noqa: E402,F401,F403  the harvest contest
 from tests_tally import *  # noqa: E402,F401,F403  what everyone did this evening

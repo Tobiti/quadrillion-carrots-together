@@ -169,6 +169,17 @@ and takes out what isn't so any more.
 - The mod itself brings an old qcmp.ini up to date (`OldFiles.Settings`), also for who unzips it by hand. Pre-Steam files (role = off,
   name = Player) are written anew and kept as qcmp.ini.TIME.old; any other only gets what is new at its end. `qc.py package` makes the zip.
 
+## The harvest contest
+- `ContestNode.cs` has the rules, `Contest.cs` the game side, `ContestUi.cs` the display and the page. A message says what is left, never a time of
+  day. The client keeps the earliest end it was told (the quickest message is the most exact) and takes a later one only if it is more than 5 s off,
+  as after a PC slept.
+- Its list goes by `Peer.PlayerId`, as ids 1 to 16 are reused. A client whose connection is new goes on from the sum the host has for it
+  (`_before`), and counts its own from when it is in the host's world.
+- `Ev.Contest` and `Ev.ContestCount` are `Gap.Skip`, and each has all there is to say. Whoever was away when it was stopped isn't told: the display
+  goes after 10 s without a message (`SilentMs`).
+- Without `Groups.Tally` there is no contest, as `Tally.Harvested` stays 0 then.
+- `Menu.NewCanvas` makes the canvas for anything shown while the player walks around (chat, contest).
+
 ## Other versions
 - A game says its protocol number first: in `Hello`, and on Steam in the lobby's `proto`. With another one the host answers
   `Reject`: its own number and its version in words. All versions so far show that text ("... has multiplayer mod version X ..."),

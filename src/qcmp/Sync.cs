@@ -230,6 +230,7 @@ internal static unsafe partial class Sync
             case By.Session: Session.LobbyMoved(r); return;
             case By.EmoteNode: Emotes.Node.Receive(origin, payload); return;
             case By.ModsTalk: Mods.Receive(origin, payload); return;
+            case By.Contest: Contest.Receive(origin, kind, r); return;
             case By.CarrotCheck: ApplyCarrotCheck(origin, kind, r); return;
             case By.Tally: ApplyTally(origin, kind, r); return;
         }

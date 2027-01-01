@@ -523,7 +523,7 @@ def _common_lock_path() -> str:
 SHARED = {
     "two": ["carrotcheck", "takenonce", "alone", "inventory", "boss", "bossloot", "settlebig", "copies", "bossjoin", "soldonce", "lastpickup",
             "presence", "tweaks", "economy", "hatch", "world", "explosion",  # SAME_WORLD
-            "paytwice", "emotes", "update", "door", "propeller", "interactables", "worlds", "race", "robotrest", "handover", "robots",
+            "paytwice", "emotes", "update", "door", "contest", "propeller", "interactables", "worlds", "race", "robotrest", "handover", "robots",
             "friendhosts", "tally", "objectives", "ipjoin", "reconnect", "hold", "bigjoin", "robotcollect", "boxonce", "pausemenu", "creaturesfar", "join",
             "boxjoin", "map", "avatar", "emotepad", "boxes", "robotbox", "tool", "robotcarry", "flight", "drops", "buysellpoint", "fieldsettle",
             "toughness", "creatures", "elevator", "chat", "pad", "beacon", "expansion", "purchases", "carrots", "badnet", "pause",

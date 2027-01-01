@@ -75,6 +75,7 @@ JOBS = {
     "guardcheck": ([], project("guardcheck", *worlds())),
     "linkcheck": ([], project("linkcheck")),
     "emotecheck": ([], project("emotecheck")),
+    "contestcheck": ([], project("contestcheck")),
     "tallycheck": ([], project("tallycheck")),
     "avatarcheck": (["mod"], project("avatarcheck", str(qc.BUILD / "qcmp" / "qcmp.dll"))),
     "lobbycheck": ([], project("lobbycheck")),

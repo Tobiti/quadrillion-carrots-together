@@ -171,6 +171,10 @@ gone on with (`FriendWorlds.cs`); and that nothing personal is
 left in the logs that players pack for others (`LogPack.cs`). A name or typed address that gets into the log goes through
 `Log.Private` first, or it can't be taken out. `test copies` puts a copy of the world back. `test modemotes` plays
 mods' emotes with two players: the wheel's pages, sounds, messages between mods.
+`dotnet run -c Release --project harness/contestcheck` plays harvest contests between up to 17 players without the game: late numbers, clocks
+that differ, players who leave, come back or can't be heard for a while, a host that stops, and numbers that can't be. `test contest` has
+the page that starts one and the ranking on the screen. `{"cmd":"contest_add","count":5}` adds to what the
+player harvested without digging, and `contest_start` takes any number of `seconds`.
 `test avatar` checks the other player's figure (walk, crouch, jump, pulling, held tools) and saves screenshots of each pose.
 `test map` opens the game's map by controller and checks the friends' marks on it: the place, the colour, the name, and that none is left over.
 `test worlds` has the host change worlds under a friend and a friend start one of their own while waiting, `test handover`

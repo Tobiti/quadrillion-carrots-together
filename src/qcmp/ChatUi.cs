@@ -143,16 +143,10 @@ internal static unsafe partial class Menu
         return MathF.Pow(2, (MathF.Log2(sw / 1920f) + MathF.Log2(sh / 1080f)) / 2);
     }
 
-    private static void BuildChat()
+    /// <summary>For what is shown while the player walks around: as if the screen had 1920x1080. No raycaster, so it never catches clicks.</summary>
+    private static nint NewCanvas(string name)
     {
-        Log.Info("menu: building the chat");
-        if (_font == 0)
-        {
-            var anyText = Unity.FindAny(_tmpClass);
-            var f = anyText != 0 ? Il2Cpp.Invoke(_tmpGetFont, anyText) : 0;
-            if (f != 0) _font = Il2Cpp.Pin(f);
-        }
-        var root = NewGo("QCMP_Chat");
+        var root = NewGo(name);
         Il2Cpp.Invoke(_dontDestroy, 0, root);
         var canvas = Add(root, _canvasType);
         var canvasClass = Il2Cpp.ObjectClass(canvas);
@@ -168,7 +162,19 @@ internal static unsafe partial class Menu
         Il2Cpp.Invoke(Il2Cpp.Method(scalerClass, "set_referenceResolution", 1), scaler, (nint)(&refRes));
         float match = 0.5f;
         Il2Cpp.Invoke(Il2Cpp.Method(scalerClass, "set_matchWidthOrHeight", 1), scaler, (nint)(&match));
-        // No raycaster: the chat never catches clicks.
+        return root;
+    }
+
+    private static void BuildChat()
+    {
+        Log.Info("menu: building the chat");
+        if (_font == 0)
+        {
+            var anyText = Unity.FindAny(_tmpClass);
+            var f = anyText != 0 ? Il2Cpp.Invoke(_tmpGetFont, anyText) : 0;
+            if (f != 0) _font = Il2Cpp.Pin(f);
+        }
+        var root = NewCanvas("QCMP_Chat");
         var rootT = Unity.GameObjectTransform(root);
 
         nint Panel(string name, Unity.Color c)
