@@ -46,9 +46,10 @@ def test_contest(keep: bool = False) -> bool:
         buttons = lambda ctl: _mp(ctl)["panel_buttons"]
         ok &= _check(all(pad.pause_menu(True) for pad in pads), "both pause menus open")
         ok &= _check(bool(_wait(lambda: STARTS in buttons(h), 5)) and STARTS not in buttons(c), f"only the host can start one ({buttons(h)})")
+        h.call("mp_button", label="")  # opens the screen: without it a page is closed again at once
+        _wait(lambda: _mp(h)["panel_open"], 3)
         h.call("mp_press", label=STARTS)
         ok &= _check(bool(_wait(lambda: buttons(h) == ["3 minutes", "5 minutes", "10 minutes", "Back"], 5)), f"three to choose from ({buttons(h)})")
-        h.call("mp_button", label="")  # opens the screen, for the picture
         time.sleep(1)
         shot("page")
         h.call("mp_press", label="3 minutes")
@@ -71,6 +72,7 @@ def test_contest(keep: bool = False) -> bool:
         ok &= _check(bool(_wait(lambda: all((s := _ct(x))["on_screen"] and "It begins in" in s["names"] for x in both), 3)), "both count down")
         shot("countdown")
         ok &= _check(bool(_wait(lambda: all(_ct(x)["starts_in"] == 0 for x in both), 8, 0.05)), "it begins")
+        time.sleep(0.3)  # the games look ten times a second whether it has begun, and count from then
         h.call("contest_add", count=12)
         c.call("contest_add", count=30)
         want = [(1, client, 30), (2, host, 12)]
