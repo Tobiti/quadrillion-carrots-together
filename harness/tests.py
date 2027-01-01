@@ -25,7 +25,7 @@ _S: dict = {}
 _real_kill_all, _real_launch = qc.kill_all, qc.launch
 SHARED_ENV = {"QCMP_TIMEOUT": "4"}
 DEFAULT_TUNE = {"timeout": 4, "field_settle": 120, "field_settle_big": 300, "sim_kbps": 0, "sim_delay_ms": 0,
-                "sim_loss": 0, "join_pad_kb": 0, "save_slow_ms": 0, "bundles": True}
+                "sim_loss": 0, "join_pad_kb": 0, "save_slow_ms": 0, "bundles": True, "hold_reports": False}
 
 
 def _shared_kill_all() -> None:

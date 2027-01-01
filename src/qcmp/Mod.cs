@@ -357,6 +357,7 @@ public static unsafe class Mod
         if (_net != null)
         {
             using var sends = _net.Frame();
+            Sync.InventoryTick(InGameplay);
             _net.Pump();
             t = Cost.Lap(Cost.Part.Net, t);
             var player = LivePlayer();

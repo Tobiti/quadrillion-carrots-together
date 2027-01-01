@@ -7,7 +7,8 @@ namespace Qcmp;
 /// Carrot boxes. The game spawns them from a pool with no id (WorldService.SpawnCarrotBoxAt / DespawnCarrotBox), so we
 /// give each one a network id (creator's player id in the top byte). Every box has one owner who simulates its physics
 /// and streams its pose; everyone else holds it kinematic and follows. Picking a box up makes you its owner. Only the
-/// owner may sell it, so a box thrown into a sell point is paid once.
+/// owner may sell it, so a box thrown into a sell point is paid once. Two players who grab the same one at the same moment are
+/// both its owner until they hear of each other: if both have sold it by then, the host takes one of the sales back.
 /// A robot that picks a box up only hides it, until the sale removes it. Robots work on the host, so the host becomes the
 /// box's owner and has it hidden everywhere; a robot leaves alone a box in another player's hands.
 /// </summary>
@@ -30,6 +31,14 @@ internal static unsafe partial class Sync
     private static readonly Dictionary<int, NetBox> NetBoxes = new();
     private static readonly Dictionary<nint, NetBox> BoxByPtr = new();
     private static int _boxCounter;
+
+    /// <summary>A box that is gone, and what was in it. By: whose it was then, and who sold it besides.</summary>
+    private sealed record GoneBox(HashSet<byte> By, int Amount, int[] Fields);
+    /// <summary>Host: by their ids. The first it hears of has sold it, as with a carrot (Taken.cs).</summary>
+    private static readonly Dictionary<int, GoneBox> GoneBoxes = new();
+    /// <summary>The box that the game took the carrots out of last: it pays for them and removes the box in the same call.</summary>
+    private static (int id, int amount, int[] fields) _emptied;
+    private static nint _emptyBoxOrig;
     private static nint _spawnBoxAt, _despawnBox, _spawnBoxAtOrig, _despawnBoxOrig, _tryCarryBoxOrig, _trySellBoxOrig,
         _rbSetKinematic, _boxGetByField, _boxSetCarrots;
     private const byte BoxHeld = 1, BoxInRobot = 2; // flags in the stream
@@ -51,6 +60,8 @@ internal static unsafe partial class Sync
             (nint)(delegate* unmanaged<nint, Vec3*, Quat*, int, nint, nint, nint, nint>)&SpawnBoxHook, "WorldService.SpawnCarrotBoxAt");
         _despawnBoxOrig = Hooks.Install(_despawnBox,
             (nint)(delegate* unmanaged<nint, nint, nint, void>)&DespawnBoxHook, "WorldService.DespawnCarrotBox");
+        _emptyBoxOrig = Hooks.Install(Il2Cpp.Method(_boxClass, "RemoveCarrots", 1),
+            (nint)(delegate* unmanaged<nint, nint, nint, int>)&EmptyBoxHook, "CarrotBox.RemoveCarrots");
         _tryCarryBoxOrig = Hooks.Install(Il2Cpp.Method(_inventoryClass, "TryCarryBox", 2),
             (nint)(delegate* unmanaged<nint, nint, byte, nint, byte>)&TryCarryBoxHook, "Inventory.TryCarryBox");
         _completeSaleOrig = Hooks.Install(Il2Cpp.Method(_worldServiceClass, "CompleteSale", 1),
@@ -78,6 +89,7 @@ internal static unsafe partial class Sync
         var nb = new NetBox { Id = id, Owner = owner, Handle = Il2Cpp.Pin(box) };
         NetBoxes[id] = nb;
         BoxByPtr[box] = nb;
+        GoneBoxes.Remove(id); // another one, of someone who got the number of a player who left
         if (owner != MyId) SetKinematic(box, true);
         return nb;
     }
@@ -128,6 +140,15 @@ internal static unsafe partial class Sync
         return box;
     }
 
+    /// <summary>How every sale of a box begins: thrown into a sell point, out of a player's hands or out of a robot's.</summary>
+    [UnmanagedCallersOnly]
+    private static int EmptyBoxHook(nint self, nint byField, nint method) // byField: where the carrots go, by reference
+    {
+        try { if (_net != null && BoxByPtr.TryGetValue(self, out var nb)) _emptied = (nb.Id, *(int*)(self + _boxAmountOff), ByField(self)); }
+        catch (Exception e) { Log.Error("CarrotBox.RemoveCarrots hook", e); }
+        return ((delegate* unmanaged<nint, nint, nint, int>)_emptyBoxOrig)(self, byField, method);
+    }
+
     [UnmanagedCallersOnly]
     private static void DespawnBoxHook(nint self, nint box, nint method)
     {
@@ -136,8 +157,12 @@ internal static unsafe partial class Sync
             if (box != 0 && BoxByPtr.TryGetValue(box, out var nb))
             {
                 int id = nb.Id;
+                bool sold = _emptied.id == id && _emptied.amount > 0;
+                if (sold) BoxGone(id, MyId, _emptied.amount, _emptied.fields);
+                else BoxGone(id, MyId, *(int*)(box + _boxAmountOff), ByField(box));
+                _emptied = default;
                 Unregister(box);
-                if (!_applyingRemote && _net != null) Send(EvBoxDespawn, w => w.Write(id));
+                if (!_applyingRemote && _net != null) Send(EvBoxDespawn, w => { w.Write(id); w.Write(sold); });
             }
         }
         catch (Exception e) { Log.Error("DespawnCarrotBox hook", e); }
@@ -242,6 +267,20 @@ internal static unsafe partial class Sync
         return ((delegate* unmanaged<nint, nint, nint, byte>)_trySellBoxOrig)(self, box, method);
     }
 
+    private static void BoxGone(int id, byte by, int amount, int[] fields)
+    {
+        if (_net is { IsHost: true }) GoneBoxes[id] = new GoneBox([by], amount, fields);
+    }
+
+    /// <summary>Host: this player sold a box that was gone already, and nobody had told them yet.</summary>
+    private static void BoxSoldTwice(byte player, int id, GoneBox gone)
+    {
+        Log.Info($"box {id:X}: player {player} sold it as well: {gone.Amount} carrots are paid back");
+        float price = CarrotPrice();
+        for (int f = 0; f < gone.Fields.Length; f++) if (gone.Fields[f] is > 0 and var n) Unsell(f, price * n, n);
+        if (gone.Amount - gone.Fields.Sum() is > 0 and var ofNone) Unsell(-1, price * ofNone, ofNone);
+    }
+
     private static nint _completeSaleOrig;
 
     private static double LocalCoins()
@@ -298,7 +337,7 @@ internal static unsafe partial class Sync
         });
     }
 
-    private static bool ApplyBoxEvent(Ev kind, BinaryReader r)
+    private static bool ApplyBoxEvent(byte origin, Ev kind, BinaryReader r)
     {
         switch (kind)
         {
@@ -326,9 +365,19 @@ internal static unsafe partial class Sync
             case EvBoxDespawn:
             {
                 int id = r.ReadInt32();
-                if (!NetBoxes.TryGetValue(id, out var nb)) { Log.Warn($"box {id:X}: despawn of unknown box"); return true; }
+                bool sold = r.ReadBoolean();
+                if (!NetBoxes.TryGetValue(id, out var nb))
+                {
+                    if (!GoneBoxes.TryGetValue(id, out var gone)) Log.Warn($"box {id:X}: despawn of unknown box");
+                    else if (sold && gone.By.Add(origin)) BoxSoldTwice(origin, id, gone);
+                    return true;
+                }
                 var box = Il2Cpp.Target(nb.Handle);
-                if (Unity.Alive(box)) ReleaseFromHands(box);
+                if (Unity.Alive(box))
+                {
+                    BoxGone(id, origin, *(int*)(box + _boxAmountOff), ByField(box));
+                    ReleaseFromHands(box);
+                }
                 Unregister(box);
                 var world = Il2Cpp.Invoke(_gameGetWorld, 0);
                 if (world != 0 && Unity.Alive(box)) Il2Cpp.Invoke(_despawnBox, world, box);

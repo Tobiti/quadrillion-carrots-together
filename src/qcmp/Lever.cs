@@ -39,7 +39,14 @@ internal static unsafe partial class Sync
     private static int ReplantLostHook(nint self, nint method)
     {
         _leverPlanted = 0;
-        try { if (_net is not { IsHost: false }) _carriedByOthers = CarriedByOthers(); }
+        try
+        {
+            if (_net is not { IsHost: false })
+            {
+                SettleUnreported();
+                _carriedByOthers = CarriedByOthers();
+            }
+        }
         catch (Exception e) { Log.Error("ReplantLostCarrots hook", e); return 0; } // rather none than some of them twice
         try { _leverPlanted = ((delegate* unmanaged<nint, nint, int>)_replantLostOrig)(self, method); }
         finally { _carriedByOthers = null; }
@@ -75,7 +82,11 @@ internal static unsafe partial class Sync
     /// counted it: something picked up a moment later is in the ground again.</summary>
     private static void OthersNeedThisWorld()
     {
+        // Nobody will hear any more that they were too late for a carrot. What was paid twice until now goes back all the same.
+        foreach (var player in Late.Select(l => l.Player).Distinct().ToList()) SettleLate(player);
+        float owed = _coinsOwed;
         ForgetLooseCarrots(); // carrots followed until now may be planted again
+        _coinsOwed = owed;
         var inWorld = OtherPlayers();
         // The copy with the higher revision counts. A player's own goes up by one with every change, far behind the time in ms.
         foreach (var p in inWorld)

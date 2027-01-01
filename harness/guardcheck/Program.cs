@@ -58,7 +58,7 @@ Message[] events =
     new(60, "CarrotBlast", Who.Anyone, w => w.T("Carrots").Vec().F(6).F(2).F(2).F(1).Any(float.PositiveInfinity)),
     new(61, "CarrotTaken", Who.Anyone, w => w.T("Carrots").I(81234).I(7).F(1.5f)),
     new(62, "BoxSpawn", Who.Anyone, w => w.I(w.Me << 24 | 17).Vec().Rot().I(250).S(3).I(100).I(0).I(150)),
-    new(63, "BoxDespawn", Who.Anyone, w => w.I(2 << 24 | 17)),
+    new(63, "BoxDespawn", Who.Anyone, w => w.I(2 << 24 | 17).B(1)),
     new(64, "BoxOwner", Who.Anyone, w => w.I(3 << 24 | 17).Self().I(250).S(1).I(250).B(1)),
     new(65, "BoxTable", Who.Host, w => w.S(2).I(1).B(0).Vec().I(2 << 24 | 1).B(2).Vec()),
     new(66, "RobotPurchased", Who.Anyone, w => w.T(Id)),
@@ -87,7 +87,7 @@ Message[] events =
     new(89, "LootTaken", Who.Anyone, w => w.S(2).I(-1000).I(7).I(-1001).I(-1)),
     new(93, "LootMoved", Who.Anyone, w => w.S(2).I(-1000).Vec().Rot().F(1.1f).I(7).I(-5000).Vec().Rot().F(1.1f).I(-1)),
     new(94, "CarrotLate", Who.Host, w => w.I(12).I(7)),
-    new(95, "CarrotUnsold", Who.Anyone, w => w.I(7)),
+    new(95, "CarrotUnsold", Who.Anyone, w => w.I(7).I(12)),
     new(90, "options", Who.Anyone, w => w.Raw(24)) { Least = 1 },
     new(91, "emotes", Who.Anyone, w => w.Raw(24)) { Least = 1 },
     new(92, "messages of mods", Who.Anyone, w => w.Raw(24)) { Least = 1 },
@@ -144,7 +144,7 @@ bool Event(byte from, byte kind, Action<W> body) => Guard.Event(from, new Messag
 Check(!Guard.Event(2, []) && !Guard.Stream(2, []), "an empty message is refused");
 Check(!Event(2, 2, w => w.I(3).I(-5)) && !Event(2, 2, w => w.I(3).I(int.MaxValue)), "carrots sold: not less than one, not enough to overflow");
 Check(!Event(2, 4, w => w.T("Carrots").I(int.MaxValue).I(1).B(0)) && !Event(2, 61, w => w.T("Carrots").I(-1).I(7).F(0)), "impossible carrot numbers");
-Check(Event(2, 61, w => w.T("Carrots").I(81234).I(-1).F(0)) && !Event(2, 61, w => w.T("Carrots").I(81234).I(7).F(-1)) && !Event(2, 95, w => w.I(int.MaxValue)),
+Check(Event(2, 61, w => w.T("Carrots").I(81234).I(-1).F(0)) && !Event(2, 61, w => w.T("Carrots").I(81234).I(7).F(-1)) && !Event(2, 95, w => w.I(int.MaxValue).I(1)) && !Event(2, 95, w => w.I(7).I(0)),
     "a carrot sold for less than nothing, one of a field that can't be");
 Check(!Event(2, 89, w => w.S(1).I(81234).I(7)) && !Event(2, 89, w => w.S(1).I(-1).I(7)) && !Event(2, 89, w => w.S(1).I(int.MinValue).I(7)), "ids the boss's carrots don't have");
 Check(!Event(2, 60, w => w.T("Carrots").Vec().F(5000).F(2).F(2).F(1).F(1000)) && !Event(2, 73, w => w.Vec().Vec().F(5000).B(1)), "a blast over the whole world");

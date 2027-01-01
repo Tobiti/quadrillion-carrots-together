@@ -143,6 +143,7 @@ internal static unsafe partial class Sync
         EventsSent++;
         if (kind == Ev.CoinsDelta && BitConverter.ToSingle(payload, 1) is < 0 and var paid) CoinsPaid -= paid;
         NoteDeed(kind, payload);
+        if (ChangesInventory(kind)) _nextInvCheckMs = 0;
     }
 
     [UnmanagedCallersOnly]
@@ -436,6 +437,7 @@ internal static unsafe partial class Sync
                         case "sim_queue_kb": UdpTransport.SimQueueKb = prop.Value.GetInt32(); break;
                         case "bundles": Net.Bundles = prop.Value.GetBoolean(); break;
                         case "join_pad_kb": JoinPadKb = prop.Value.GetInt32(); break;
+                        case "hold_reports": HoldReports = prop.Value.GetBoolean(); break;
                         case "save_slow_ms": Saves.SlowMs = prop.Value.GetInt32(); break;
                     }
                 w.WriteBoolean("auto_join", Mod.AutoJoin);

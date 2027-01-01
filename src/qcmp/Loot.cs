@@ -251,6 +251,7 @@ internal static unsafe partial class Sync
             else if (ready.Contains(l.Manager)) taken.Add((pid, l.Field));
         }
         foreach (var (pid, _) in taken) Loot.Remove(pid);
+        _tookSinceReport |= taken.Count > 0;
         PlaceLoot(place, lying);
         TellTaken(taken, LootSharers());
         TellMoved(moved);
@@ -335,6 +336,7 @@ internal static unsafe partial class Sync
                 RemoveLoot(taken.Select(t => t.pid).ToHashSet());
                 if (!_net!.IsHost) break; // too late: gone here as well, the host has heard of that and answers
                 TellTaken(taken, LootSharers().Where(id => id != origin));
+                foreach (var (pid, field) in taken) NowInBagOf(origin, "", pid, field);
                 foreach (var (_, field) in tooLate) TooLate(origin, field, 0);
                 break;
             }
