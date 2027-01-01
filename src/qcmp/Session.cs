@@ -349,13 +349,16 @@ internal static class Session
         }
     }
 
+    /// <summary>What went wrong with a file, in Windows' own words: .NET's are left out of the mod (UseSystemResourceKeys).</summary>
+    private static string Why(Exception e) => (e.HResult & 0xFFFF0000) == 0x80070000 ? new System.ComponentModel.Win32Exception(e.HResult & 0xFFFF).Message : e.Message;
+
     /// <summary>A copy of the world from before friends come in. Not of a friend's world that goes on here after they left: that isn't
     /// the player's own, and the next one they join replaces it.</summary>
     private static void CopyTick()
     {
         if (State != Phase.Hosting || _clientWorld || !Mod.InGameplay) return;
         if (WorldCopies.Tick(Mod.WorldSavePath, Path.Combine(Mod.PlayerDataDir, "world-copies")) is not { } problem) return;
-        LastError = Trf($"Your world couldn't be copied as a backup ({problem.Message}) You can play on: the game saves it as always.");
+        LastError = Trf($"Your world couldn't be copied as a backup ({Why(problem)}) You can play on: the game saves it as always.");
         Chat.Notice(LastError); // the Multiplayer screen shows it too
     }
 

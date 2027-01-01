@@ -52,11 +52,14 @@ def test_copies(keep: bool = False) -> bool:
         # 2. Hosting that world again: a copy with what belongs to the others.
         _kill_proc(cp)
         _kill_proc(hp)
+        saved = files(game)
         hp, h = _start_host(fresh=False)
         ok &= _check(bool(_wait(lambda: len(copies()) == 2, 40)), f"hosting again: a second copy ({_mp(h).get('world_copy')})")
         copy = copies()[-1]
-        ok &= _check(files(copy) == {n: d for n, d in files(game).items() if n in files(copy)} and [n[:13] for n in sorted(files(copy))] == ["World.bin", "qcmp-players-"],
-                     f"both files, the same as in the save: {sorted(files(copy))}")
+        # The game saves as soon as it goes on with a world. Either save will do, but both files of the same one.
+        held = files(copy)
+        ok &= _check(held in [{n: d for n, d in save_.items() if n in held} for save_ in (saved, files(game))] and [n[:13] for n in sorted(held)] == ["World.bin", "qcmp-players-"],
+                     f"both files, the same as in the save: {sorted(held)}")
         then = seen(h)
         _log(f"coins, sold, carrots, keys: {then}")
         cp, c = _start_client()
@@ -70,7 +73,7 @@ def test_copies(keep: bool = False) -> bool:
         for _ in range(5):
             h.call("earn", amount=1)
             save(h)
-        ok &= _check(bool(_wait(lambda: of_client() == {"carrots": 7, "keys": 2})) and all(a != b for a, b in zip(seen(h), then)), f"changed and saved: {seen(h)}")
+        ok &= _check(bool(_wait(lambda: of_client() == {"carrots": 7, "keys": 2})) and all(a != b for a, b in zip(seen(h)[:4], then)), f"changed and saved: {seen(h)}")
         older = [p.read_bytes() for p in (saves / "recovery" / "Game" / "World.bin").glob("*.bak")]
         ok &= _check(len(older) == 3 and files(copy)["World.bin"] not in older, f"the game's {len(older)} older states are all from after the copy")
         guest = qc.RUNS / "client" / "saves" / "world-copies"
@@ -98,7 +101,7 @@ def test_copies(keep: bool = False) -> bool:
         folder.write_text("a file where the folder should be")
         hp, h = _start_host(fresh=False)
         told = lambda: any("couldn't be copied" in ln["text"] for ln in _chat(h).get("lines", []))
-        ok &= _check(bool(_wait(told, 60)) and "couldn't be copied" in _mp(h)["error"], f"the host is told: {_mp(h)['error']}")
+        ok &= _check(bool(_wait(told, 60)) and "couldn't be copied" in _mp(h)["error"] and "IO_" not in _mp(h)["error"], f"the host is told: {_mp(h)['error']}")
         cp, c = _start_client()
         ok &= _check(_inv(c)["carrots"] == 7, "and hosts as always")
     except Exception as e:  # noqa: BLE001
