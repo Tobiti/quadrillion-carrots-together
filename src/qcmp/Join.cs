@@ -279,6 +279,7 @@ internal static unsafe partial class Sync
                 Log.Info($"join: world loaded after {NowMs - _joinStartMs} ms, replaying {_buffered.Count} buffered events");
                 _join = JoinState.Idle;
                 JoinStatus = "joined";
+                try { FlyingIsTheirs(); } catch (Exception e) { Log.Error("join: carrots in the air", e); }
                 Mod.StepAside();
                 foreach (var (o, p) in _buffered)
                     try { ApplyEvent(o, p); }
@@ -340,6 +341,8 @@ internal static unsafe partial class Sync
     [UnmanagedCallersOnly]
     private static void CaptureWorldSaveHook(nint self, nint save, nint pose, nint method) // pose: Pose?, by reference
     {
+        try { TakeTold(); } // it goes without what the others have taken
+        catch (Exception e) { Log.Error("CaptureWorldSave pre", e); }
         ((delegate* unmanaged<nint, nint, nint, nint, void>)_captureWorldOrig)(self, save, pose, method);
         try
         {
@@ -398,7 +401,7 @@ internal static unsafe partial class Sync
         }
     }
 
-    // The world travels Brotli-compressed (protocol 4).
+    // The world travels Brotli-compressed.
     private static byte[] Compress(byte[] raw)
     {
         var ms = new MemoryStream();
@@ -438,15 +441,12 @@ internal static unsafe partial class Sync
                     peer.AsksWorld = true;
                     peer.HasWorld = peer.SharesLoot = false; // it left the one it had
                     if (WorldReady()) ReleaseHeldBy(id => id == origin);
-                    if (r.BaseStream.Position < r.BaseStream.Length)
-                    {
-                        // A copied QCMP folder has the same id: while both are here, the second one gets an inventory of its own.
-                        var pid = Chat.Trim(r.ReadString(), 64);
-                        // One that has gone quiet is this player's own connection from before a crash: it only ends after Net.TimeoutMs.
-                        // shortcut: a copy that freezes for 5 s just then counts as gone, until ids are tied to a PC.
-                        bool taken = _net.Peers.Values.Any(p => p.Id != origin && NowMs - p.LastHeardMs < 5000 && p.PlayerId == pid);
-                        peer.PlayerId = taken ? $"{pid}-{origin}" : pid;
-                    }
+                    // A copied QCMP folder has the same id: while both are here, the second one gets an inventory of its own.
+                    var pid = Chat.Trim(r.ReadString(), 64);
+                    // One that has gone quiet is this player's own connection from before a crash: it only ends after Net.TimeoutMs.
+                    // shortcut: a copy that freezes for 5 s just then counts as gone, until ids are tied to a PC.
+                    bool taken = _net.Peers.Values.Any(p => p.Id != origin && NowMs - p.LastHeardMs < 5000 && p.PlayerId == pid);
+                    peer.PlayerId = taken ? $"{pid}-{origin}" : pid;
                     Log.Info($"join: player {origin} wants the world");
                 }
                 return true;

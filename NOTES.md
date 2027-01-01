@@ -26,6 +26,12 @@ is game-derived and stays out of the repository.
 
 ## Movers (robots, mandragoras, boxes, flying carrots), merged 2026-12-07
 - Unreliable `MsgType.Stream=20` (host relays) carries poses: sub-types 1 boxes, 2 robots, 3 creatures. Movers events use ids 60-79.
+- How they are written is in Poses.cs (linkcheck reads them back): a rotation in 6 bytes. What a robot plays and carries goes
+  along for half a second after it changed and then once a second, and so does a creature's id (random and longer than the rest):
+  a client waits up to a second for the id of one it doesn't know. While someone is still loading, everything is in each packet.
+- What goes to one player, or from a player to the host, in one frame goes out as one packet (`MsgType.Bundle=21`, Bundle.cs):
+  with many friends nearly all that a host sends is what it passes on from the others. `Net.Frame()` in Mod.Tick is that frame. A
+  new message needs nothing for it. Only a player's first Hello and the answers to strangers go alone.
 - Boxes get net ids `(creator << 24) | counter`; the carrier owns and streams the pose, others hold it kinematic. A sale sets `Coins.Value` directly, so `WorldService.CompleteSale` sends the coin delta.
 - Robots are keyed by Fnv32(SaveId); clients skip `Robot.Update/LateUpdate`, disable the NavMeshAgent and replay two animator layers.
 - Mandragoras: `WorldService._mandragoras` stays empty in this build; the live ones are the `Actor` of `_mandragoraSpawns` entries (key = save id, `runtime/<guid>`, random per machine). A connected client skips `WorldService.SpawnMandragoras` and creates the host's creatures with `SpawnMandragora(pos, GetClosestSpawnArea(pos), id)` from the stream. The game only activates creatures within 90 m of its own player, so the host makes `Character.get_position` answer with another player's place while a creature near them thinks (PlayerPlace.cs, Creatures.cs).
@@ -41,8 +47,7 @@ is game-derived and stays out of the repository.
   CarrotManagerBurst read, build 27552034), keeps it from the air to the chunk and back, and saves loose carrots without it.
   So a joiner empties `DroppedCarrots` and `PendingDrops` of the world it got and asks for the list. Each game compares five times a
   second which of the ids it still has; gone = picked up here, the host grants or refuses it, a refused one leaves the inventory
-  again. The options packet (90) says at its end that the host shares (1.0.2.1 had a setting for it); 1.0.2 doesn't read that and
-  never asks, so its hits still go through `EvBossLoot`.
+  again.
 - Lever for lost carrots (Lever.cs): `WorldService.ReplantLostCarrots` plants what lies around, then the cargo of boxes and
   robots, then what is missing (`Pulled` - sold - pending sales - `GetCarrotCargoByField` - lying), then dead mandragoras. The
   others' carrots are added to that cargo. A carrot that is planted again can't be told by the carrot check, so the host drops
@@ -52,9 +57,18 @@ is game-derived and stays out of the repository.
   it gets the end of the host's sales as events (Join.cs).
 - Drones: the game ships no `DroneSwarm` (not in the scene, not in loaded assets; only a `Robot_Drone` CollectorDrone prefab), so there is nothing to sync.
 
+## Other versions
+- A game says its protocol number first: in `Hello`, and on Steam in the lobby's `proto`. With another one the host answers
+  `Reject`: its own number and its version in words. All versions so far show that text ("... has multiplayer mod version X ..."),
+  so X also says where the version is from: an original 1.0.2 tells its player to run "the newest QCMP-Setup.exe", and that one
+  brings the original again. 1.0.2 to 1.0.2.2 take anything behind the version for a list of mods.
+- This fork's numbers start at 101, the original had 17 in 1.0.2. Who is in the same version but may not come in (password, other
+  mods, removed, full) gets `TurnedAway` with the reason.
+- Files: only OldFiles.cs knows the forms of older versions. It rewrites a file the first time it is read and keeps the old one
+  beside it (`qcmp-players-<run>.json.<time>.old`). That one is the only file that changed since 1.0.2.
 
 ## Production audit (2026-12-07)
-- Reconnects: Welcome carries a random host session id (protocol 2). A client that lost the host (timeout, host `Reset` for
+- Reconnects: Welcome carries a random host session id. A client that lost the host (timeout, host `Reset` for
   unknown senders, or the host's Bye) keeps playing, says Hello every second, and when welcomed again goes back to the main
   menu (`StateService.LoadMenu`) and reloads the host's world, because events from the gap are lost both ways.
   A player who goes to the main menu leaves the session (Session.Tick). With role = client in qcmp.ini the world is
@@ -98,12 +112,28 @@ is game-derived and stays out of the repository.
   carrot is only launched. The mod follows such carrots (`FollowCarrot`) and tells the others once it's clear.
 - `CarrotBitSet._chunks` is now `Dictionary<int, Chunk>` with `Chunk { ulong[] Words; bool Shared }` (was `ulong[]`).
   `ReadBitSet` compares what it reads with the set's count and turns the check off when they differ.
-- Not handled: a carrot that rolls into a sell point in one game only is put back there by the check (and can be sold
-  again), as each game simulates the rolling itself.
+- Each game simulates the rolling and flying itself, so a carrot can get into a sell point in one game only, or in several.
+  One game may sell it, whoever dug it up or touched it last (the others have it in `FlungElsewhere`), and it tells the
+  others at once (`CarrotSold`, CarrotSales.cs): the check would put it back, to be sold again.
+- Two players who take the same carrot before they hear of each other (bag, robot, blast, sell point): `CarrotTaken` says who
+  took it and what it was sold for, and the host's record `GoneForAll` says who was first (Taken.cs). The other one's game gives
+  one of that field back (`CarrotLate`): out of the bag, or, when it is sold or in a box by then, its coins and one of the field's
+  count (`CarrotUnsold`). All carrots of a field are worth the same, so it needn't be that very one.
+- A client's bag report must come after what it took (`StoreInventory` tells that first), or the host would store a carrot it
+  is about to refuse. `PlayerInv.LateSeen` says which refusals a report already goes without.
+- `Field.AddCollect` cuts off at the field's total, and `Field.Update` only counts the shown number up: hence `SoldOver` and
+  `CountUnsold`.
+- Not settled: a box that two players grab and sell within the delay.
+- The game sells in one more place: a moving carrot below `WorldService.RespawnPlaneHeight` is paid and removed
+  (`CullInteractiveCarrots`, every frame, without `TrySellDynamicCarrot`). Elsewhere than in the game that may sell it, it
+  lies down there for 10 s (`Fallen`): if nobody told of it by then, the host is paid for it.
 - `Chunk.LooseCount` is right for every carrot that lies around, with an id or without (checked on 8000 of them after
   random rounds): `LooseChunks` skips the chunks that have none, nineteen in twenty. Only the carrot check looks everywhere.
 - Every pickup of a lying carrot, by a robot too, runs `SaveDugUpCarrot` (hooked). Robots also take carrots out of the air:
-  then only `Robot.CollectCarrot(field)` runs, so `RobotAirTick` looks which one is gone.
+  then only `Robot.CollectCarrot(field)` runs, so `AirTick` looks which one is gone. A sell point that was just bought does the
+  same for a few seconds, only in the buyer's game (`VacuumIntoSellPoint`), even to one that was launched in that very frame.
+- The boss heals by eating carrots, without `SaveDugUpCarrot`, but only those of its own field. None are planted there: they
+  all came out of it and are shared by id (Loot.cs).
 - Between a blast and the launch (`WaitingToLaunch`) a carrot is neither in a chunk nor in `_interactableCarrots`. It isn't
   gone: whoever asks what moves (`LooseMoving`) gets it too.
 - Making a hook live stops all threads of the game, 45 ms each time: at the start they all wait for `Hooks.GoLive`,

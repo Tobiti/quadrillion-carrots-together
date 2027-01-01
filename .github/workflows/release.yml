@@ -50,6 +50,8 @@ jobs:
           open("release-notes.md", "w", encoding="utf-8").write(notes)
           ref = os.environ["GITHUB_REF"]
           tag = ref[len("refs/tags/"):] if ref.startswith("refs/tags/") else "v" + version
+          if tag != "v" + version:  # or the setups would offer this version as a newer one for ever
+              raise SystemExit(f"the tag is {tag}, but VERSION says {version}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"tag={tag}\nversion={version}\n")
 

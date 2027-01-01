@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -79,6 +80,14 @@ def build() -> None:
 def mod_version() -> str:
     """The release version, from the VERSION file (the builds read the same file)."""
     return (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+
+
+def repository() -> str:
+    """OWNER/NAME on GitHub, from the REPOSITORY file: whose build this is, and where its setup looks for newer versions."""
+    name = (ROOT / "REPOSITORY").read_text(encoding="utf-8").strip()
+    if not re.fullmatch(r"[A-Za-z0-9-]+/[\w.-]+", name, re.ASCII):
+        raise ValueError(f"REPOSITORY should be one line, OWNER/NAME on GitHub: {name!r}")
+    return name
 
 
 def deploy() -> None:
@@ -180,8 +189,11 @@ def mod_zip() -> Path:
             raise FileNotFoundError(f"{src} missing: run build first")
     with zipfile.ZipFile(PACKAGE, "w", zipfile.ZIP_DEFLATED) as z:
         for name, src in files.items():
-            if name == "QCMP-INSTALL.txt":  # the version goes in its title
+            if name == "QCMP-INSTALL.txt":  # the version goes in its title, and a fork says that it is one
                 text = src.read_text(encoding="utf-8").replace("(QCMP)\n=", f"(QCMP) {mod_version()}\n=", 1)
+                home = f"https://github.com/{repository()}"
+                if home not in text:
+                    text = text.replace("Copyright (c) 2026 ImRyuma.\n", f"Copyright (c) 2026 ImRyuma.\nThis version is from a fork of it, under the same license: {home}\n", 1)
                 z.writestr(name, text.replace("\n", "\r\n"))
             else:
                 z.write(src, name)
@@ -439,23 +451,27 @@ def _common_lock_path() -> str:
 # afterwards; OFFLINE_TESTS need no game at all.
 SHARED_TESTS = ["presence", "economy", "carrots", "tool", "join", "world", "popup", "interactables", "paytwice", "avatar", "inventory",
                 "purchases", "flight", "boxes", "boxjoin", "robots", "robotcarry", "robotcollect", "propeller", "beacon",
-                "elevator", "elevatorjoin", "hatch", "explosion", "blastpickup", "drops", "fieldsettle", "settlebig", "pause",
+                "elevator", "elevatorjoin", "hatch", "explosion", "blastpickup", "buysellpoint", "drops", "fieldsettle", "settlebig", "pause",
                 "robotbox", "creatures", "creaturesfar", "expansion", "objectives", "boss", "bossloot", "chat", "tweaks", "emotes", "bigjoin", "reconnect"]  # reconnect stops the hosting: keep it last
-OWN_LAUNCH_TESTS = ["trio", "safety", "ipjoin", "door", "menu", "looks", "toughness", "ownbody", "mods", "modemotes", "content", "worlds", "lever", "race", "handover", "robotrest", "alone", "bossjoin", "lang"]
-OFFLINE_TESTS = ["install", "setup"]
+OWN_LAUNCH_TESTS = ["trio", "safety", "ipjoin", "door", "menu", "looks", "toughness", "ownbody", "mods", "modemotes", "content", "worlds", "lever", "race", "handover", "robotrest", "alone", "soldonce", "takenonce", "bossjoin", "lang"]
+OFFLINE_TESTS = ["install", "setup", "setupover"]
 GAME_TESTS = SHARED_TESTS + OWN_LAUNCH_TESTS
 
 
 def suite(names: list[str] | None, build_first: bool) -> bool:
     """Build (optional), deploy once, then every test in one python process: the game is launched once as host and
-    once as client for all the shared tests. Writes runs/suite-*/console.log and summary.txt."""
+    once as client for all the shared tests. Writes runs/suite-*/console.log and summary.txt. With nothing but OFFLINE_TESTS
+    the game's folder stays as it is."""
     out = RUNS / ("suite-" + time.strftime("%Y%m%d-%H%M%S"))
     out.mkdir(parents=True, exist_ok=True)
-    refuse_if_playing()
+    in_game = not names or not set(names) <= set(OFFLINE_TESTS)
+    if in_game:
+        refuse_if_playing()
     with test_lock("suite"):
         if build_first:
             build()
-        deploy()
+        if in_game:
+            deploy()
         env = dict(os.environ, QC_LOCK_HELD="1", QC_SHARED="1", PYTHONUNBUFFERED="1")
         code = ("import sys, tests; sys.exit(0 if tests.test_all(names=" + repr(names or None) + ") else 1)")
         log = out / "console.log"

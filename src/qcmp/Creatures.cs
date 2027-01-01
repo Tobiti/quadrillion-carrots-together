@@ -421,45 +421,36 @@ internal static unsafe partial class Sync
     }
 
     private static float _nextWakeForOthers;
+    private static uint _creatureTurn;
 
     /// <summary>Host: to each player, the 16 creatures closest to them (what fits in one packet).</summary>
     private static void StreamCreaturesTo(List<(nint id, nint m)> live)
     {
         if (live.Count == 0) return;
-        var packed = new Dictionary<nint, byte[]>();
+        _creatureTurn++;
+        var poses = new Dictionary<nint, CreaturePose>();
         var places = live.ConvertAll(c => (c.id, c.m, pos: Pos(c.m)));
         foreach (var (peer, at) in OtherPlayers())
         {
-            var near = places.Where(c => c.pos.DistanceTo(at) < CreatureReleaseDistance + 10f).OrderBy(c => c.pos.DistanceTo(at)).Take(16).ToList();
-            if (near.Count == 0) continue;
-            var ms = new MemoryStream();
-            using (var w = new BinaryWriter(ms))
-            {
-                w.Write(StreamCreatures);
-                w.Write((ushort)near.Count);
-                foreach (var c in near)
-                {
-                    if (!packed.TryGetValue(c.m, out var bytes)) packed[c.m] = bytes = PackCreature(c.id, c.m, c.pos);
-                    w.Write(bytes);
-                }
-            }
-            _net!.SendStreamTo(peer, ms.ToArray());
+            var near = places.Where(c => c.pos.DistanceTo(at) < CreatureReleaseDistance + 10f).OrderBy(c => c.pos.DistanceTo(at)).Take(16)
+                .Select(c => poses.TryGetValue(c.m, out var pose) ? pose : poses[c.m] = PoseOfCreature(c.id, c.m, c.pos)).ToList();
+            foreach (var packet in Poses.Packets(StreamCreatures, near, 16, static (c, w) => c.Write(w))) _net!.SendStreamTo(peer, packet);
         }
     }
 
-    private static byte[] PackCreature(nint id, nint m, Vec3 pos)
+    private static CreaturePose PoseOfCreature(nint id, nint m, Vec3 pos)
     {
-        var ms = new MemoryStream();
-        using var w = new BinaryWriter(ms);
-        var q = Unity.GetRotation(Unity.ComponentTransform(m));
-        w.Write(Il2Cpp.ReadString(id) ?? "");
-        w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z); w.Write(q.X); w.Write(q.Y); w.Write(q.Z); w.Write(q.W);
+        uint key = Fnv32(Il2Cpp.Chars(id));
+        // Its id is longer than all the rest. So that goes along once a second, not for all of them at the same time.
+        bool named = (key + _creatureTurn) % 10 == 0 || Unity.RealTime < _newcomerUntil;
         var anim = *(nint*)(m + _mandraAnimatorOff);
         var (h, nt) = anim != 0 && Unity.Alive(anim) ? AnimState(anim, 0) : (0, 0f);
-        w.Write(h); w.Write(nt);
-        w.Write((byte)((*(byte*)(m + _mandraSleepingOff) != 0 ? 1 : 0) | (*(byte*)(m + _mandraDeadOff) != 0 ? 2 : 0)));
-        return ms.ToArray();
+        return new(key, named ? Il2Cpp.ReadString(id) : null, pos, Unity.GetRotation(Unity.ComponentTransform(m)), h, nt,
+            (byte)((*(byte*)(m + _mandraSleepingOff) != 0 ? 1 : 0) | (*(byte*)(m + _mandraDeadOff) != 0 ? 2 : 0)));
     }
+
+    /// <summary>Client: the ids of the creatures that the host told of, by what it calls them in between.</summary>
+    private static readonly Dictionary<uint, string> CreatureIds = new();
 
     private static void OnCreatureStream(byte origin, BinaryReader r)
     {
@@ -469,11 +460,9 @@ internal static unsafe partial class Sync
         HashSet<string>? known = null;
         for (int i = 0; i < n; i++)
         {
-            var id = r.ReadString();
-            var pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
-            var q = new Quat(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
-            int h = r.ReadInt32(); float nt = r.ReadSingle();
-            byte flags = r.ReadByte();
+            var (key, named, pos, q, h, nt, flags) = CreaturePose.Read(r);
+            if (named != null) CreatureIds[key] = named;
+            if (!CreatureIds.TryGetValue(key, out var id)) continue; // new to us: its id comes within a second
             if (CaughtLately(id)) continue; // sent before the host heard of the catch
             live ??= LiveMandragoras().ToDictionary(kv => kv.Key, kv => kv.Value);
             if (!live.TryGetValue(id, out var m))

@@ -6,6 +6,8 @@ internal static class Log
 {
     private static readonly object Gate = new();
     private static StreamWriter? _writer;
+    /// <summary>The log of this start, "" = there is none (yet).</summary>
+    public static string FileName { get; private set; } = "";
 
     public static void Init(string dir, string tag)
     {
@@ -25,6 +27,7 @@ internal static class Log
         {
             AutoFlush = true
         };
+        FileName = path;
         Info($"log started: {path}");
     }
 

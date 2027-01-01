@@ -14,7 +14,7 @@ internal static class Release
     private const int MaxSize = 200 << 20;
 
     /// <summary>Tests put their own server here.</summary>
-    public static string Url = "https://api.github.com/repos/ImRyuma/quadrillion-carrots-together/releases/latest";
+    public static string Url = $"https://api.github.com/repos/{Program.Repository}/releases/latest";
 
     internal sealed record Found(string Version, string Download, string Sha256);
 
@@ -27,7 +27,7 @@ internal static class Release
         return c;
     }
 
-    /// <summary>Null when GitHub can't be reached, or has no version there.</summary>
+    /// <summary>Null when GitHub can't be reached, or what it says is of no use.</summary>
     public static async Task<Found?> Look()
     {
         try
@@ -41,12 +41,19 @@ internal static class Release
                 {
                     var sha = a.GetProperty("digest").GetString() ?? "";
                     if (!sha.StartsWith("sha256:")) throw new InvalidDataException("no checksum for " + Asset);
+                    var from = a.GetProperty("browser_download_url").GetString()!;
+                    if (!Uri.IsWellFormedUriString(from, UriKind.Absolute)) throw new InvalidDataException("no address for " + Asset);
                     Program.Log($"newest version on GitHub: {version}");
-                    return new(version, a.GetProperty("browser_download_url").GetString()!, sha["sha256:".Length..]);
+                    return new(version, from, sha["sha256:".Length..]);
                 }
             throw new InvalidDataException($"version {version} has no {Asset}");
         }
-        catch (Exception e) { Program.Log("no version from GitHub: " + e.Message); return null; }
+        catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            Program.Log($"no version yet at {Url}");
+            return new(Program.Version, "", ""); // so this setup's is the newest
+        }
+        catch (Exception e) { Program.Log($"no version from {Url}: {e.Message}"); return null; }
     }
 
     public static async Task<Package> Download(Found found, Action<float> progress)
@@ -78,8 +85,11 @@ internal static class Release
         catch (Exception e) { Program.Log("download failed: " + e); throw new DownloadFailed(); }
     }
 
-    public static bool Newer(string a, string b) =>
-        System.Version.TryParse(a, out var x) && (!System.Version.TryParse(b, out var y) || x > y);
+    /// <summary>1.0.2 &lt; 1.0.2.1 (a fork's) &lt; 1.0.2.10 &lt; 1.0.3, and 1.0.3.0 is 1.0.3. What is no version is older than any.</summary>
+    public static bool Newer(string a, string b) => Parts(a) > Parts(b);
+
+    private static Version Parts(string version) =>
+        System.Version.TryParse(version, out var v) ? new(v.Major, v.Minor, Math.Max(v.Build, 0), Math.Max(v.Revision, 0)) : new();
 }
 
 internal sealed class DownloadFailed : Exception;

@@ -4,8 +4,7 @@ namespace Qcmp;
 /// Two players who buy, open or feed the same thing at the same moment. Every game acts at once and tells the others
 /// afterwards, so until the message is there both were first: both pay, but the thing is there only once (or both get
 /// what is in it). Each then receives the very event it sent itself. The player with the lower number was first (the host
-/// is 0); the other one takes back what it paid or got. The events are the same as always, so this also works in a game
-/// with players on 1.0.2, who just keep paying twice themselves.
+/// is 0); the other one takes back what it paid or got.
 /// </summary>
 internal static unsafe partial class Sync
 {
@@ -55,7 +54,8 @@ internal static unsafe partial class Sync
     /// <summary>An event of another player, before it is applied: did this player do the same?</summary>
     private static void CheckTwice(byte origin, byte[] payload)
     {
-        if (Deeds.Count == 0 || _net == null || origin >= _net.MyId) return;
+        if (Deeds.Count == 0 || _net == null || origin >= _net.MyId
+            || (Ev)payload[0] is Ev.CarrotDug or Ev.CoinsDelta or Ev.FieldCollect or EvCarrotMoved or EvCarrotTaken) return; // most of what comes in, and never a deed
         foreach (var d in Deeds)
             if (!d.Lost && d.Event.AsSpan().SequenceEqual(payload)) { d.Lost = true; return; }
     }
@@ -85,16 +85,20 @@ internal static unsafe partial class Sync
         if (d.Ultimate < 0) AddTo(*(nint*)(inv + _invUltimateOff), -d.Ultimate);
         else _ultimateToReturn += d.Ultimate;
         float back = -(d.Coins ?? 0);
-        if (back != 0)
-        {
-            var stat = *(nint*)(inv + _invCoinsOff);
-            double v = Math.Max(0, StatFloat(stat) + back - CoveredShortfall(back));
-            Il2Cpp.Invoke(_statFloatSetExact, stat, (nint)(&v));
-            Send(Ev.CoinsDelta, w => w.Write(back));
-        }
+        if (back != 0) CorrectWallet(inv, back);
         PaymentsReturned++;
         Log.Info($"{d.Kind}: another player was first; taken back: coins {back:+0.##;-0.##;0}, keys {-d.Keys:+0;-0;0}, "
             + $"mandragoras {-d.Mandragoras:+0;-0;0}, ultimate points {-d.Ultimate:+0;-0;0}");
+    }
+
+    /// <summary>Coins that this player paid (or got, below zero) for nothing: back into the wallet, in every game. Not with Send:
+    /// nobody bought or sold anything (NoteDeed).</summary>
+    private static void CorrectWallet(nint inv, float back)
+    {
+        var stat = *(nint*)(inv + _invCoinsOff);
+        double v = Math.Max(0, StatFloat(stat) + back - CoveredShortfall(back));
+        Il2Cpp.Invoke(_statFloatSetExact, stat, (nint)(&v));
+        if (_net != null && InHostsWorld) _net.SendEvent(Packet(Ev.CoinsDelta, w => w.Write(back)));
     }
 
     private static void AddTo(nint stat, int n)

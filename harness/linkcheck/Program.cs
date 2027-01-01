@@ -71,7 +71,9 @@ foreach (var (every, ms, loss, most) in new[] { (100, 60, 0.05, 400), (10, 20, 0
     bool Known(Net g) => g.Connected && g.Peers.Count == 3 && Enumerable.Range(0, 4).All(i => i == g.MyId || g.Peers.TryGetValue((byte)i, out var p) && p.Name == "name" + i);
     string Names(Net g) => string.Join(", ", g.Peers.Values.Select(p => $"{p.Id} {p.Name}"));
 
-    // The host is the first to have an id, the friends get theirs in the order they knock.
+    // The host is the first to have an id, the friends get theirs in the order they knock. Without bundles here: in one, the
+    // names come in the same packet as the Welcome.
+    Net.Bundles = false;
     var s = new Session(3) { Delay = (_, type) => type == MsgType.Welcome ? 30 : 0 };
     s.Run(1000);
     Check(s.Games.Skip(1).All(Known), "names that overtake the Welcome: nobody sees themselves as another player: " + Names(s.Games[3]));
@@ -80,6 +82,7 @@ foreach (var (every, ms, loss, most) in new[] { (100, 60, 0.05, 400), (10, 20, 0
     s = new Session(3) { Lose = (to, type) => type == MsgType.Name && Qcmp.Environment.TickCount64 < until };
     s.Run(8000);
     Check(s.Games.Skip(1).All(Known), "names that got lost come again: " + Names(s.Games[3]));
+    Net.Bundles = true;
 
     // The password (Door.cs has its own checks in guardcheck). A host that crashed has forgotten who was in.
     void NewHost(string password) { s.Games[0] = s.Start(0); s.Games[0].Password = password; }
@@ -109,8 +112,11 @@ foreach (var (every, ms, loss, most) in new[] { (100, 60, 0.05, 400), (10, 20, 0
     lock (Log.Errors) Check(Log.Errors.Count == 0, "closing a connection is no error" + string.Concat(Log.Errors.Distinct().Select(e => ": " + e)));
 }
 
+VersionChecks.Run(Check);
+BundleChecks.Run(Check);
+PoseChecks.Run(Check);
+
 // UDP over this PC's own network, where a thread of its own does the sending.
-string hostFrame;
 {
     ulong At(UdpTransport t) => UdpTransport.Address("127.0.0.1", int.Parse(t.Describe(0).Split(':')[^1]));
     var got = new List<int>();
@@ -139,34 +145,28 @@ string hostFrame;
     for (int i = 1; i <= friends; i++) games.Add(new Net(new UdpTransport(0), false, At(line), "name" + i));
     byte[] box = new byte[36];
     (box[0], box[1]) = (1, 1);
-    long ticks = 0, packets = 0;
-    int frames = 0;
     for (int f = 0; f < 180; f++)
     {
         Qcmp.Environment.TickCount64 += 16;
         foreach (var g in games)
         {
-            long t = Stopwatch.GetTimestamp();
+            using var sends = g.Frame();
             g.Pump();
             if (f % 3 == 0) g.SendLocalState(default, 0, 0, 1);
             if (f % 6 == 0) g.SendStream(box);
-            if (!g.IsHost || f < 60) continue;
-            ticks += Stopwatch.GetTimestamp() - t;
-            if (frames++ == 0) packets = g.PacketsOut;
         }
         Thread.Sleep(10);
     }
     var full = games[0];
-    Check(games.All(g => g.Connected && g.Peers.Count == friends && g.Peers.Values.All(p => p.HasState)), $"a host and {friends} friends over UDP: everyone sees everyone");
-    hostFrame = $"a host with {friends} friends over UDP: {ticks * 1000.0 / Stopwatch.Frequency / frames:F2} ms a frame for {(full.PacketsOut - packets) / frames} packets";
+    Check(games.All(g => g.Connected && g.Peers.Count == friends && g.Peers.Values.All(p => p.HasState)) && games.Skip(1).All(g => g.BundlesIn > 0), $"a host and {friends} friends over UDP: everyone sees everyone");
     full.Dispose();
     for (int i = 0; i < 100 && games.Skip(1).Any(g => !g.HostLeft); i++) { Thread.Sleep(5); foreach (var g in games.Skip(1)) g.Pump(); }
     Check(games.Skip(1).All(g => g.HostLeft), "the host stops: its goodbye reaches everyone");
     foreach (var g in games.Skip(1)) g.Dispose();
 }
 
+BundleChecks.Measure(Check);
 Console.WriteLine();
-Console.WriteLine(hostFrame);
 Console.WriteLine("host to 7 players, 30-byte events                    old                      new");
 foreach (var (loss, jitter) in new[] { (0.0, 0), (0.05, 40) })
 {

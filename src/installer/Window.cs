@@ -14,7 +14,8 @@ internal static unsafe class Window
     private const uint Cream = 0xFFF8E9, Ink = 0x2F3B2A, Muted = 0x5F6B55, InkHot = 0x4A5B43, Orange = 0xD9620B, OrangeHot = 0xEE7416, Green = 0xD5E5C3, GreenHot = 0xC3DAAB,
         Off = 0xE4DFD0, OffInk = 0x7D8274, White = 0xFFFFFF, Red = 0xB3261E, Done = 0x2E7D32; // 0xRRGGBB
     private const uint AppDone = 0x8001;
-    private const string Store = "https://store.steampowered.com/app/" + Program.AppId + "/", Repository = "https://github.com/ImRyuma/quadrillion-carrots-together";
+    private const string Store = "https://store.steampowered.com/app/" + Program.AppId + "/";
+    private static readonly string Origin = Program.Fork == null ? "GitHub" : "GitHub: " + Program.Publisher;
     private static readonly (string Code, string Name)[] Spoken = // those of ../qcmp/lang
     [
         ("en", "English"), ("fr", "Français"), ("de", "Deutsch"), ("es", "Español"), ("it", "Italiano"), ("pt", "Português"), ("pl", "Polski"),
@@ -89,7 +90,7 @@ internal static unsafe class Window
         Add(Status, "STATIC", left, x, 412, wide, 98, normal);
         Add(Support, "BUTTON", button, x, 514, wide, 36, normal);
         Add(Unofficial, "STATIC", left, x, 556, wide, 32, tiny);
-        Add(Source, "BUTTON", button, x, 592, 80, 24, link);
+        Add(Source, "BUTTON", button, x, 592, Program.Fork == null ? 80 : 220, 24, link);
         Add(Language, "BUTTON", button, x + wide - 120, 592, 120, 24, small);
         Words();
 
@@ -147,7 +148,7 @@ internal static unsafe class Window
         Text(Remove, Tr("Uninstall"));
         Text(Support, Tr("Support the creators: get the game on Steam"));
         Text(Unofficial, Tr("Unofficial fan mod, not affiliated with the makers of Quadrillion Carrots."));
-        Text(Source, "GitHub");
+        Text(Source, Origin);
         Text(Language, Spoken[Current].Name + " \u25BE");
         Refresh();
         if (_dir == null) Say(Tr("The game wasn't found. Choose the folder with Quadrillion_Carrots.exe."), Red);
@@ -180,8 +181,8 @@ internal static unsafe class Window
         Text(Latest, (_looking ? Tr("Looking for a newer version...") : _newest != null ? Trf($"Latest version: {Target}")
             : Trf($"Couldn't reach GitHub. This setup contains version {Program.Version}.")));
         Text(Folder, _dir ?? "-");
-        Text(Primary, _installed == Target ? Tr("Repair")
-            : _installed is { Length: > 0 } old && Release.Newer(Target, old) ? Trf($"Update to version {Target}") : Trf($"Install version {Target}"));
+        bool any = _installed is { Length: > 0 }, older = any && Release.Newer(Target, _installed!);
+        Text(Primary, older ? Trf($"Update to version {Target}") : !any || Release.Newer(_installed!, Target) ? Trf($"Install version {Target}") : Tr("Repair"));
         Enable(Primary, !_busy && !_looking && _dir != null);
         Enable(Remove, !_busy && _installed != null);
         Enable(Change, !_busy);
@@ -216,7 +217,7 @@ internal static unsafe class Window
     private static void Click(int id)
     {
         if (id == Support) Open(Store);
-        if (id == Source) Open(Repository);
+        if (id == Source) Open("https://github.com/" + Program.Repository);
         if (_busy || id is Support or Source) return;
         if (id >= Languages)
         {

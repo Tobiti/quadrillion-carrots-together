@@ -67,7 +67,7 @@ internal static unsafe partial class Sync
             if (pid >= 0 && _net != null) { if (_applyingRemote) FlungElsewhere.Add((self, pid)); else FlungElsewhere.Remove((self, pid)); }
             // Already dug up: this game takes it off the ground (picks it up, rakes it, sells it...).
             if (before && pid >= 0 && _net != null && !_applyingRemote && _loadingDepth == 0)
-                FollowCarrot(ManagerName(self), pid, _blasting ? Follow.Blast : Follow.Moved);
+                FollowCarrot(ManagerName(self), pid, _blasting ? Follow.Blast : Follow.Moved, fieldId);
             if (!before && _replaying) DugInReplay[(ManagerName(self), pid)] = (fieldId, Unity.RealTime + TellReplay + TellReplayNext * _net!.MyId);
             if (!before && _net != null && !_applyingRemote && _loadingDepth == 0)
             {
@@ -210,7 +210,7 @@ internal static unsafe partial class Sync
         return inv == 0 ? -1 : StatInt(*(nint*)(inv + _invCarrotsOff));
     }
 
-    /// <summary>A planted carrot is about to be knocked out here: hold its CarrotDug until we know whether it went
+    /// <summary>A planted carrot is about to be knocked out here: tell the others once we know whether it went
     /// into the inventory (picked up) or fell on the ground (dropped).</summary>
     private static int BeginPull()
     {
@@ -227,8 +227,10 @@ internal static unsafe partial class Sync
         bool dropped = carrotsBefore < 0 || after <= carrotsBefore;
         foreach (var (name, pid, field) in _pulled)
         {
-            Send(Ev.CarrotDug, w => { w.Write(name); w.Write(pid); w.Write(field); w.Write(dropped ? DugDropped : DugPicked); });
-            if (dropped) { CarrotsDroppedSent++; FollowCarrot(name, pid, Follow.Moved); }
+            if (!dropped) { Took(ManagerByName(name), name, pid, field); continue; }
+            SendDug(name, pid, field, DugDropped);
+            CarrotsDroppedSent++;
+            FollowCarrot(name, pid, Follow.Moved, field);
         }
         _pulled.Clear();
     }
@@ -255,12 +257,19 @@ internal static unsafe partial class Sync
     private static nint _dropToolHandle;
     private static int _dropToolCheckedFrame = -1;
 
-    /// <summary>How a CarrotDug carrot left the ground: picked up by the digger, knocked out to lie there (the others
-    /// knock it out too), launched by a blast (the others' replay of the blast launched it already), or plain (a
-    /// harvest: just gone).</summary>
-    private const byte DugPicked = 0, DugDropped = 1, DugLaunched = 2, DugPlain = 3;
+    /// <summary>Test helper: a tool that picks up what it knocks out.</summary>
+    private static nint PickupTool()
+    {
+        int canPickup = Il2Cpp.FieldOffset(Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "ToolStats"), "CanPickup"), stats = Il2Cpp.FieldOffset(_toolClass, "_stats");
+        return FindAll(_toolClass).FirstOrDefault(t => *(nint*)(t + stats) is not 0 and var s && *(byte*)(s + canPickup) != 0);
+    }
 
-    private static void ApplyCarrotDug(string managerName, int pid, int fieldId, byte how = DugPlain)
+    /// <summary>How a CarrotDug carrot left the ground: knocked out to lie there (the others knock it out too), launched by a
+    /// blast (the others' replay of the blast launched it already), or plain: it is only known to be gone (the check). One that
+    /// someone has now is a CarrotTaken instead (Taken.cs).</summary>
+    private const byte DugDropped = 1, DugLaunched = 2, DugPlain = 3;
+
+    private static void ApplyCarrotDug(string managerName, int pid, int fieldId, byte how = DugPlain, byte origin = byte.MaxValue)
     {
         // Launched by a blast, and the replay of it here left it in the ground (it had taken less damage here): knock
         // it out now. If the blast picked it up, a CarrotTaken follows.
@@ -270,14 +279,8 @@ internal static unsafe partial class Sync
         if (manager == 0) { Log.Warn($"carrot {pid}: no manager '{managerName}'"); return; }
         if (IsCollected(manager, pid))
         {
-            // Already out of the ground here: we dug it too, or our replay of the sender's blast launched it. If the
-            // sender's blast picked it up straight away, the copy our replay launched must not land and lie here
-            // (those pickups reach us as CarrotDug, not CarrotTaken): take it like a CarrotTaken.
-            if (how == DugPicked)
-            {
-                if (RemoveFromChunks(manager, pid)) LyingTakenRemotely++;
-                else PendingTaken.Add((managerName, pid, Unity.RealTime + 15f));
-            }
+            // Already out of the ground here: we dug it too, or our replay of the sender's blast launched it.
+            if (origin < MyId) FlungElsewhere.Add((manager, pid)); // both dug it up at once: theirs is the one to be sold
             return;
         }
         var (chunk, index) = FindCarrot(manager, pid);
@@ -406,14 +409,18 @@ internal static unsafe partial class Sync
         w.WriteNumber("blasts_replayed", BlastsReplayed);
         w.WriteNumber("lying_taken_remotely", LyingTakenRemotely);
         w.WriteNumber("lying_taken_missed", LyingTakenMissed);
-        w.WriteNumber("lying_taken_pending", PendingTaken.Count);
+        w.WriteNumber("lying_taken_pending", _told.Count);
+        w.WriteNumber("too_late", CarrotsTooLate);
+        w.WriteNumber("given_back", CarrotsGivenBack);
+        w.WriteNumber("unsold", CarrotsUnsold);
+        w.WriteNumber("late_open", Late.Count);
         w.WriteNumber("blast_pickups_sent", BlastPickupsSent);
         w.WriteNumber("robot_collects", RobotCollects);
         w.WriteNumber("harvests_sent", HarvestsSent);
         // Told the others that it's gone, and here it still is: must never be.
         w.WriteNumber("gone_but_here", ManagerEntries().Sum(e =>
         {
-            var gone = GoneForAll.Where(g => g.manager == e.m).Select(g => g.pid).ToHashSet();
+            var gone = GoneForAll.Keys.Where(g => g.manager == e.m).Select(g => g.pid).ToHashSet();
             return FindInChunks(e.m, gone, everywhere: true).Keys.Count(pid => IsCollected(e.m, pid)) + LooseMoving(e.m).Count(gone.Contains);
         }));
         w.WriteNumber("followed", Followed.Count);

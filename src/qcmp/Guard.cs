@@ -25,6 +25,8 @@ internal static class Guard
     private const float MaxCoordinate = 1e9f;
     /// <summary>Metres. A blast digs up all it reaches.</summary>
     private const float MaxBlast = 100;
+    /// <summary>Bytes. As big as the reliable link makes its packets: that goes over the internet and Steam's relays in one piece.</summary>
+    public const int MaxBundle = 1150;
 
     /// <summary>An event of player "from" (0 = the host). The numbers are those of Sync.Ev and the Ev constants beside it.</summary>
     public static bool Event(byte from, ReadOnlySpan<byte> payload)
@@ -37,12 +39,14 @@ internal static class Guard
             // the wallet, fields and carrots
             case 1: r.Number(); break; // CoinsDelta
             case 2: r.Field(); r.Count(1); break; // FieldCollect
-            case 4: r.Text(); r.Carrot(); r.Field(); if (r.More) r.Need(r.Byte() <= 3); break; // CarrotDug
+            case 4: r.Text(); r.Carrot(); r.Field(); r.Need(r.Byte() <= 3); break; // CarrotDug
             case 60: // CarrotBlast
                 r.Text(); r.Place(); r.Blast();
                 r.Numbers(3); r.Damage();
                 break;
-            case 61: r.Text(); r.Carrot(); break; // CarrotTaken
+            case 61: r.Text(); r.Carrot(); r.Field(); r.Need(r.Number() >= 0); break; // CarrotTaken
+            case 94: r.Need(host); r.Int(); r.Field(); break; // CarrotLate
+            case 95: r.Field(); break; // CarrotUnsold
             case 73: r.Place(); r.Numbers(3); r.Blast(); r.Byte(); break; // Explosion
             case 81: r.Text(); r.Carrot(); r.Pose(); break; // CarrotMoved
             case 82: r.Need(!host); r.Text(); r.Int(); r.Int(); r.Skip(r.Short() * 8); break; // CarrotAsk
@@ -51,11 +55,11 @@ internal static class Guard
             case 85: r.Need(host); r.Text(); r.Carrot(); r.Pose(); break; // CarrotRestore
 
             // joining
-            case 10: r.Need(!host); if (r.More) r.Text(); break; // WorldRequest
+            case 10: r.Need(!host); r.Text(); break; // WorldRequest
             case 11 or 14: r.Need(host); break; // WorldSnapshot, WorldPad
             case 12: r.Need(host); r.Need(r.Int() >= 0); break; // WorldChunk
             case 13: r.Need(host); r.Need(r.Int() >= 0); r.Int(); break; // WorldDone
-            case 30: r.Need(!host); r.Text(); break; // InvReport: PlayerInv.Read checks the rest
+            case 30: r.Need(!host); break; // InvReport: PlayerInv.Read checks the rest
             case 31: r.Need(host); r.Text(); break; // InvAssign: the same
 
             // things of the world, each by the id it has in the save
@@ -95,14 +99,6 @@ internal static class Guard
                 break;
             }
             case 58: r.Int(); r.Byte(); break; // BossCarrotEnded
-            case 59: // BossLoot
-            {
-                r.Need(host);
-                bool atPlace = r.Byte() != 0;
-                r.Place(); r.Numbers(3); r.Count(0); r.Numbers(atPlace ? 3 : 5);
-                r.Skip(r.Byte() * 4);
-                break;
-            }
 
             // its carrots for everyone: players say what they picked up or moved, the host decides
             case 87: // LootShare
@@ -111,7 +107,6 @@ internal static class Guard
                 break;
             case 88: r.Need(!host); break; // LootAsk
             case 89: // LootTaken
-                r.Need(r.Byte() == 0 || host);
                 for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Loot(); r.Field(); }
                 break;
             case 93: for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Loot(); r.Pose(); } break; // LootMoved
@@ -139,7 +134,7 @@ internal static class Guard
             case 78: r.Need(host); r.Text(); r.Int(); r.Byte(); break; // PropInstalled
             case 79: r.Need(host); r.Int(); r.Byte(); r.Byte(); break; // PropRefused
 
-            case 32: r.Text(); r.Text(); break; // chat: Chat.Receive cleans it
+            case 32: r.Text(); break; // chat: Chat.Receive cleans it
             case 90 or 91 or 92: break; // options, emotes, messages of mods: Tweaks, EmoteNode and Mods check their own
             default: return false;
         }
@@ -155,13 +150,13 @@ internal static class Guard
         switch (kind)
         {
             case 1: // boxes
-                for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Int(); r.Place(); r.Numbers(4); r.Byte(); }
+                for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Int(); r.Place(); r.Skip(Turn); r.Byte(); }
                 break;
             case 2: // robots; the times of their animations are the game's own and can be infinite
-                for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Int(); r.Place(); r.Numbers(4); r.Skip(2 * 8 + 4); }
+                for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Int(); r.Place(); r.Skip(Turn); if (r.Byte() != 0) r.Skip(2 * 8 + 4); }
                 break;
             case 3: // creatures
-                for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Text(); r.Place(); r.Numbers(4); r.Skip(8 + 1); }
+                for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Int(); r.Place(); r.Skip(Turn + 8); if ((r.Byte() & 4) != 0) r.Text(); }
                 break;
             case 4: r.Int(); r.Need(double.IsFinite(r.Double())); break; // the wallet
             case 5: // elevators
@@ -179,13 +174,30 @@ internal static class Guard
         return !r.Bad;
     }
 
-    /// <summary>Where a player is and looks.</summary>
-    public static bool State(float x, float y, float z, float yaw, float pitch) =>
-        Within(x) && Within(y) && Within(z) && float.IsFinite(yaw) && float.IsFinite(pitch);
+    /// <summary>Several messages in one packet, with its type byte (Bundle.cs): all of them whole, and none a bundle itself. Each is
+    /// then checked on its own.</summary>
+    public static bool Bundle(ReadOnlySpan<byte> packet)
+    {
+        if (packet.Length > MaxBundle) return false;
+        var r = new In(packet);
+        byte bundle = r.Byte();
+        do
+        {
+            int length = r.Short();
+            r.Need(r.Byte() != bundle);
+            r.Skip(length - 1);
+        }
+        while (r.More);
+        return !r.Bad;
+    }
+
+    /// <summary>Where a player is.</summary>
+    public static bool Place(float x, float y, float z) => Within(x) && Within(y) && Within(z);
 
     private static bool Within(float v) => MathF.Abs(v) <= MaxCoordinate; // false for NaN too
 
     private const int CarrotBlockBytes = 3 * 16 * 8; // CarrotView.Block
+    private const int Turn = 6; // a rotation in a stream (Poses.cs): whatever is in there, it is one
 
     /// <summary>Reads what BinaryWriter wrote. It never throws: once something isn't as it should be, Bad stays true.</summary>
     private ref struct In(ReadOnlySpan<byte> data)

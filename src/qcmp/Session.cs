@@ -94,6 +94,8 @@ internal static class Session
     private static void Start(Net net)
     {
         Net = net;
+        net.OnOtherVersion = (name, version) =>
+            Chat.Notice(Trf($"{name} couldn't join: their multiplayer mod is version {version}, yours is {Mod.Version}. Everyone needs the newest QCMP-Setup.exe from {Mod.Home}."));
         Sync.Attach(net);
         Tweaks.Refresh();
     }
@@ -283,9 +285,8 @@ internal static class Session
         if (State == Phase.Hosting && Lobby != 0) Steam.OpenInviteDialog(Lobby);
     }
 
-    public static string OtherVersion(string host, string version) => version.Length > 0
-        ? Trf($"{host} has multiplayer mod version {version} and you have {Mod.Version}: everyone needs the same version. Update with the newest QCMP-Setup.exe.")
-        : Trf($"{host} has an older version of the multiplayer mod and you have {Mod.Version}: everyone needs the same version. Update with the newest QCMP-Setup.exe.");
+    public static string OtherVersion(string host, string version) =>
+        Trf($"{host} has multiplayer mod version {version} and you have {Mod.Version}: everyone needs the same version. Update with the newest QCMP-Setup.exe from {Mod.Home}.");
 
     public static void Leave()
     {
@@ -410,9 +411,10 @@ internal static class Session
             return;
         }
         Lobby = lobby;
+        // Other versions of the mod, the original's too, look at "qcmp" and "proto" and then show their player "version": these stay.
         Steam.SetLobbyData(lobby, "qcmp", "1");
         Steam.SetLobbyData(lobby, "proto", Net.ProtocolVersion.ToString());
-        Steam.SetLobbyData(lobby, "version", Mod.Version);
+        Steam.SetLobbyData(lobby, "version", Mod.VersionAndHome);
         Steam.SetLobbyData(lobby, "host_name", MyName);
         Steam.SetLobbyData(lobby, "host_id", Steam.MySteamId.ToString());
         Steam.SetRichPresence("connect", $"+connect_lobby {lobby}");

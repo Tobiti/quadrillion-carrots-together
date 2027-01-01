@@ -558,3 +558,98 @@ def test_setup(keep: bool = False) -> bool:
         shutil.rmtree(outside, ignore_errors=True)
     _log("PASS" if ok else "FAIL")
     return bool(ok)
+
+
+def test_setupover(keep: bool = False) -> bool:
+    """QCMP-Setup.exe in scratch game folders (no game needed), over other versions of the mod, from a setup or unpacked by
+    hand: older ones, and the newer one of another project that counts on its own. Then what it makes of the releases page."""
+    import os
+    import setupshot
+    ok, mine, zip_ = True, qc.mod_version(), qc.PACKAGE.read_bytes()
+    root = Path(tempfile.mkdtemp(prefix="qcmp-over-"))
+    log = qc.RUNS / "setupover.log"
+    log.parent.mkdir(exist_ok=True)
+    log.unlink(missing_ok=True)
+    files = lambda d: {p.relative_to(d).as_posix(): p.read_bytes() for p in d.rglob("*") if p.is_file()}
+    yours = {"QCMP/mods/mine.zip": b"zip", "QCMP/client-save/Game/World.bin": b"friend's world", "QCMP/qcmp-inventory/a.json": b"{}",
+             "QCMP/qcmp-player-id.txt": b"me"}
+
+    def unpack(game: Path, version: str) -> None:
+        setupshot.unpack(zip_, version, game)
+        with open(game / "version.dll", "ab") as f:
+            f.write(b"another build")
+
+    def set_up(game: Path, version: str) -> None:
+        """As the setup of that version leaves it."""
+        unpack(game, version)
+        (game / "QCMP-INSTALL.txt").rename(game / "QCMP" / "README.txt")
+        (game / "QCMP" / "QCMP-Setup.exe").write_bytes(b"its setup")
+        created = [rf"QCMP\{n}" for n in ("QCMP-Setup.exe", "README.txt", "qcmp.dll", "qcmp.ini")] + ["version.dll"]
+        (game / "QCMP" / qc.INSTALL_MANIFEST).write_text(json.dumps({"version": version, "created": created, "backups": {}}))
+
+    version = lambda game: json.loads((game / "QCMP" / qc.INSTALL_MANIFEST).read_text())["version"]
+    try:
+        ways = {"1.0.2 from its setup": lambda g: set_up(g, "1.0.2"), "1.0.2 unpacked by hand": lambda g: unpack(g, "1.0.2"),
+                "9.8.7 from its setup": lambda g: set_up(g, "9.8.7"), "9.8.7 by hand over this one": lambda g: (set_up(g, mine), unpack(g, "9.8.7"))}
+        for name, there in ways.items():
+            game = root / name.replace(" ", "-")
+            game.mkdir()
+            (game / "Quadrillion_Carrots.exe").write_bytes(b"")
+            there(game)
+            ini = game / "QCMP" / "qcmp.ini"
+            settings = ini.read_bytes().replace(b"role = steam", b"role = off")
+            ini.write_bytes(settings)
+            for rel, data in yours.items():
+                (game / rel).parent.mkdir(parents=True, exist_ok=True)
+                (game / rel).write_bytes(data)
+            base = ["/S", f"/D={game}", "/noregistry"]
+            ok &= _check(_setup(*base, log=log) == 0, f"{name}: installs over it")
+            now = files(game)
+            ok &= _check(now["version.dll"] == (qc.BUILD / "version.dll").read_bytes() and now["QCMP/qcmp.dll"] == (qc.BUILD / "qcmp" / "qcmp.dll").read_bytes()
+                         and version(game) == mine, f"{name}: it is {mine} now")
+            ok &= _check(now["QCMP/qcmp.ini"] == settings and yours.items() <= now.items(), f"{name}: settings, mods and saves are kept")
+            extra = sorted(now.keys() - yours.keys() - {"Quadrillion_Carrots.exe", "version.dll", "QCMP/qcmp.dll", "QCMP/qcmp.ini", "QCMP/README.txt",
+                                                        "QCMP/QCMP-Setup.exe", f"QCMP/{qc.INSTALL_MANIFEST}"})
+            ok &= _check(not extra, f"{name}: nothing else is there {extra}")
+            ok &= _check(_setup("/uninstall", *base, log=log) == 0 and files(game) == {"Quadrillion_Carrots.exe": b""} | yours,
+                         f"{name}: uninstalled, only the player's things are left")
+            shutil.rmtree(game)
+
+        # Only a newer version of its own project's is fetched, whether versions have three parts or four.
+        game = root / "updates"
+        game.mkdir()
+        (game / "Quadrillion_Carrots.exe").write_bytes(b"")
+        base = ["/S", f"/D={game}", "/noregistry", "/update"]
+        p = [int(x) for x in mine.split(".")] + [0] * (3 - mine.count("."))  # four of them
+        text = lambda *parts: ".".join(map(str, parts))
+        for other, newer in ((mine, False), (text(*p), False), (text(0, 9, 9), False), (text(*p[:3]), False),
+                             (text(*p[:3], p[3] + 1), True), (text(*p[:3], p[3] + 10), True), (text(p[0], p[1], p[2] + 1), True), (text(p[0], p[1] + 1, 0), True)):
+            rc = _setup(*base, f"/releases={setupshot.GitHub(other, zip_).url}/latest", log=log)
+            ok &= _check(rc == 0 and version(game) == (other if newer else mine), f"{mine}, and {other} on GitHub: installs {version(game)}")
+
+        # No release yet, a sign-in page of a network, releases without the zip or its checksum...
+        asset = {"name": "QCMP-mod.zip", "digest": "sha256:" + "0" * 64, "browser_download_url": "http://127.0.0.1:9/zip"}
+        page = lambda tag, *assets: (200, json.dumps({"tag_name": tag, "assets": assets}))
+        for name, answer in {"no release": (404, '{"message": "Not Found"}'), "too many questions": (403, "{}"), "another page": (200, "<html>Sign in</html>"),
+                             "a list": (200, "[]"), "nothing": (200, ""), "no name": page(None, asset), "a name that's no version": page("v9.8.7-beta", asset),
+                             "no files": page("v9.8.7"), "another file": page("v9.8.7", asset | {"name": "QCMP-Setup.exe"}),
+                             "no checksum": page("v9.8.7", asset | {"digest": None}), "no address": page("v9.8.7", asset | {"browser_download_url": None})}.items():
+            (game / "QCMP" / "qcmp.dll").unlink()
+            rc = _setup(*base, f"/releases={setupshot.GitHub(answer=answer).url}/latest", log=log)
+            ok &= _check(rc == 0 and version(game) == mine and (game / "QCMP" / "qcmp.dll").exists(), f"{name} on GitHub: installs its own version")
+        ok &= _check("ERROR" not in log.read_text(encoding="utf-8"), "without an error")
+
+        # Left to itself it asks this project's page. (Sent to a proxy that isn't there: nothing leaves this PC.)
+        os.environ["HTTPS_PROXY"] = "http://127.0.0.1:9"
+        try:
+            ok &= _check(_setup(*base, log=log) == 0 and f"no version from https://api.github.com/repos/{qc.repository()}/releases/latest: " in log.read_text(encoding="utf-8"),
+                         f"looks for newer versions at {qc.repository()}")
+        finally:
+            del os.environ["HTTPS_PROXY"]
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e}")
+        ok = False
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)

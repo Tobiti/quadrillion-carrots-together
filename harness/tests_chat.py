@@ -1,6 +1,7 @@
 """Chat and versions: messages both ways, real typing in the game window, join/leave lines, an old mod turned away."""
 from __future__ import annotations
 
+import re
 import socket
 import time
 
@@ -9,6 +10,7 @@ import winshot
 from tests import _check, _dist, _log, _peer, _wait, start_pair
 
 VK_RETURN, VK_ESCAPE, VK_SPACE = 0x0D, 0x1B, 0x20
+PROTOCOL = int(re.search(r"ProtocolVersion = (\d+);", (qc.ROOT / "src" / "qcmp" / "Net.cs").read_text(encoding="utf-8")).group(1))
 
 
 def _chat(ctl) -> dict:
@@ -28,22 +30,26 @@ def _type(hwnd: int, text: str, hold: float = 0.06) -> None:
         winshot.key(hwnd, VK_SPACE if ch == " " else ord(ch.upper()), hold=hold)
 
 
-def _old_client_turned_away() -> bool:
-    """A Hello from a 0.x mod (protocol 2, no version) must get a Reject that names the host's version."""
-    name = "old".encode()
-    hello = bytes([1, 2, len(name)]) + name
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.settimeout(3)
-    try:
-        s.sendto(hello, ("127.0.0.1", 1234))
-        data, _ = s.recvfrom(2048)
-    except OSError as e:
-        return _check(False, f"no answer to an old Hello ({e})")
-    finally:
-        s.close()
-    ver = data[3:3 + data[2]].decode() if len(data) > 3 else ""
-    return _check(data[0] == 9 and data[1] >= 4 and ver == qc.mod_version(),  # Reject, our protocol (4 since 1.0.5)
-                  f"an old mod is turned away with the host's version (reply {data[:3].hex()} '{ver}')")
+def other_versions_turned_away(ctl, port: int) -> bool:
+    """Players with other versions knock. The answer names the version they need, with nothing behind it: 1.0.2 would take that for
+    the host's mods. The host's player hears of it too."""
+    text = lambda t: bytes([len(t)]) + t.encode()
+    want = bytes([9, PROTOCOL]) + text(f"{qc.mod_version()} (github.com/{qc.repository().split('/')[0]})")
+    ok = True
+    for version, hello in (("1.0.2", bytes([1, 17]) + text("Old Ben") + text("1.0.2") + bytes(32) + bytes(4)),
+                           ("1.0.2.2", bytes([1, 17]) + text("Bea") + text("1.0.2.2") + bytes(32) + bytes(4) + bytes([0])),
+                           ("0.x", bytes([1, 2]) + text("Kim")),
+                           ("the original's next", bytes([1, 18]) + text("Lou") + text("1.0.3"))):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(3)
+            try:
+                s.sendto(hello, ("127.0.0.1", port))
+                got = s.recvfrom(2048)[0]
+            except OSError as e:
+                got = repr(e).encode()
+        ok &= _check(got == want, f"{version} is told which version it needs ({got})")
+    line = f"Old Ben couldn't join: their multiplayer mod is version 1.0.2, yours is {qc.mod_version()}. Everyone needs the newest QCMP-Setup.exe from github.com/{qc.repository()}."
+    return _check(bool(_wait(lambda: _has_line(ctl, line), 5)), "and the host reads who couldn't join and why") and ok
 
 
 def test_chat(keep: bool = False) -> bool:
@@ -117,7 +123,7 @@ def test_chat(keep: bool = False) -> bool:
         moved = _dist(before, c.call("state")["player"]["pos"])
         ok &= _check(moved > 0.5, f"W walks again after chatting ({moved:.2f} m)")
 
-        ok &= _old_client_turned_away()
+        ok &= other_versions_turned_away(h, 1234)
 
         # The client goes away (its PC hangs past the timeout): the host gets a line.
         from tests_safety import _mod_log, _suspend

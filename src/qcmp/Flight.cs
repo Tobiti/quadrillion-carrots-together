@@ -6,11 +6,11 @@ namespace Qcmp;
 /// Flying carrots. An explosion-style dig (CarrotManagerBurst.DigUpInRadius) marks the carrots dug up at once and
 /// launches them; they fly, land and lie on the ground (still in the chunks, flagged collected) until someone picks
 /// them up. We replay the dig itself on the other side so it sees the same carrots fly and land, and replicate
-/// picking up a lying carrot (RemoveCarrotAt on an already-collected carrot) so it disappears for everyone.
+/// picking up a lying carrot (RemoveCarrotAt on an already-collected carrot) so it disappears for everyone (Taken.cs).
 /// </summary>
 internal static unsafe partial class Sync
 {
-    private const Ev EvCarrotBlast = (Ev)60, EvCarrotTaken = (Ev)61, EvExplosion = (Ev)73;
+    private const Ev EvCarrotBlast = (Ev)60, EvExplosion = (Ev)73;
 
     // Grenade explosions (launcher, cluster grenades, air strikes) play their flash and bang through
     // WorldService.PlayExplosionVfx(position, normal, radius); the carrots they knock out already travel as a blast.
@@ -23,9 +23,6 @@ internal static unsafe partial class Sync
     public static long HarvestsSent;
     private static int _cmbInteractableOff, _cmbPendingExplOff, _cmbNextPendingOff, _pendingPidOff, _pendingSize;
     public static long BlastsReplayed, LyingTakenRemotely, LyingTakenMissed;
-
-    /// <summary>Lying carrots another player picked up that we couldn't find yet (still in flight here).</summary>
-    private static readonly List<(string manager, int pid, float until)> PendingTaken = new();
 
     private static void InitFlight()
     {
@@ -50,6 +47,8 @@ internal static unsafe partial class Sync
         // state code, so not hookable); each one ends in Robot.CollectCarrot(fieldId), which tells us that one did.
         _robotCollectOrig = Hooks.Install(Il2Cpp.Method(_robotClass, "CollectCarrot", 1),
             (nint)(delegate* unmanaged<nint, int, nint, void>)&RobotCollectHook, "Robot.CollectCarrot");
+        _vacuumOrig = Hooks.Install(Il2Cpp.Method(_cmbClass, "VacuumIntoSellPoint", 6),
+            (nint)(delegate* unmanaged<nint, Vec3*, float, float, float, nint, int*, nint, byte>)&VacuumHook, "CarrotManagerBurst.VacuumIntoSellPoint");
         _trySellCarrotOrig = Hooks.Install(Il2Cpp.Method(_cmbClass, "TrySellDynamicCarrot", 2),
             (nint)(delegate* unmanaged<nint, nint, nint, nint, byte>)&TrySellCarrotHook, "CarrotManagerBurst.TrySellDynamicCarrot");
         _explosionVfx = Il2Cpp.Method(_worldServiceClass, "PlayExplosionVfx", "UnityEngine.Vector3", "UnityEngine.Vector3", "System.Single", "System.Boolean");
@@ -60,8 +59,8 @@ internal static unsafe partial class Sync
     [UnmanagedCallersOnly]
     private static void HarvestHook(nint self, nint carrot, byte applyForce, nint tool, nint anim, nint method)
     {
-        int pid = -1;
-        try { if (carrot != 0) pid = *(int*)(carrot + _dynPidOff); } catch (Exception e) { Log.Error("HarvestCarrot pre", e); }
+        int pid = -1, field = -1;
+        try { if (carrot != 0) (pid, field) = (*(int*)(carrot + _dynPidOff), *(int*)(carrot + _dynFieldOff)); } catch (Exception e) { Log.Error("HarvestCarrot pre", e); }
         ((delegate* unmanaged<nint, nint, byte, nint, nint, nint, void>)_harvestOrig)(self, carrot, applyForce, tool, anim, method);
         try
         {
@@ -69,7 +68,7 @@ internal static unsafe partial class Sync
             // It may be in the inventory now, or only knocked away (full inventory, a tool that can't pick up): the
             // others are told once that's clear. RemoveCarrotAt follows its own.
             if (pid < 0 || _inRemoveAt > 0 || _net == null || _applyingRemote || _loadingDepth > 0) return;
-            FollowCarrot(ManagerName(self), pid, Follow.Moved);
+            FollowCarrot(ManagerName(self), pid, Follow.Moved, field);
         }
         catch (Exception e) { Log.Error("HarvestCarrot hook", e); }
     }
@@ -102,8 +101,8 @@ internal static unsafe partial class Sync
         }
     }
 
-    /// <summary>Carrots another player dug up. Where a blast throws them at a sell point they hit it in every game: only
-    /// the one that dug them sells them.</summary>
+    /// <summary>Carrots that another game may sell, and this one may not (MaySell): another player dug them up or touched them
+    /// last.</summary>
     private static readonly HashSet<(nint manager, int pid)> FlungElsewhere = new();
     private static nint _trySellCarrotOrig;
     public static long CarrotSales, CarrotSalesBlocked;
@@ -111,50 +110,75 @@ internal static unsafe partial class Sync
     [UnmanagedCallersOnly]
     private static byte TrySellCarrotHook(nint self, nint sellPoint, nint carrot, nint method) // sellPoint: an EntityId, by value
     {
+        int pid = -1, field = -1;
         try
         {
-            if (_net != null && carrot != 0 && FlungElsewhere.Contains((self, *(int*)(carrot + _dynPidOff)))) { CarrotSalesBlocked++; return 0; }
+            if (carrot != 0) (pid, field) = (*(int*)(carrot + _dynPidOff), *(int*)(carrot + _dynFieldOff));
+            if (!MaySell(self, pid)) { CarrotSalesBlocked++; return 0; }
         }
-        catch (Exception e) { LogOnceSync("TrySellDynamicCarrot hook", e); }
+        catch (Exception e) { LogOnceSync("TrySellDynamicCarrot pre", e); }
         byte sold = ((delegate* unmanaged<nint, nint, nint, nint, byte>)_trySellCarrotOrig)(self, sellPoint, carrot, method);
-        if (sold != 0) CarrotSales++;
+        try { if (sold != 0) CarrotSold(self, pid, field); }
+        catch (Exception e) { LogOnceSync("TrySellDynamicCarrot hook", e); }
         return sold;
     }
 
-    private static nint _robotCollectOrig;
+    private static nint _robotCollectOrig, _vacuumOrig;
     public static long RobotCollects;
-    private static bool _robotCollected; // since the last look
+    private static bool _robotTook; // since the last look
     /// <summary>Per manager: the carrots in the air a frame ago.</summary>
-    private static readonly Dictionary<nint, List<int>> InTheAir = new();
-
-    /// <summary>Carrots that everyone knows are taken: by another player, or here and told. Not to be sent (again).</summary>
-    private static readonly HashSet<(nint manager, int pid)> GoneForAll = new();
+    private static readonly Dictionary<nint, List<(int pid, int field)>> InTheAir = new();
 
     [UnmanagedCallersOnly]
     private static void RobotCollectHook(nint self, int fieldId, nint method)
     {
         ((delegate* unmanaged<nint, int, nint, void>)_robotCollectOrig)(self, fieldId, method);
-        _robotCollected = true;
+        _robotTook = true;
         RobotCollects++;
     }
 
-    /// <summary>Once per frame. A robot's pickup of a lying carrot is noticed by SaveDugUpHook, but robots also take carrots
-    /// out of the air, and nothing tells which: one of those that were there a frame ago and are nowhere now. Those of
-    /// another player's blast weren't followed, so they stayed in everyone else's world.</summary>
-    private static void RobotAirTick()
+    /// <summary>A sell point that was just bought sucks in the carrots around it, only in the game of the player who bought it. It can
+    /// take one in the very frame in which that was launched, so the look a frame ago isn't enough here.</summary>
+    [UnmanagedCallersOnly]
+    private static byte VacuumHook(nint self, Vec3* pos, float radius, float damage, float exponent, nint sellPoint, int* budget, nint method)
+    {
+        var air = new List<(int, int)>();
+        try { if (_net != null) AddFlying(self, air); }
+        catch (Exception e) { LogOnceSync("VacuumIntoSellPoint pre", e); }
+        byte more = ((delegate* unmanaged<nint, Vec3*, float, float, float, nint, int*, nint, byte>)_vacuumOrig)(self, pos, radius, damage, exponent, sellPoint, budget, method);
+        try { FollowTaken(self, ManagerName(self), air); }
+        catch (Exception e) { LogOnceSync("VacuumIntoSellPoint hook", e); }
+        return more;
+    }
+
+    private static void AddFlying(nint manager, List<(int pid, int field)> air)
+    {
+        foreach (var c in MovingCarrots(manager)) if (Moves(c) && *(int*)(c + _dynPidOff) is >= 0 and var pid) air.Add((pid, *(int*)(c + _dynFieldOff)));
+    }
+
+    /// <summary>A robot's or a sell point's pickup of a lying carrot is noticed by SaveDugUpHook, but they also take carrots out of
+    /// the air, and nothing tells which: one of those that were there before and are nowhere now. Those of another player's blast
+    /// weren't followed, so they stayed in everyone else's world.</summary>
+    private static void FollowTaken(nint manager, string name, List<(int pid, int field)> air)
+    {
+        if (air.Count == 0) return;
+        var moving = LooseMoving(manager);
+        foreach (var (pid, field) in air)
+            if (!moving.Contains(pid) && !GoneForAll.ContainsKey((manager, pid))) // else another player has it, and it was taken out of the air for that
+                FollowCarrot(name, pid, Follow.Blast, field); // like a blast's own: nothing is sent for one that landed
+    }
+
+    /// <summary>Once per frame: what the robots took out of the air since the last one.</summary>
+    private static void AirTick()
     {
         foreach (var (m, name) in ManagerEntries())
         {
             if (!InTheAir.TryGetValue(m, out var air)) InTheAir[m] = air = new();
-            if (_robotCollected && air.Count > 0)
-            {
-                var moving = LooseMoving(m);
-                foreach (int pid in air) if (!moving.Contains(pid)) FollowCarrot(name, pid, Follow.Blast); // like a blast's own: nothing is sent for one that landed
-            }
+            if (_robotTook) FollowTaken(m, name, air);
             air.Clear();
-            foreach (var c in MovingCarrots(m)) if (Moves(c) && *(int*)(c + _dynPidOff) is >= 0 and var pid) air.Add(pid);
+            AddFlying(m, air);
         }
-        _robotCollected = false;
+        _robotTook = false;
     }
 
     [UnmanagedCallersOnly]
@@ -199,8 +223,8 @@ internal static unsafe partial class Sync
         {
             foreach (var (name, pid, field) in _blastDug)
             {
-                Send(Ev.CarrotDug, w => { w.Write(name); w.Write(pid); w.Write(field); w.Write(DugLaunched); });
-                FollowCarrot(name, pid, Follow.Blast);
+                SendDug(name, pid, field, DugLaunched);
+                FollowCarrot(name, pid, Follow.Blast, field);
             }
         }
         catch (Exception e) { Log.Error("DigUpInRadius send", e); }
@@ -210,13 +234,14 @@ internal static unsafe partial class Sync
     [UnmanagedCallersOnly]
     private static void RemoveCarrotAtHook(nint self, nint chunk, int index, byte addForce, nint tool, nint anim, nint method)
     {
-        int pid = -1;
+        int pid = -1, field = -1;
         bool lying = false, pull = false;
         int carrotsBefore = -1;
         try
         {
             pid = ChunkPid(chunk, index);
             lying = pid >= 0 && IsCollected(self, pid);
+            if (lying) field = ((int*)NativeIntList(chunk, _chunkFieldIdOff).ptr)[index];
             if (!lying && pid >= 0 && !_pulling && _net != null && !_applyingRemote && _loadingDepth == 0)
             {
                 pull = true;
@@ -238,7 +263,7 @@ internal static unsafe partial class Sync
             if (lying && _net != null && !_applyingRemote && _loadingDepth == 0)
             {
                 // Picked up, or only launched again (full inventory, the fork): see what becomes of it first.
-                FollowCarrot(ManagerName(self), pid, Follow.Moved);
+                FollowCarrot(ManagerName(self), pid, Follow.Moved, field);
             }
         }
         catch (Exception e) { Log.Error("RemoveCarrotAt hook", e); }
@@ -254,24 +279,13 @@ internal static unsafe partial class Sync
     /// (the same carrot ids exist in the new world, still in the ground).</summary>
     private static void ForgetLooseCarrots()
     {
-        PendingTaken.Clear();
+        ForgetTaken();
         ForgetCarrotCheck();
         InTheAir.Clear();
-        GoneForAll.Clear();
         FlungElsewhere.Clear();
         DugInReplay.Clear();
+        Fallen.Clear();
         ForgetLoot();
-    }
-
-    /// <summary>Removes a lying carrot (dug up: flagged collected) by persistent id from whichever chunk holds it.
-    /// False if absent. A carrot still in the ground is never taken this way.</summary>
-    private static bool RemoveFromChunks(nint manager, int pid)
-    {
-        if (!IsCollected(manager, pid)) return false;
-        var (chunk, index) = FindCarrot(manager, pid);
-        if (chunk == 0) return false;
-        TakeLying(manager, chunk, index, pid);
-        return true;
     }
 
     /// <summary>Takes a lying carrot away for good. The game also keeps every lying carrot it has ever saved in a
@@ -280,6 +294,7 @@ internal static unsafe partial class Sync
     /// didn't.</summary>
     private static void TakeLying(nint manager, nint chunk, int index, int pid)
     {
+        if (pid < 0) { RemoveFromChunk(chunk, index); return; } // the boss's: in no list of the game
         int noField = -1;
         bool was = _applyingRemote;
         _applyingRemote = true;
@@ -289,7 +304,7 @@ internal static unsafe partial class Sync
             RemoveFromChunk(chunk, index);
         }
         finally { _applyingRemote = was; }
-        GoneForAll.Add((manager, pid));
+        GoneForAll.TryAdd((manager, pid), Nobody);
     }
 
     private static bool ApplyFlightEvent(Ev kind, BinaryReader r)
@@ -320,15 +335,6 @@ internal static unsafe partial class Sync
                 ExplosionsShown++;
                 return true;
             }
-            case EvCarrotTaken:
-            {
-                var name = r.ReadString();
-                int pid = r.ReadInt32();
-                // Taken by the next FlightTick: one walk over the carrots for all that came in together.
-                PendingTaken.Add((name, pid, Unity.RealTime + 15f));
-                _nextFlightRetry = 0;
-                return true;
-            }
             case EvCarrotMoved:
             {
                 var name = r.ReadString();
@@ -341,45 +347,17 @@ internal static unsafe partial class Sync
         return false;
     }
 
-    private static float _nextFlightRetry;
-
-    /// <summary>Once per frame: retry pickups of carrots that were still in the air here.</summary>
+    /// <summary>Once per frame.</summary>
     public static void FlightTick()
     {
         float now = Unity.RealTime;
-        RobotAirTick();
+        AirTick();
+        TakeTold();
         ReplayTick(now);
-        if (GoneForAll.Count > 4096) GoneForAll.Clear();
-        if (FlungElsewhere.Count > 100_000) FlungElsewhere.Clear(); // the first ones landed long ago
+        FallenTick(now);
         FollowTick(now);
         CheckTick(now);
-        if (PendingTaken.Count == 0) return;
-        if (now < _nextFlightRetry) return;
-        _nextFlightRetry = now + 0.5f;
-        // One walk over the carrots per manager, however many are pending. A walk for each pending carrot froze the
-        // game for 25-70 ms twice a second while friends were harvesting (1.1.0).
-        foreach (var name in PendingTaken.Select(p => p.manager).Distinct().ToList())
-        {
-            var m = ManagerByName(name);
-            if (m == 0) continue;
-            var wanted = new HashSet<int>();
-            // Only lying ones can be taken.
-            foreach (var p in PendingTaken) if (p.manager == name && IsCollected(m, p.pid)) wanted.Add(p.pid);
-            if (wanted.Count == 0) continue;
-            var taken = RemoveFromChunks(m, wanted);
-            if (taken.Count == 0) continue;
-            LyingTakenRemotely += PendingTaken.RemoveAll(p => p.manager == name && taken.Contains(p.pid));
-        }
-        // Still in the air here after all that time: keep waiting, or it would land and stay.
-        for (int i = PendingTaken.Count - 1; i >= 0; i--)
-        {
-            var p = PendingTaken[i];
-            if (now <= p.until) continue;
-            var m = ManagerByName(p.manager);
-            if (m != 0 && LooseMoving(m).Contains(p.pid)) { PendingTaken[i] = (p.manager, p.pid, now + 15f); continue; }
-            PendingTaken.RemoveAt(i);
-            LyingTakenMissed++;
-        }
+        SettleTick();
     }
 
     /// <summary>Takes all the wanted carrots that lie here in one walk over the chunks; returns the ones it took.</summary>
@@ -396,7 +374,7 @@ internal static unsafe partial class Sync
             for (int i = 0; i < len;)
             {
                 int pid = ((int*)ptr)[i];
-                if (!wanted.Remove(pid) || !IsCollected(manager, pid)) { i++; continue; } // still planted here: not a lying one
+                if (!wanted.Remove(pid) || pid >= 0 && !IsCollected(manager, pid)) { i++; continue; } // still planted here: not a lying one
                 TakeLying(manager, chunk, i, pid);
                 taken.Add(pid);
                 (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff); // another carrot may sit at this index now

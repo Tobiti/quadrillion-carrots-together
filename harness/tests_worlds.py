@@ -8,7 +8,7 @@ import time
 import qc
 import winshot
 from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
-                   _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _sold, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
+                   _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _peer, _sold, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
 from tests_movers import _boxes, _flight, _robots
 from tests_safety import _mod_log
 
@@ -491,6 +491,53 @@ def test_handover(keep: bool = False) -> bool:
     return bool(ok)
 
 
+def test_buysellpoint(keep: bool = False) -> bool:
+    """A sell point sucks in what is around it when it's bought, only in the buyer's game. What it takes there is gone for both, also
+    what was just in the air from the other player's blast."""
+    ok = True
+    hp, cp, h, c = start_pair()
+    try:
+        c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
+        h.call("earn", amount=200_000)
+
+        def on_sale() -> list:
+            """Those that can be bought and have carrots around them, the ones with the most first."""
+            items = [s for s in h.call("list2", kind="sellpoint")["items"] if not s["unlocked"] and not s["zone_locked"]]
+            return sorted((s for s in ((_flight(h, i["pos"], 5.0)["in_ground"], i["pos"], i["id"]) for i in items) if s[0]), reverse=True)
+        if not on_sale():
+            _open_gates(h)
+        n, at, point = on_sale()[0]
+        for ctl, side in ((h, 8), (c, -8)):
+            ctl.call("teleport", pos=[at[0] + side, at[1] + 2, at[2] + 8])
+        time.sleep(2)
+        told = lambda: h.call("carrots", timeout_ms=15000)["blast_pickups_sent"]  # the host has no blast of its own here
+        before, start = told(), time.time()
+        ok &= _check(bool(h.call("use", kind="sellpoint", id=point)["state"]["unlocked"]), f"the host buys a sell point with {n} carrots around it")
+        while time.time() - start < 6:  # it starts after 2 s and goes on for 3, longer while it still has something to sell
+            for dx, dz in ((3, 0), (-3, 0), (0, 3), (0, -3)):
+                c.call("dig", pos=[at[0] + dx, at[1] - 0.3, at[2] + dz], radius=2.0, impulse=3)
+            time.sleep(0.3)
+
+        def still(ctl) -> tuple | None:
+            """What is left there, once nothing moves and nothing is taken any more."""
+            a = _flight(ctl, at)
+            time.sleep(1)
+            return (a["lying_hash"], a["ground_hash"]) if a["flying"] == 0 and a == _flight(ctl, at) else None
+        _wait(lambda: still(h), 40)
+        alike = _wait(lambda: (left := still(h)) and left == still(c), 8)
+        # The carrot check may have put things right by now. This is what tells whether it had to:
+        ok &= _check(told() > before, f"it took {told() - before} of the client's carrots out of the air")
+        ok &= _check(bool(alike), f"the same carrots are left for both: {_flight(h, at)}, {_flight(c, at)}")
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e!r}")
+        ok = False
+    finally:
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
+
+
 def test_alone(keep: bool = False) -> bool:
     """The host stops hosting: in the friend's copy, robots work again and nothing is left to a host that is gone.
     And carrots that a blast throws at a sell point are paid once, not once per player."""
@@ -553,6 +600,160 @@ def test_alone(keep: bool = False) -> bool:
         ok &= _check(e["boxes_hidden"] == 0, f"and the box is back in sight in the friend's copy ({e['boxes_hidden']} hidden)")
         before = _robots(c)[0][rid]["pos"]
         ok &= _check(bool(_wait(lambda: _dist(_robots(c)[0][rid]["pos"], before) > 0.5, 40)), f"the robot works on in the friend's copy ({_robots(c)[0][rid]['state']})")
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e!r}")
+        ok = False
+    finally:
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
+
+
+def _where(ctl, name: str, ids: list, **kw) -> list:
+    """Where these dug-up carrots are in one game: flying, lying, below (the world) or gone. at=[...]: throws them there first."""
+    return ctl.call("loose", name=name, ids=ids, timeout_ms=15000, **kw)["where"]
+
+
+def _knock_out(ctl, both, near, n: int) -> tuple:
+    """One player knocks out carrots, which come to rest in both games: that player's game may sell them. Their manager and ids."""
+    name, ids = max(ctl.call("pull_drop", pos=near, radius=60, count=n, timeout_ms=30000)["ids"].items(), key=lambda i: len(i[1]))
+    _all_landed(*both)
+    _wait(lambda: not any(x.call("carrots", timeout_ms=15000)["followed"] for x in both), 10)
+    there = list(zip(*(_where(x, name, ids) for x in both)))
+    return name, [i for i, w in zip(ids, there) if set(w) == {"lying"}]
+
+
+def _paid(h, c) -> dict:
+    """What was paid until now, and how many carrots each game sold that got into a sell point by themselves or fell out of the world."""
+    a, b, w = _robots(h)[1], _robots(c)[1], _world(h)
+    unsold = sum(x.call("carrots", timeout_ms=15000)["unsold"] for x in (h, c))
+    return {"coins": w["coins"], "sold": sum(f["sold"] for f in w["fields"]), "host": a["carrot_sales"], "client": b["carrot_sales"],
+            "refused_host": a["carrot_sales_blocked"], "refused_client": b["carrot_sales_blocked"], "unsold": unsold}
+
+
+def _paid_once(h, c, what: str, was: dict, name: str, ids: list, price: float) -> tuple:
+    """Those of these carrots that were sold are gone for both players, long before the carrot check looks a second time, and
+    were paid and counted for their field once. Returns that, what has changed, the price of a carrot and the ones that are gone."""
+    where = lambda: [_where(x, name, ids) for x in (h, c)]
+    ok = _check(bool(_wait(lambda: (w := where())[0] == w[1] and "flying" not in w[0], 8)), f"{what}: the same for both: {where()}")
+    ok &= _converge(h, c, lambda w: w.get("coins"), f"{what}: coins")
+    now = _paid(h, c)
+    diff = {k: round(now[k] - was[k], 3) for k in now}
+    gone = [i for i, w in zip(ids, _where(h, name, ids)) if w == "gone"]
+    price = price or diff["coins"] / max(1, len(gone))
+    ok &= _check(len(gone) > 0 and diff["host"] + diff["client"] - diff["unsold"] == len(gone) == diff["sold"], f"{what}: {len(gone)} sold once: {diff}")
+    ok &= _converge(h, c, lambda w: [(f["id"], f["sold"]) for f in w["fields"] if f["sold"]], f"{what}: what the fields count")
+    ok &= _check(price > 0 and abs(diff["coins"] - price * len(gone)) < 0.05, f"{what}: {diff['coins']} coins for {len(gone)} carrots at {price}")
+    return ok, diff, price, gone
+
+
+def test_soldonce(keep: bool = False) -> bool:
+    """A carrot that gets into a sell point by itself, or falls out of the world, is paid once and gone for both: when it does so
+    in one game only, in both at the same moment, while the other game's still flies, and while a friend joins."""
+    from tests_twice import DELAY_MS, _at_once, _delay
+    ok = True
+    try:
+        hp, h = _start_host(fresh=True)
+        cp, c = _start_client()
+        both, sold, price = (h, c), {}, 0.0
+
+        def settled(what: str, was: dict, name: str, ids: list, right, then: str) -> tuple:
+            """_paid_once, and right(what has changed, how many are gone). Returns what has changed and the ones that are gone."""
+            nonlocal ok, price
+            good, diff, price, gone = _paid_once(h, c, what, was, name, ids, price)
+            ok &= good & _check(right(diff, len(gone)), then)
+            sold.setdefault(name, []).extend(gone)
+            return diff, gone
+
+        me = h.call("state")["player"]["pos"]
+        p = min((s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"]), key=lambda s: _dist(s["pos"], me))["pos"]
+        for ctl in both:
+            ctl.call("teleport", pos=[p[0] + 8, p[1] + 2, p[2] + 8])
+        time.sleep(2)
+
+        # 1. In the host's game only. This also finds the places from where they fall into it.
+        name, ids = _knock_out(h, both, me, 25)
+        grid = [[p[0] + dx, p[1] + 6, p[2] + dz] for dx in (0, -1, 1, -2, 2) for dz in (0, -1, 1, -2, 2)][:len(ids)]
+        was = _paid(h, c)
+        _where(h, name, ids, at=grid)
+        time.sleep(3)
+        _, gone = settled("in the host's game only", was, name, ids, lambda d, n: d["client"] == 0 and d["sold"] == n, "and the host's game sold them")
+        spots = [at for i, at in zip(ids, grid) if i in gone]
+        _log(f"into the sell point from {[[round(a - b, 1) for a, b in zip(at, p)] for at in spots]}")
+        over = lambda ids, up=0: [[x, y + up, z] for x, y, z in (spots[n % len(spots)] for n in range(len(ids)))]
+
+        # 2. In the client's game only.
+        name, ids = _knock_out(c, both, me, 5)
+        was = _paid(h, c)
+        _where(c, name, ids, at=over(ids))
+        time.sleep(3)
+        settled("in the client's game only", was, name, ids, lambda d, n: d["host"] == 0 and d["sold"] == n, "and the client's game sold them")
+
+        # 3. In both games, before one hears of the other.
+        name, ids = _knock_out(c, both, me, 5)
+        was = _paid(h, c)
+        _delay(h, c, DELAY_MS)
+        time.sleep(1)
+        _at_once(h, c, lambda ctl: _where(ctl, name, ids, at=over(ids), mine=True))
+        time.sleep(3 + 2 * DELAY_MS / 1000)
+        _delay(h, c, 0)
+        settled("in both games at once", was, name, ids, lambda d, n: d["unsold"] > 0, "and one of the two was paid back")
+
+        # 4. The client sells them while the host's are still in the air, on their way to the same place.
+        name, ids = _knock_out(c, both, me, 5)
+        was = _paid(h, c)
+        _at_once(h, c, lambda ctl: _where(ctl, name, ids, at=over(ids, 8 if ctl is h else 0), mine=True))
+        time.sleep(4)
+        settled("while the host's still fly", was, name, ids, lambda d, n: d["host"] == 0 and d["sold"] == n, "and the host's game sold none")
+
+        # 5. Out of the world: the game pays for those, too. In both games: the host's, as the host knocked them out.
+        plane = h.call("loose", name=name, ids=[])["plane"]
+        out = lambda ids: [[p[0] + 3000, plane + 2, p[2] + n] for n in range(len(ids))]
+        name, ids = _knock_out(h, both, me, 4)
+        was = _paid(h, c)
+        _at_once(h, c, lambda ctl: _where(ctl, name, ids, at=out(ids)))
+        time.sleep(3)
+        settled("out of the world in both games", was, name, ids, lambda d, n: d["client"] == 0 and d["refused_client"] == len(ids) == n, "and the host's game was paid for all of them")
+        # Only for the one who didn't knock them out: the client gets them back, the host is paid for them in the end.
+        theirs, mine = _knock_out(h, both, me, 3), _knock_out(c, both, me, 3)
+        was = _paid(h, c)
+        _where(c, *theirs, at=out(theirs[1]))
+        _where(h, *mine, at=out(mine[1]))
+        time.sleep(2)
+        a, b = _where(c, *theirs), _where(h, *mine)
+        ok &= _check(set(a) == set(b) == {"below"}, f"they wait under the world: {a} {b}")
+        time.sleep(12)
+        settled("out of the world in the host's game only", was, *mine, lambda d, n: n == len(mine[1]), "all of them are sold")
+        ok &= _check(bool(_wait(lambda: set(_where(c, *theirs)) == {"lying"}, 40)), f"out of the client's only: they lie there again: {_where(c, *theirs)}")
+        ok &= _check(set(_where(h, *theirs)) == {"lying"}, "as in the host's game")
+
+        # The carrot check has looked more than twice since most of them were sold.
+        time.sleep(15)
+        back = {n: [w for x in both for w in _where(x, n, i) if w != "gone"] for n, i in sold.items()}
+        ok &= _check(not any(back.values()), f"none of the sold ones came back: {back}")
+        for who, ctl in (("host", h), ("client", c)):
+            r = ctl.call("carrots", timeout_ms=15000)
+            _log(f"{who}: {({k: v for k, v in r.items() if k.startswith('check_')})}")
+            ok &= _check(r["gone_but_here"] == 0, f"{who}: what is told as gone isn't there any more")
+
+        # 6. A friend joins while they fly towards the sell point: in the world that friend gets they are in the air as well.
+        was = _paid(h, c)
+        c.call("tune", auto_join=False)
+        _to_menu(c, "client")
+        name, ids = _knock_out(h, (h,), me, 5)
+        sent = h.call("state")["net"]["join"]["worlds_sent"]
+        gone_there = lambda: _robots(c)[1]["carrot_sales_blocked"] + c.call("carrots", timeout_ms=15000)["lying_taken_remotely"]
+        before = gone_there()
+        c.call("tune", auto_join=True)
+        end = time.time() + 30
+        while time.time() < end and h.call("state")["net"]["join"]["worlds_sent"] == sent:
+            _where(h, name, ids, at=over(ids, 8))  # up again before they are down
+            time.sleep(0.3)
+        c.wait_for(_joined, "client in the host's world", timeout=90)
+        time.sleep(6)
+        settled("while a friend joins", was, name, ids, lambda d, n: d["client"] == 0 and d["sold"] == n, "and the friend's game sold none")
+        ok &= _check(gone_there() > before, f"though they flew there as well: {gone_there() - before} were refused at the sell point or taken out of the air")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e!r}")
         ok = False

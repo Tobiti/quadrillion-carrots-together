@@ -9,6 +9,10 @@ internal sealed class Session
     /// <summary>Whether a packet (to which game, which type) gets lost; how much later than 20 ms it arrives.</summary>
     public Func<int, MsgType, bool> Lose = (_, _) => false;
     public Func<int, MsgType, int> Delay = (_, _) => 0;
+    /// <summary>Sees every packet that is sent: from which game, to which.</summary>
+    public Action<int, int, byte[]>? Seen;
+    /// <summary>What a game does in each of its frames besides.</summary>
+    public Action<Net>? EachFrame;
     private readonly PriorityQueue<(int from, int to, byte[] data), (long due, long n)> _air = new();
     private readonly Queue<(ulong from, byte[] data)>[] _inbox;
     private long _n;
@@ -34,11 +38,16 @@ internal sealed class Session
             }
             foreach (var g in Games)
             {
+                using var sends = g.Frame();
                 g.Pump();
                 if (t % 50 == 0) g.SendLocalState(default, 0, 0, 1);
+                EachFrame?.Invoke(g);
             }
         }
     }
+
+    /// <summary>A packet from any address, as anyone could send it.</summary>
+    public void Forge(ulong from, int to, byte[] data) => _inbox[to].Enqueue((from, data));
 
     /// <summary>The address of game i is i + 1.</summary>
     private sealed class Wire(Session s, int me) : ITransport
@@ -46,6 +55,7 @@ internal sealed class Session
         public void Send(ulong to, byte[] data)
         {
             var (i, type) = ((int)to - 1, (MsgType)data[0]);
+            s.Seen?.Invoke(me, i, data);
             if (!s.Lose(i, type)) s._air.Enqueue((me, i, data), (Environment.TickCount64 + 20 + s.Delay(i, type), s._n++));
         }
         public void Pump() { }
@@ -73,7 +83,8 @@ internal static class Log
 }
 
 internal struct Vec3(float x, float y, float z) { public float X = x, Y = y, Z = z; }
-internal static class Mod { public const string Version = "linkcheck"; }
+internal struct Quat(float x, float y, float z, float w) { public float X = x, Y = y, Z = z, W = w; }
+internal static class Mod { public const string Version = "linkcheck", VersionAndHome = "linkcheck (home)"; }
 internal static class Chat { public static string Trim(string text, int most) => text; public static string Clean(string text) => text; }
 internal readonly record struct Look(byte Kind) { public const int Size = 1; }
 

@@ -10,8 +10,7 @@ namespace Qcmp;
 /// </summary>
 internal static class Tweaks
 {
-    /// <summary>Client to host: empty, "send me your values". Host to clients: one float per gameplay option, then that the
-    /// boss's carrots are for everyone (1.0.2 doesn't look at that, nor send it; 1.0.2.1 had a setting for it).</summary>
+    /// <summary>Client to host: empty, "send me your values". Host to clients: one float per gameplay option.</summary>
     public const byte EvTweaks = 90;
 
     private static float[] _own = Option.Defaults();
@@ -31,9 +30,6 @@ internal static class Tweaks
     public static float Own(int option) => _own[option];
     /// <summary>In a host's game: its values, or null until they arrive.</summary>
     public static float[]? FromHost => _host;
-    /// <summary>In a host's game: the boss's carrots are for everyone there (Loot.cs). Not with a host
-    /// on 1.0.2, or on 1.0.2.1 with that turned off.</summary>
-    public static bool HostSharesLoot { get; private set; }
     public static int MaxPlayers => (int)_own[Option.MaxPlayers];
     /// <summary>In a game this player hosts: from how many players on the boss's health stops growing.</summary>
     public static int BossPlayers => (int)_own[Option.BossPlayers];
@@ -56,7 +52,7 @@ internal static class Tweaks
     {
         var net = Session.Net;
         bool client = net is { IsHost: false };
-        if (!client) (_host, HostSharesLoot) = (null, false);
+        if (!client) _host = null;
         Net.ClientLimit = MaxPlayers - 1;
         var now = Vanilla();
         for (int i = Option.FirstGameplay; i <= Option.LastGameplay; i++)
@@ -78,7 +74,6 @@ internal static class Tweaks
         {
             w.Write(EvTweaks);
             for (int i = Option.FirstGameplay; i <= Option.LastGameplay; i++) w.Write(_active[i]);
-            w.Write(true);
         }
         return ms.ToArray();
     }
@@ -106,7 +101,6 @@ internal static class Tweaks
             return;
         }
         _host = v;
-        HostSharesLoot = r.BaseStream.Position < r.BaseStream.Length && r.ReadBoolean();
         Refresh();
     }
 

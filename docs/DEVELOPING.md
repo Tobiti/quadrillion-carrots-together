@@ -7,7 +7,8 @@ The game is expected in Steam's default folder; set `QC_GAME_DIR` if it's elsewh
 How it works: `version.dll` (src/proxy, C) is a proxy the game loads from its own folder. It loads `QCMP\qcmp.dll`
 (src/qcmp, C# compiled to native code with NativeAOT), which finds the game's classes through the IL2CPP runtime API
 and hooks game methods with [MinHook](https://github.com/TsudaKageyu/minhook) (third_party/minhook). The setup
-(src/installer) embeds both in `QCMP-mod.zip`, and downloads that file of the newest release when there is one. `harness/` drives two copies of the game through a local control port to test it.
+(src/installer) embeds both in `QCMP-mod.zip`, and downloads that file of the newest release, in the repository that the file `REPOSITORY`
+names, when that has a higher version. `harness/` drives two copies of the game through a local control port to test it.
 
 1. Build (`python harness/qc.py build`) or take `build/version.dll` and `build/QCMP/qcmp.dll`.
 2. `python harness/qc.py deploy` copies them into the game folder (it backs up anything it replaces and
@@ -16,11 +17,25 @@ and hooks game methods with [MinHook](https://github.com/TsudaKageyu/minhook) (t
 3. `python harness/qc.py build` also makes `build/QCMP-Setup.exe` (src/installer);
    `python harness/qc.py package` makes `build/QCMP-mod.zip` for players. Deploying over a settings file from
    before Steam multiplayer (it had `role = off`) upgrades it and keeps the old one as `qcmp.ini.old`.
-4. Releasing: change `VERSION` (MAJOR.MINOR.PATCH), add a `CHANGELOG.md` entry, build, test, package, commit and
+4. Releasing: change `VERSION` (MAJOR.MINOR.PATCH, in a fork a fourth number: see below), add a `CHANGELOG.md` entry, build, test, package, commit and
    tag `v<version>`. Pushing the tag to GitHub builds the setup and the zip there and publishes them as a Release
    with that version's changelog (`.github/workflows/release.yml`). The mod, the setup and Windows' Installed apps all take the version from that file. Bump
-   `Net.ProtocolVersion` whenever the network messages change: a host then turns away older mods and tells them
-   which version it has.
+   `Net.ProtocolVersion` whenever the network messages change: a host then turns away other versions and tells them
+   which one it has. A fork that changes them needs numbers far from everyone else's (this one counts from 101), or its games and
+   the others' take each other for the same version. The first number of `Hello`, all of `Reject` and the lobby's `qcmp`, `proto`
+   and `version` are what versions say to each other: they stay as they are.
+
+### What the setup looks for
+
+`REPOSITORY` holds one line, OWNER/NAME on GitHub. The setup asks that repository, and no other, for its latest release. It
+takes the version from the tag, which has to be `v` and what is in `VERSION`, and the mod from the file `QCMP-mod.zip`; drafts
+and pre-releases don't count. Without a release, without internet or if the answer is of no use, it installs the version it contains.
+
+**In a fork**, put your own repository there, or the setups you give out replace your version with the one they find here. The
+setup and its text then say whose mod it is and whose fork; leave the credits and the [licence](../LICENSE) as they are. Give your
+versions a fourth number (1.0.2.1 is newer than 1.0.2 and older than 1.0.3), so that they don't pass for versions of the
+original. Both go to the same place in the game folder: who runs the setup of the one over the other changes to that, and
+keeps settings, mods and saves. The setup sees from `qcmp.dll` which version is there, and offers its own when it's another.
 
 ## Languages
 
@@ -28,6 +43,8 @@ The code has every text in English, inside `Tr("...")` or `Trf($"...")` (src/qcm
 them in another language; what isn't in it stays English. After changing a text, `python harness/langcheck.py` says
 which translations are missing, left over or have other values. `python harness/qc.py test lang` goes through all
 languages in the game and takes pictures (`runs/lang`). The tests run in English (`QCMP_LANG=en`).
+One text is in `version.dll` too, for when `qcmp.dll` can't be loaded: after changing it, `python harness/langcheck.py --write`
+writes it to `src/proxy/notice.h`.
 
 ## Testing
 
@@ -38,26 +55,31 @@ per-player inventories (rejoin, host quitting) and buying tools/upgrades and tak
 flying carrots (`test flight`), carrot boxes (`test boxes`, `test boxjoin`), robots (`test robots`) and mandragoras (`test creatures`). Logs and screenshots go to `runs/`.
 `test reconnect` crashes and restarts the host, freezes the client and stops hosting; `test safety` checks bad
 settings and the mod switched off; `test install` deploys and undeploys into a scratch folder and checks the zip; `test setup` installs, updates and
-uninstalls with QCMP-Setup.exe in a scratch folder.
+uninstalls with QCMP-Setup.exe in a scratch folder, `test setupover` does so over other versions of the mod and with releases that are of no use.
 `python harness/setupshot.py FOLDER` drives the setup's window (install, repair, update, a damaged download) on a hidden
 desktop and photographs it. `python harness/film.py movie out.webp 4 walk run wave hug` draws the players' animations
 without the game, with the code and the meshes that the mod uses; harness/avatarcheck checks them.
 `harness\hookcheck\check.cmd <dotnet.exe>` checks the hooks of `build\version.dll` without the game: every kind of argument, and
 errors of the game (C++ exceptions) that must get through hooks written in C#. With the game's folder as second argument it
 also hooks a method of the game's own code. Run it after any change to `src/proxy`.
+`python harness/noticecheck.py [folder for the pictures]` checks the message that the mod didn't start, without the game and on a
+hidden desktop: every way to fail, every language, and that it never comes with `save_dir` set or `role = off`, as nobody would
+click it away in a test. Run it after any change to how the mod starts (`src/proxy`, `Init` to `StandAside` in `Mod.cs`).
 `test chat` sends chat both ways, types into the real game window (typing doesn't move the player, Esc doesn't
 open the pause menu), checks the join/leave lines and the version handshake, and that an older mod is turned away.
 `test tweaks` checks that the host's gameplay options reach the client, that coins are multiplied once, and that nothing
 changes while they're off.
 `test emotes` checks emotes, interactions and giving carrots, also when a connection drops halfway.
-`dotnet run -c Release --project harness/emotecheck` checks their messages and thousands of cut-off gifts without the game, and
-the emotes that mods bring. `test modemotes` plays those with two players: the wheel's pages, sounds, messages between mods.
+`dotnet run -c Release --project harness/emotecheck` checks their messages and thousands of cut-off gifts without the game,
+the emotes that mods bring, and that files of older versions (`OldFiles.cs`) keep everyone's inventory. `test modemotes` plays
+mods' emotes with two players: the wheel's pages, sounds, messages between mods.
 `test avatar` checks the other player's figure (walk, crouch, jump, pulling, held tools) and saves screenshots of each pose.
 `test worlds` has the host change worlds under a friend and a friend start one of their own while waiting, `test handover`
 has players leave with a robot and a box in their hands, and `test alone` goes on without the host.
 `harness\modcheck\check.cmd <dotnet.exe>` checks the mod loader without the game.
 `dotnet run -c Release --project harness/linkcheck` checks the connection without the game: events over a network that loses and
-reorders packets, how late they are, who knows whom after joining.
+reorders packets, how late they are, who knows whom after joining, that the poses of boxes, robots and creatures come out as they
+went in, and what a host's frame costs with many friends.
 `dotnet run -c Release --project harness/guardcheck [World.bin ...]` checks what the mod lets through from other PCs, without the
 game: a new event or stream needs a rule in `Guard.cs` and an example in the check, or everyone refuses it. `WorldCheck.cs` looks
 through the host's world before the game loads it; if a game update adds a new kind of class to the save, it has to be allowed there.

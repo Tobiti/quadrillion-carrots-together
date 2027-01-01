@@ -25,7 +25,7 @@ _S: dict = {}
 _real_kill_all, _real_launch = qc.kill_all, qc.launch
 SHARED_ENV = {"QCMP_TIMEOUT": "4"}
 DEFAULT_TUNE = {"timeout": 4, "field_settle": 120, "field_settle_big": 300, "sim_kbps": 0, "sim_delay_ms": 0,
-                "sim_loss": 0, "join_pad_kb": 0, "save_slow_ms": 0}
+                "sim_loss": 0, "join_pad_kb": 0, "save_slow_ms": 0, "bundles": True}
 
 
 def _shared_kill_all() -> None:
@@ -179,6 +179,23 @@ def test_presence(keep: bool = False) -> bool:
             _log(f"{label}: watcher sees pos={p['pos']} avatar={p.get('avatar_pos')} (net err {d_net:.3f}, avatar err {d_avatar:.3f})")
             if d_net > 0.5 or d_avatar > 0.5:
                 _log(f"FAIL {label}: position not synced")
+                ok = False
+
+        # What they send comes several messages to a packet, or one by one.
+        for on in (False, True):
+            _tune(h, bundles=on)
+            _tune(c, bundles=on)
+            time.sleep(0.5)
+            h.call("teleport", pos=[p + d for p, d in zip(h.call("state")["player"]["pos"], (2.0, 1.0, 0.0))])
+            a = [ctl.call("state")["net"] for ctl in (h, c)]
+            time.sleep(3)
+            (hs, cs), at = [ctl.call("state") for ctl in (h, c)], h.call("state")["player"]["pos"]
+            out, got = hs["net"]["bundles_out"] - a[0]["bundles_out"], cs["net"]["bundles_in"] - a[1]["bundles_in"]
+            back = hs["net"]["bundles_in"] - a[0]["bundles_in"]
+            off = _dist(_peer(cs, 0)["pos"], at)
+            _log(f"bundles {'on' if on else 'off'}: {out} sent, {got} received, {back} from the client, the host is seen {off:.3f} m off")
+            if (out > 0) != on or (got > 0) != on or (back > 0 and not on) or off > 0.5:
+                _log("FAIL: bundles")
                 ok = False
 
         for i, tag in enumerate(("host", "client")):
@@ -1117,8 +1134,9 @@ def test_inventory(keep: bool = False) -> bool:
         import json as _json
         from pathlib import Path as _P
         sp = _P(path)
-        data = _json.loads(sp.read_text())
-        # As if the host died before writing the last changes: carrots picked up, and a key used.
+        data = _json.loads(sp.read_text(encoding="utf-8"))
+        # As if the host died before writing the last changes: carrots picked up, and a key used. In the form of 1.0.2.
+        data = {"run_id": data["run_id"], "players": data["saves"][0]["players"]}
         data["players"][pid].update(keys=4, carrots=0, carrots_by_field=[], rev=1)
         sp.write_text(_json.dumps(data))
         _kill_proc(cp)
@@ -1127,6 +1145,8 @@ def test_inventory(keep: bool = False) -> bool:
         ci = _inv(c)
         ok &= _check(ci["source"] == "both" and ci["carrots"] == 4 and ci["keys"] == 4 and sum(ci["carrots_by_field"]) == 4,
                      f"the client's carrots and the host's keys (source={ci['source']} carrots={ci['carrots']} keys={ci['keys']})")
+        kept = [_json.loads(p.read_text()) for p in sp.parent.glob(sp.name + ".*.old")]
+        ok &= _check(data in kept and "saves" in _json.loads(sp.read_text(encoding="utf-8")), "the file of 1.0.2 was converted, and is kept")
         stored = _wait(lambda: (p := h.call("players")["players"].get(pid)) and p["keys"] == 4 and p["carrots"] == 4 and p)
         ok &= _check(bool(stored), f"host's copy repaired from the client: {stored}")
         hi = _inv(h)
