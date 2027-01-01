@@ -138,7 +138,8 @@ result, and the last line of the summary counts those tests. After a run of all 
 got from another (`NEVER CAME`): every game counts them (`{"cmd":"heard"}`) and is asked before it is closed.
 A run first looks whether what its tests need is there (`_prepare` in harness/qc.py): the example mods are built, without a setup or with
 mods of your own in the game's `QCMP\mods` it stops at once.
-`test reconnect` crashes and restarts the host, freezes the client and stops hosting; `test badnet` hosts on a port that is taken and joins a host
+`test reconnect` crashes and restarts the host, freezes the client and stops hosting, with the way back through the main menu, as all other
+tests of a break have it (`hold` is 0 for them); `test hold` and `test holdthree` cut the line for up to a minute and go on in the same world; `test badnet` hosts on a port that is taken and joins a host
 that there isn't; `test safety` checks a bad role and the mod switched off; `test parts` plays without the boss and the elevators
 (`QCMP_SPOIL=Class.name=other,...` has the mod look for another method or field, as if an update had changed the game); `test install` deploys and undeploys into a scratch folder and checks the zip; `test setup` installs, updates and
 uninstalls with QCMP-Setup.exe in a scratch folder, `test setupover` does so over other versions of the mod and with releases that are of no use.

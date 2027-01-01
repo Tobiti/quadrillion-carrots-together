@@ -8,8 +8,8 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Sync
 {
-    /// <summary>Longer than a message can be on its way: by then the connection would have been given up.</summary>
-    private const long TwiceMs = 20_000;
+    /// <summary>Longer than a message can be on its way, also if the connection of a player was away meanwhile (Net.HoldMs).</summary>
+    private static long TwiceMs => 20_000 + Net.HoldMs;
 
     /// <summary>Something this player did that can only be done once, and what it changed for them.</summary>
     private sealed class Deed
@@ -24,7 +24,10 @@ internal static unsafe partial class Sync
 
     private static readonly List<Deed> Deeds = new();
     private static float _frameCoinsPaid, _frameCoinsGot;
-    private static int _ultimatePaid, _ultimateToReturn;
+    private static int _ultimatePaid;
+    /// <summary>What this player has too many of, until they have one again: some of it may be spent by now, and the game hands out an
+    /// ultimate point only a moment after it was earned. By where the number is in the inventory.</summary>
+    private static readonly Dictionary<int, int> Owed = new();
     public static long PaymentsReturned;
 
     /// <summary>What was sent to the others just now. The host never has to take anything back.</summary>
@@ -72,16 +75,15 @@ internal static unsafe partial class Sync
             if (inv != 0) foreach (var d in Deeds) if (d.Lost) TakeBack(inv, d);
             Deeds.RemoveAll(d => (d.Lost && inv != 0) || NowMs - d.At > TwiceMs);
         }
-        if (_ultimateToReturn > 0) ReturnUltimate();
+        if (Owed.Count > 0) PayOwed();
         _frameCoinsPaid = _frameCoinsGot = 0;
     }
 
     private static void TakeBack(nint inv, Deed d)
     {
-        AddTo(*(nint*)(inv + _invKeysOff), -d.Keys);
-        AddTo(*(nint*)(inv + _invMandragorasOff), -d.Mandragoras);
-        if (d.Ultimate < 0) AddTo(*(nint*)(inv + _invUltimateOff), -d.Ultimate);
-        else _ultimateToReturn += d.Ultimate;
+        foreach (var (off, got) in new[] { (_invKeysOff, d.Keys), (_invMandragorasOff, d.Mandragoras), (_invUltimateOff, d.Ultimate) })
+            if (got > 0) Owe(off, got);
+            else if (got < 0 && *(nint*)(inv + off) is var stat) SetStatInt(stat, StatInt(stat) - got);
         float back = -(d.Coins ?? 0);
         if (back != 0) CorrectWallet(inv, back);
         PaymentsReturned++;
@@ -99,21 +101,20 @@ internal static unsafe partial class Sync
         if (_net != null && InHostsWorld) _net.SendEvent(Packet(Ev.CoinsDelta, w => w.Write(back)));
     }
 
-    private static void AddTo(nint stat, int n)
-    {
-        if (n != 0) SetStatInt(stat, Math.Max(0, StatInt(stat) + n));
-    }
+    private static void Owe(int off, int n) => Owed[off] = Owed.GetValueOrDefault(off) + n;
 
-    /// <summary>The game hands out an ultimate point a moment after it was earned, so it may still be on its way.</summary>
-    private static void ReturnUltimate()
+    private static void PayOwed()
     {
         var inv = Inventory();
         if (inv == 0) return;
-        var stat = *(nint*)(inv + _invUltimateOff);
-        int has = StatInt(stat), n = Math.Min(has, _ultimateToReturn);
-        if (n <= 0) return;
-        SetStatInt(stat, has - n);
-        _ultimateToReturn -= n;
+        foreach (var (off, owed) in Owed.ToList())
+        {
+            var stat = *(nint*)(inv + off);
+            int has = StatInt(stat), n = Math.Min(has, owed);
+            if (n <= 0) continue;
+            SetStatInt(stat, has - n);
+            if (n == owed) Owed.Remove(off); else Owed[off] = owed - n;
+        }
     }
 
     // ---------------------------------------------------------------- the wallet at zero
@@ -156,7 +157,9 @@ internal static unsafe partial class Sync
         Deeds.Clear();
         Payments.Clear();
         _frameCoinsPaid = _frameCoinsGot = 0;
-        _ultimateToReturn = _ultimatePaid = 0;
+        Owed.Clear();
+        MandrasCaught.Clear();
+        _ultimatePaid = 0;
         _shortfall = 0;
     }
 }

@@ -17,7 +17,7 @@ import time
 from ctypes import wintypes
 
 import qc
-from tests import _comes_back, _dist, _inv, _joined, _open_gates, _to_menu, _tune, _wait, _world, _world_table
+from tests import _dist, _inv, _joined, _open_gates, _to_menu, _tune, _wait, _world, _world_table
 from tests_emotes import GIVE
 from tests_expansion import _loot, _pids, _start_three, _things
 from tests_interactables import _ic
@@ -412,8 +412,10 @@ def main(minutes: float, seed: int, player=Player, name: str = "soak") -> bool:
                     time.sleep(gone)
                     _tune(line, sim_kbps=0, sim_loss=0)
                     log(f"  {tag} had no connection for {gone} s")
-                    if gone > 8:
-                        _comes_back(line, been)
+                    # It is back in the same world, or has loaded it again.
+                    line.wait_for(lambda s: not s["net"]["lost"] and _joined(s), f"{tag} is back", timeout=240)
+                    time.sleep(1.5)
+                    log(f"  {tag} is back, {'the world was loaded again' if line.call('state')['net']['reconnects'] > been else 'in the same world'}")
                     line.sock.close()
                 for p in players:
                     p.join(ROUND + 60)

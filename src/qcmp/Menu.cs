@@ -210,7 +210,7 @@ internal static unsafe partial class Menu
             status = net == null ? (Session.LastError.Length > 0 ? Session.LastError : Tr("Multiplayer is off (role = off in QCMP\\qcmp.ini)."))
                 : net.IsHost ? ErrorLine + Trf($"Hosting over UDP. {Players(net)}")
                 : WhyNot(net, Tr("The host"), items)
-                ?? (!net.Connected ? (net.Lost ? Tr("Lost the host. Reconnecting over UDP...") : Tr("Looking for the host over UDP..."))
+                ?? (!net.InTouch ? (net.Lost ? Tr("Lost the host. Reconnecting over UDP...") : Tr("Looking for the host over UDP..."))
                 : Sync.JoinStatus == "rejoining" ? Tr("Reconnected: reloading the host's world...")
                 : Trf($"Connected over UDP. {Players(net)}"));
         }
@@ -248,7 +248,7 @@ internal static unsafe partial class Menu
                 break;
             case Session.Phase.Client:
                 status = WhyNot(net!, Session.HostName, items)
-                    ?? (!net!.Connected ? (Session.LastError.Length > 0 ? Session.LastError : Trf($"Connecting to {Session.HostName}..."))
+                    ?? (!net!.InTouch ? (Session.LastError.Length > 0 ? Session.LastError : Trf($"Connecting to {Session.HostName}..."))
                     : Sync.JoinStatus switch
                     {
                         "joined" or "idle" when !inMenu => Trf($"Playing in {Session.HostName}'s world. {Players(net)}"),
@@ -430,7 +430,7 @@ internal static unsafe partial class Menu
             var refused = WhyNot(net, Session.HostName, items);
             items.Add((Tr("Leave"), Session.Leave));
             if (refused != null) return refused;
-            return !net.Connected ? (Session.LastError.Length > 0 ? Session.LastError : Trf($"Connecting to {Session.HostName}..."))
+            return !net.InTouch ? (Session.LastError.Length > 0 ? Session.LastError : Trf($"Connecting to {Session.HostName}..."))
                 : Sync.JoinStatus switch
                 {
                     "joined" or "idle" when !inMenu => Trf($"Playing in {Session.HostName}'s world. {Players(net)}"),
@@ -476,7 +476,7 @@ internal static unsafe partial class Menu
 
     private static string Players(Net net)
     {
-        var names = net.Peers.Values.Select(p => p.Name).ToList();
+        var names = net.Peers.Values.Select(p => p.Away ? Trf($"{p.Name} (no connection)") : p.Name).ToList();
         return names.Count == 0 ? Tr("Nobody else here yet.") : Trf($"With: {string.Join(", ", names)}.");
     }
 

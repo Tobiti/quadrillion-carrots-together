@@ -478,6 +478,7 @@ internal static unsafe partial class Sync
                     var pid = Chat.Trim(r.ReadString(), 64);
                     // One that has gone quiet is this player's own connection from before a crash: it only ends after Net.TimeoutMs.
                     // shortcut: a copy that freezes for 5 s just then counts as gone, until ids are tied to a PC.
+                    foreach (var old in PeersWho(p => p.Id != origin && p.Away && p.PlayerId == pid)) _net.Drop(old.Id); // its place isn't needed any more
                     bool taken = _net.Peers.Values.Any(p => p.Id != origin && NowMs - p.LastHeardMs < 5000 && p.PlayerId == pid);
                     peer.PlayerId = taken ? $"{pid}-{origin}" : pid;
                     Log.Info($"join: player {origin} wants the world");
