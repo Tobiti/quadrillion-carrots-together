@@ -317,12 +317,12 @@ def test_carrots(keep: bool = False) -> bool:
         # A blast that every game plays for itself, as those of the boss's carrots: a little apart, each digs up some the other
         # doesn't. They are told, well before the check every 10 s would find them at its second look.
         yaw = math.radians(h.call("state")["player"]["yaw"])
-        spots = iter([(yaw + turn, ahead) for ahead in (12, 17, 22) for turn in (0, 0.5, -0.5, 1, -1, 1.5, -1.5)])
+        spots = iter([(yaw + turn, ahead, up) for ahead in (6, 10, 14) for turn in (0.8, -0.8, 1.6, -1.6, 2.4, -2.4) for up in (0, -2, 2)])
         for what, ctls in (("the host alone", (h,)), ("the client alone", (c,)), ("both, a metre apart", (h, c))):
             apart = False
             while not apart and (spot := next(spots, None)):  # not everywhere do carrots grow
                 for i, ctl in enumerate(ctls):
-                    ctl.call("dig", pos=[NEAR[0] + math.sin(spot[0]) * (spot[1] + i), NEAR[1], NEAR[2] + math.cos(spot[0]) * (spot[1] + i)], radius=2.0, replay=True)
+                    ctl.call("dig", pos=[NEAR[0] + math.sin(spot[0]) * (spot[1] + i), NEAR[1] + spot[2], NEAR[2] + math.cos(spot[0]) * (spot[1] + i)], radius=2.0, replay=True)
                 apart = (x := _carrots(h)) != (y := _carrots(c))
             _log(f"a blast of its own for {what}: {sum(m[1] for m in x)} and {sum(m[1] for m in y)} dug up")
             ok &= _check(apart, "other ones in each game at first")

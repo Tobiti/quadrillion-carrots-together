@@ -526,7 +526,7 @@ def test_bossloot(keep: bool = False) -> bool:
 
     def hits(ctl):
         """Knocks carrots out of the boss. Returns how many its field counts for it."""
-        tests._wait(lambda: h.call("boss")["phase"] == "Fighting", 40)
+        tests._wait(lambda: all(g.call("boss")["phase"] == "Fighting" for g in (h, c)), 40)
         before = h.call("boss")["field_pulled"]
         dealt = sum(ctl.call("boss_hit", damage=150).get("dealt", 0) for _ in range(6))
         time.sleep(1)
