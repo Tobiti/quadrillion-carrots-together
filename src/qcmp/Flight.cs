@@ -125,7 +125,7 @@ internal static unsafe partial class Sync
 
     private static nint _robotCollectOrig, _vacuumOrig;
     public static long RobotCollects;
-    private static bool _airTaken; // since the last look: something took carrots that can have been in the air
+    private static bool _robotTook; // since the last look
     /// <summary>Per manager: the carrots in the air a frame ago.</summary>
     private static readonly Dictionary<nint, List<(int pid, int field)>> InTheAir = new();
 
@@ -133,38 +133,52 @@ internal static unsafe partial class Sync
     private static void RobotCollectHook(nint self, int fieldId, nint method)
     {
         ((delegate* unmanaged<nint, int, nint, void>)_robotCollectOrig)(self, fieldId, method);
-        _airTaken = true;
+        _robotTook = true;
         RobotCollects++;
     }
 
-    /// <summary>A sell point that was just bought sucks in the carrots around it, only in the game of the player who bought it.</summary>
+    /// <summary>A sell point that was just bought sucks in the carrots around it, only in the game of the player who bought it. It can
+    /// take one in the very frame in which that was launched, so the look a frame ago isn't enough here.</summary>
     [UnmanagedCallersOnly]
     private static byte VacuumHook(nint self, Vec3* pos, float radius, float damage, float exponent, nint sellPoint, int* budget, nint method)
     {
+        var air = new List<(int, int)>();
+        try { if (_net != null) AddFlying(self, air); }
+        catch (Exception e) { LogOnceSync("VacuumIntoSellPoint pre", e); }
         byte more = ((delegate* unmanaged<nint, Vec3*, float, float, float, nint, int*, nint, byte>)_vacuumOrig)(self, pos, radius, damage, exponent, sellPoint, budget, method);
-        _airTaken = true;
+        try { FollowTaken(self, ManagerName(self), air); }
+        catch (Exception e) { LogOnceSync("VacuumIntoSellPoint hook", e); }
         return more;
     }
 
-    /// <summary>Once per frame. A robot's or a sell point's pickup of a lying carrot is noticed by SaveDugUpHook, but they also
-    /// take carrots out of the air, and nothing tells which: one of those that were there a frame ago and are nowhere now. Those
-    /// of another player's blast weren't followed, so they stayed in everyone else's world.</summary>
+    private static void AddFlying(nint manager, List<(int pid, int field)> air)
+    {
+        foreach (var c in MovingCarrots(manager)) if (Moves(c) && *(int*)(c + _dynPidOff) is >= 0 and var pid) air.Add((pid, *(int*)(c + _dynFieldOff)));
+    }
+
+    /// <summary>A robot's or a sell point's pickup of a lying carrot is noticed by SaveDugUpHook, but they also take carrots out of
+    /// the air, and nothing tells which: one of those that were there before and are nowhere now. Those of another player's blast
+    /// weren't followed, so they stayed in everyone else's world.</summary>
+    private static void FollowTaken(nint manager, string name, List<(int pid, int field)> air)
+    {
+        if (air.Count == 0) return;
+        var moving = LooseMoving(manager);
+        foreach (var (pid, field) in air)
+            if (!moving.Contains(pid) && !GoneForAll.ContainsKey((manager, pid))) // else another player has it, and it was taken out of the air for that
+                FollowCarrot(name, pid, Follow.Blast, field); // like a blast's own: nothing is sent for one that landed
+    }
+
+    /// <summary>Once per frame: what the robots took out of the air since the last one.</summary>
     private static void AirTick()
     {
         foreach (var (m, name) in ManagerEntries())
         {
             if (!InTheAir.TryGetValue(m, out var air)) InTheAir[m] = air = new();
-            if (_airTaken && air.Count > 0)
-            {
-                var moving = LooseMoving(m);
-                foreach (var (pid, field) in air)
-                    if (!moving.Contains(pid) && !GoneForAll.ContainsKey((m, pid))) // else another player has it, and it was taken out of the air for that
-                        FollowCarrot(name, pid, Follow.Blast, field); // like a blast's own: nothing is sent for one that landed
-            }
+            if (_robotTook) FollowTaken(m, name, air);
             air.Clear();
-            foreach (var c in MovingCarrots(m)) if (Moves(c) && *(int*)(c + _dynPidOff) is >= 0 and var pid) air.Add((pid, *(int*)(c + _dynFieldOff)));
+            AddFlying(m, air);
         }
-        _airTaken = false;
+        _robotTook = false;
     }
 
     [UnmanagedCallersOnly]

@@ -743,6 +743,8 @@ def test_soldonce(keep: bool = False) -> bool:
         _to_menu(c, "client")
         name, ids = _knock_out(h, (h,), me, 5)
         sent = h.call("state")["net"]["join"]["worlds_sent"]
+        gone_there = lambda: _robots(c)[1]["carrot_sales_blocked"] + c.call("carrots", timeout_ms=15000)["lying_taken_remotely"]
+        before = gone_there()
         c.call("tune", auto_join=True)
         end = time.time() + 30
         while time.time() < end and h.call("state")["net"]["join"]["worlds_sent"] == sent:
@@ -750,8 +752,8 @@ def test_soldonce(keep: bool = False) -> bool:
             time.sleep(0.3)
         c.wait_for(_joined, "client in the host's world", timeout=90)
         time.sleep(6)
-        diff, _ = settled("while a friend joins", was, name, ids, lambda d, n: d["client"] == 0 and d["sold"] == n, "and the friend's game sold none")
-        ok &= _check(diff["refused_client"] > 0, f"though they got to the sell point there as well ({diff['refused_client']} times)")
+        settled("while a friend joins", was, name, ids, lambda d, n: d["client"] == 0 and d["sold"] == n, "and the friend's game sold none")
+        ok &= _check(gone_there() > before, f"though they flew there as well: {gone_there() - before} were refused at the sell point or taken out of the air")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e!r}")
         ok = False

@@ -130,8 +130,8 @@ is game-derived and stays out of the repository.
 - `Chunk.LooseCount` is right for every carrot that lies around, with an id or without (checked on 8000 of them after
   random rounds): `LooseChunks` skips the chunks that have none, nineteen in twenty. Only the carrot check looks everywhere.
 - Every pickup of a lying carrot, by a robot too, runs `SaveDugUpCarrot` (hooked). Robots also take carrots out of the air:
-  then only `Robot.CollectCarrot(field)` runs, so `AirTick` looks which one is gone. The same goes for a sell point that was
-  just bought (`VacuumIntoSellPoint`, for a few seconds, only in the buyer's game).
+  then only `Robot.CollectCarrot(field)` runs, so `AirTick` looks which one is gone. A sell point that was just bought does the
+  same for a few seconds, only in the buyer's game (`VacuumIntoSellPoint`), even to one that was launched in that very frame.
 - The boss heals by eating carrots, without `SaveDugUpCarrot`, but only those of its own field. None are planted there: they
   all came out of it and are shared by id (Loot.cs).
 - Between a blast and the launch (`WaitingToLaunch`) a carrot is neither in a chunk nor in `_interactableCarrots`. It isn't

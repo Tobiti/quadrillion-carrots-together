@@ -88,7 +88,7 @@ internal static unsafe partial class Sync
     {
         if (_told.Count == 0 || WorldBusy()) return;
         // What was taken here until now was taken before this.
-        if (_airTaken || _told.Any(t => Followed.ContainsKey((t.manager, t.pid)))) TellTakenNow();
+        if (_robotTook || _told.Any(t => Followed.ContainsKey((t.manager, t.pid)))) TellTakenNow();
         var told = _told;
         _told = new();
         List<(byte by, int field, float coins)> late = [];

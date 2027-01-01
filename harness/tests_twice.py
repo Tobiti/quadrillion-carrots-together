@@ -210,6 +210,17 @@ def test_takenonce(keep: bool = False) -> bool:
         take = lambda ctl, name, ids: ctl.call("loose", name=name, ids=ids, take=True, timeout_ms=15000)["where"]
         sell = lambda ctl: ctl.call("use", kind="sellpoint", id=point["id"])
 
+        def empty() -> None:
+            """At first only five fit into a bag."""
+            nonlocal ok
+            _delay(h, c, 0)
+            beside()
+            for ctl in both:
+                if _inv(ctl)["carrots"]:
+                    sell(ctl)
+            ok &= _check(bool(_wait(lambda: not any(_inv(x)["carrots"] for x in both), 10)), "both bags are empty")
+            time.sleep(1)
+
         # 1. Both pick up the same ones off the ground. The host's player is first, wherever the message is.
         name, ids = _knock_out(c, both, me, n)
         _delay(h, c, DELAY_MS)
@@ -220,6 +231,8 @@ def test_takenonce(keep: bool = False) -> bool:
         once("both pick them up", was, name, ids, host=len(ids), client=0, too_late=len(ids), given_back=len(ids), unsold=0)
 
         # 2. Out of the ground.
+        empty()
+        _delay(h, c, DELAY_MS)
         for dx, dz in ((0, 0), (6, 0), (0, 6)):
             r = h.call("pull_drop", pos=[me[0] + dx, me[1], me[2] + dz], radius=60, count=1, look=True, timeout_ms=30000)
             name, ids = next(iter(r["ids"].items()))
@@ -239,7 +252,7 @@ def test_takenonce(keep: bool = False) -> bool:
         # 4. The client picks them up while they fall into a sell point in the host's game: too late for those that are sold by then.
         before = look()["given_back"]
         for late in (0.5, 0.8, 1.1):
-            _delay(h, c, 0)
+            empty()
             name, ids = _knock_out(h, both, me, n)
             _delay(h, c, DELAY_MS)
             was = look()
@@ -251,9 +264,8 @@ def test_takenonce(keep: bool = False) -> bool:
         ok &= _check(look()["given_back"] > before, "some of them were sold first")
 
         # 5. Too late, and sold with the whole bag before the client hears of it: paid back.
-        _delay(h, c, 0)
+        empty()
         name, ids = _knock_out(h, both, me, n)
-        beside()
         _delay(h, c, DELAY_MS)
         time.sleep(1)
         was = look()
@@ -266,9 +278,8 @@ def test_takenonce(keep: bool = False) -> bool:
         # 6. The connection breaks before the client hears that it was too late, with the carrots in the bag or sold.
         pid = _inv(c)["player_id"]
         for sells in (False, True):
-            _delay(h, c, 0)
+            empty()
             name, ids = _knock_out(h, both, me, n)
-            beside()
             _delay(h, c, DELAY_MS)
             for ctl in both:
                 _tune(ctl, timeout=4)
