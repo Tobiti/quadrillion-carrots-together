@@ -127,7 +127,8 @@ def test_update(keep: bool = False) -> bool:
 
         hp, h = restart_host()
         _continue_game(h)
-        ok &= _check(abs(_world(h)["coins"] - coins) < 0.01, f"the world was saved: {_world(h)['coins']} coins, {coins} before")
+        # The game puts the coins in a moment after the player is there.
+        ok &= _check(bool(_wait(lambda: abs(_world(h)["coins"] - coins) < 0.01, 10)), f"the world was saved: {_world(h)['coins']} coins, {coins} before")
     except Exception as e:  # noqa: BLE001
         import traceback
         _log(f"FAIL: {e}\n{traceback.format_exc()}")
