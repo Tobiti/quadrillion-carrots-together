@@ -35,6 +35,7 @@ internal static unsafe class Pings
 
     public static void Init()
     {
+        if (Groups.Menu.Off) throw new InvalidOperationException("no marks without the menu: it makes their texts");
         const string core = "UnityEngine.CoreModule", game = "Assembly-CSharp", ns = "QuadrillionCarrots";
         var main = Il2Cpp.Class(game, ns, "Game");
         _camera = Il2Cpp.Method(main, "get_Camera", 0);
@@ -77,7 +78,7 @@ internal static unsafe class Pings
     private static volatile bool _free, _held, _pressed;
 
     /// <summary>Every frame, from Chat.Tick: the player walks around in a game with others, without a chat line, wheel or menu.</summary>
-    public static void SetFree(bool free) => _free = free;
+    public static void SetFree(bool free) { _free = free; if (!free) _held = false; } // whoever types or has the wheel open gets the key
 
     public static void LostFocus() => _held = false; // it is let go in another window, and nobody tells this one
 

@@ -13,7 +13,8 @@ internal static unsafe partial class Menu
     private static nint _contestRoot, _contestBg, _contestNames, _contestSums;
     private static string _contestNamesText = "", _contestSumsText = "";
     private static (ContestNode.Phase Phase, int Revision, int Seconds, int Language) _contestDrawn;
-    private static bool _contestShown, _contestBroken;
+    private static bool _contestShown, _contestBroken, _contestWalks;
+    private static long _contestLookedMs;
 
     /// <summary>Every frame.</summary>
     public static void ContestTick()
@@ -23,7 +24,9 @@ internal static unsafe partial class Menu
         {
             var node = Contest.Node;
             var phase = node.Shown;
-            bool show = phase != ContestNode.Phase.None && Mod.InGameplay && !_visible; // not over the pause menu
+            bool there = phase != ContestNode.Phase.None && Mod.InGameplay && !_visible;
+            if (there && Environment.TickCount64 - _contestLookedMs >= 100) (_contestLookedMs, _contestWalks) = (Environment.TickCount64, Controller.PlayerWalks());
+            bool show = there && _contestWalks; // not over the pause menu, the map and other screens
             if (!show && !_contestShown) return;
             var root = Il2Cpp.Target(_contestRoot);
             if (show && !Unity.Alive(root)) { BuildContest(); root = Il2Cpp.Target(_contestRoot); }

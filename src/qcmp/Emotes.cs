@@ -254,7 +254,7 @@ internal static unsafe class Emotes
 
     private static void OpenWheel(bool byPad)
     {
-        _all = [.. Wheel.Select(w => w.Emote), .. ModEmotes.Ids];
+        _all = [.. Wheel.Select(w => w.Emote).Where(e => e != Emote.Point || !Groups.Pings.Off), .. ModEmotes.Ids];
         (_page, _point, _rolled, _openedMs, _byPad) = (0, -1, 0, Environment.TickCount64, byPad);
         _open = true;
     }

@@ -731,8 +731,8 @@ internal static unsafe partial class Sync
             w.WriteString("player_id", PlayerId);
             w.WriteString("source", InvSource);
             w.WriteNumber("local_rev", _invRev);
-            w.WriteNumber("selling", (CaptureWithSales()?.Carrots ?? 0) - (cur?.Carrots ?? 0));
         }
+        w.WriteNumber("selling", (CaptureWithSales()?.Carrots ?? 0) - (cur?.Carrots ?? 0));
         w.WriteEndObject();
     }
 

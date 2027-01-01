@@ -172,6 +172,7 @@ internal static unsafe class MapMarks
         var old = Il2Cpp.Target(f.Label);
         if (Unity.Alive(old)) Unity.Destroy(Unity.ComponentGameObject(old));
         Il2Cpp.Free(f.Label);
+        f.Label = 0;
         var shown = name.Length > 0 ? name : Trf($"Player {f.Id}");
         var label = Menu.MapName(map, $"<color={PlayerColors.Hex(f.Id)}>{Menu.Plain(shown)}</color>");
         (f.Label, f.Name, f.Shown, f.Anchor, f.At) = (Il2Cpp.Pin(label), name, true, new(-1, -1), default);

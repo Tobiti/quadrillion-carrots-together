@@ -108,11 +108,12 @@ def test_contest(keep: bool = False) -> bool:
             _tune(ctl, timeout=4, hold=120)
         h.call("contest_start", seconds=300)
         _wait(lambda: _ct(c)["starts_in"] == 0 and _ct(c)["phase"] == "On", 8, 0.1)
+        time.sleep(0.3)  # see above
         c.call("contest_add", count=7)
         ok &= _check(bool(_wait(lambda: _sums(h)[0] == (1, client, 7), 4)), "the next one begins at zero")
         pulled = h.call("pull_drop", pos=h.call("state")["player"]["pos"], radius=40, count=3, timeout_ms=30000)["pulled"]
         ok &= _check(pulled == 3 and bool(_wait(lambda: all(_sums(x) == [(1, client, 7), (2, host, 3)] for x in both), 4)),
-                     f"carrots that the host really pulls out count, for the host only ({_sums(h)}, {_sums(c)})")
+                     f"carrots that the host really pulls out count, for the host only ({pulled} pulled: {_sums(h)}, {_sums(c)})")
         _line(False, *both)
         c.call("contest_add", count=4)
         ok &= _check(bool(_wait(lambda: not _ct(c)["on_screen"], 20)), "without a connection it is out of sight")

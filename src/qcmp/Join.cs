@@ -200,6 +200,7 @@ internal static unsafe partial class Sync
     /// </summary>
     private static void OnHostReconnected(bool newSession)
     {
+        if (newSession) ForgetTally(); // that host counts from zero, too
         if (!Mod.AutoJoin) { Log.Info("join: reconnected (join = 0: keeping the world as it is)"); return; }
         _resync = true;
         if (_join != JoinState.Idle)

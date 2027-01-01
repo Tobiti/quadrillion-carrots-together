@@ -115,6 +115,7 @@ def test_grenades(keep: bool = False) -> bool:
                 ctl.call("teleport", pos=ahead(0, right, 0.3))
                 ctl.call("look", yaw=s["yaw"], pitch=pitch)
             time.sleep(1.5)
+        stand(0, 0)  # apart: a figure that stands where the player is isn't shown, and has no tool
         for ctl in (h, c):
             ctl.call("equip", tool=LAUNCHER)
         ok &= _check(_wait(lambda: all((_peer(ctl.call("state"), other) or {}).get("avatar_tool") == LAUNCHER for ctl, other in ((h, 1), (c, 0))), 10),
