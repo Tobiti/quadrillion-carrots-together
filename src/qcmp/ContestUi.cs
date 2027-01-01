@@ -8,7 +8,7 @@ internal static unsafe partial class Menu
 {
     // Below the game's coins, keys and prompts, above its sign that it saves, and right of the emote wheel.
     private const float ContestW = 420, ContestRight = 30, ContestTop = 390, ContestPad = 14, ContestRow = 30;
-    private const int ContestName = 20; // letters
+    private const int ContestName = 18; // letters
 
     private static nint _contestRoot, _contestBg, _contestNames, _contestSums;
     private static string _contestNamesText = "", _contestSumsText = "";

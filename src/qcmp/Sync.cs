@@ -74,6 +74,7 @@ internal static unsafe partial class Sync
         InitToolPurchase();
         InitPause();
         InitTweaks();
+        Groups.Start(Groups.Tally, InitTally);
     }
 
     // The game keeps these numbers guarded (ObscuredFloat/ObscuredInt): always go through its own properties.
@@ -230,6 +231,7 @@ internal static unsafe partial class Sync
             case By.ModsTalk: Mods.Receive(origin, payload); return;
             case By.Contest: Contest.Receive(origin, kind, r); return;
             case By.CarrotCheck: ApplyCarrotCheck(origin, kind, r); return;
+            case By.Tally: ApplyTally(origin, kind, r); return;
         }
         (_applyingRemote, _remoteBy) = (true, origin);
         try
@@ -588,6 +590,9 @@ internal static unsafe partial class Sync
                 w.WriteEndArray();
                 return true;
             }
+            case "tally":
+                TallyCommand(req, w);
+                return true;
             case "field_add":
             {
                 int id = req.GetProperty("id").GetInt32(), amount = req.GetProperty("amount").GetInt32();

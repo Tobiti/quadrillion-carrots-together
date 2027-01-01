@@ -15,8 +15,9 @@ internal interface IContestGame
     bool InWorld { get; }
     /// <summary>Host: the others. Key is who it is, also when they come back with another id. Here: not away (Net.HoldMs).</summary>
     IEnumerable<(byte Id, string Key, string Name, bool Here)> Others { get; }
-    /// <summary>What this player harvested so far: it only ever grows, whatever it began with.</summary>
+    /// <summary>What this player harvested so far: it only ever grows, whatever it began with. Counts: the game can tell.</summary>
     long Harvested { get; }
+    bool Counts { get; }
     /// <summary>The host's goes to everyone, a client's to the host.</summary>
     void Send(byte[] payload);
     void Say(string text);
@@ -105,7 +106,7 @@ internal sealed class ContestNode(IContestGame game)
     // ---------------------------------------------------------------- the host's buttons
 
     public bool Running => game.IsHost && _phase == Phase.On;
-    public bool CanStart => game is { IsHost: true, InWorld: true } && _phase != Phase.On && game.Others.Any(p => p.Here);
+    public bool CanStart => game is { IsHost: true, InWorld: true, Counts: true } && _phase != Phase.On && game.Others.Any(p => p.Here);
 
     public bool Start(int ms)
     {
@@ -216,7 +217,7 @@ internal sealed class ContestNode(IContestGame game)
             if (_list.Exists(e => e.Key == key)) continue;
             // They come and go: of those who left, the last in the ranking makes room.
             if (_list.Count >= MaxEntries && _list.Where(e => e.Id == Gone).MinBy(e => e.Sum) is { } least) _list.Remove(least);
-            if (_list.Count < MaxEntries) _list.Add(new Entry { Id = id, Key = key, Name = name, Here = here });
+            _list.Add(new Entry { Id = id, Key = key, Name = name, Here = here });
         }
     }
 

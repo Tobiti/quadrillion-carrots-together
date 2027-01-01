@@ -16,7 +16,7 @@ internal static unsafe partial class Menu
     private static readonly Unity.Color Dark = new(0.224f, 0.365f, 0.247f); // the game's text on light backgrounds
 
     private enum Tab { Play, Character, Difficulty, Options, Mods }
-    private enum View { Main, HostChoice, Join, Absent, Remove, Update, Replace, FriendWorlds, Contest } // steps of the Play tab
+    private enum View { Main, HostChoice, Join, Absent, Remove, Update, Replace, FriendWorlds, Contest, Evening } // steps of the Play tab
     private enum Kind { Button, Switch, Choice }
 
     /// <summary>A line of a tab. A Switch has two choices (off, on).</summary>
@@ -183,6 +183,7 @@ internal static unsafe partial class Menu
 
     private static string PlayTab(bool inMenu, Net? net)
     {
+        if (EveningPage(net) is { } evening) return evening; // Tally.cs
         var items = new List<(string label, Action action)>();
         string status;
         var absent = inMenu ? [] : Sync.Absent();
@@ -289,6 +290,7 @@ internal static unsafe partial class Menu
             if (absent.Count > 0) items.Add((Tr("Take over an absent player's things"), () => _view = View.Absent));
             if (removable.Count > 0) items.Add((Tr("Remove a player"), () => _view = View.Remove));
             if (net is { IsHost: true, Removed: > 0 }) items.Add((Tr("Let removed players back in"), net.LetRemovedBack));
+            EveningRow(items);
             // Always the last line, also for a player whom a host refused for their version: when GitHub has answered, only its text
             // changes, and nobody presses it instead of another one.
             items.Add((Updates.Version.Length > 0 && Updates.Now != Updates.Step.Newest ? Trf($"Update now (version {Updates.Version})") : Tr("Look for updates"), PressUpdate));

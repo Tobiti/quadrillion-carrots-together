@@ -70,18 +70,32 @@ const int Long = 60_000;
     Check(s.All.All(p => p.List() == h.List()), "and all see the same end");
 }
 
+// The line gets slow in the middle: what is said later is not taken for the better clock.
+{
+    var s = new Sim(1);
+    var (h, a) = (s.All[0], s.All[1]);
+    h.Node.Start(Long);
+    s.Run(20_000);
+    a.Delay = 2500;
+    s.Run(10_000);
+    Check(Math.Abs(a.Node.Left - h.Node.Left) <= 1, $"a line that gets slow doesn't put the clock back ({a.Node.Left}, {h.Node.Left})");
+}
+
 // The last carrot before the end, and its number still on its way.
 {
     var s = new Sim(2);
     var (h, a, b) = (s.All[0], s.All[1], s.All[2]);
     a.Delay = b.Delay = 600;
-    h.Node.Start(Long);
+    h.Node.Start(Long + 500); // in the middle between two of the sums that they send every second
     s.Run(10_000);
     s.RunUntil(() => a.Node.Left == 0);
     Check(h.Node.Shown == On && h.Node.Left == 0, "the time is over, and the host waits for the last numbers");
     Check(a.Node.Own == 0, "nothing harvested yet");
-    s.Run(1500);
+    s.Run(800);
     Check(h.Node.Shown == Over, "not longer than they take");
+    var late = s.Join("P3");
+    s.Run(1500);
+    Check(late.Node.Shown == Over && late.List() == h.List() && !h.List().Contains("P3") && late.Said.Count == 1, "who comes now sees the result, and isn't in it");
 
     s = new Sim(2);
     (h, a, b) = (s.All[0], s.All[1], s.All[2]);
@@ -180,8 +194,10 @@ const int Long = 60_000;
     s.Cut(a);
     s.Run(20_000);
     a.Harvested += 100;
+    s.RunUntil(() => h.Node.Left == 0);
+    long end = s.Now;
     s.RunUntil(() => h.Node.Shown == Over);
-    Check(h.List().StartsWith("1 P1 15") && h.Node.Left == 15, "away at the end: nobody waits, the last number counts");
+    Check(h.List().StartsWith("1 P1 15") && s.Now - end < 500, $"away at the end: nobody waits, the last number counts ({s.Now - end} ms)");
     s.Run(5000);
     s.Mend(a);
     s.Run(1500);
@@ -260,6 +276,9 @@ const int Long = 60_000;
     s.Mend(a);
     s.Run(500);
     Check(h.Node.CanStart, "but when they are back");
+    h.Counts = false;
+    Check(!h.Node.CanStart && !h.Node.Start(Long), "not in a game that can't count (Groups.Tally)");
+    h.Counts = true;
     s.Leave(a);
     Check(!h.Node.CanStart && !h.Node.Start(Long), "not alone");
 }
@@ -333,17 +352,19 @@ const int Long = 60_000;
     s.Run(1500);
     Check(b.Node.Own == 1_000_000_000 && h.List().Contains("P2 999"), "not even a number that doesn't fit into a message breaks it");
 
+    bool all = true;
     for (int i = 0; i < 200; i++)
     {
         var p = s.Join("X" + i);
         s.Run(1100);
+        all &= h.Node.Ranking.Any(e => e.Here && e.Name == p.Name);
         p.Harvested += i;
         s.Run(1100);
         s.Leave(p);
         if (h.Node.Shown != On) { h.Node.Start(ContestNode.MaxMs); s.Run(5500); }
     }
     s.Run(1500);
-    Check(h.Node.Ranking.Count == ContestNode.MaxEntries && h.Node.Ranking.Count(e => e.Here) == 3 && a.List() == h.List(),
+    Check(all && h.Node.Ranking.Count == ContestNode.MaxEntries && h.Node.Ranking.Count(e => e.Here) == 3 && a.List() == h.List(),
         $"two hundred come and go: {h.Node.Ranking.Count} in the list, and those who are here are among them");
 }
 
@@ -422,7 +443,7 @@ sealed class Pc(Sim sim) : IContestGame
     public byte Id;
     public string Key = "", Name = "";
     public long Offset, Harvested; // Offset: what its clock says beyond the real time
-    public bool InWorld = true, Frozen, Asleep, Connected = true, IsHost;
+    public bool InWorld = true, Counts = true, Frozen, Asleep, Connected = true, IsHost;
     public int Times, Delay = 20, Sent;
     public long CutAt = -1;      // since when nothing gets through, -1: it does
     public bool Away => CutAt >= 0 && sim.Now - CutAt > 15_000; // Net.TimeoutMs
@@ -440,6 +461,7 @@ sealed class Pc(Sim sim) : IContestGame
     bool IContestGame.InWorld => InWorld;
     IEnumerable<(byte Id, string Key, string Name, bool Here)> IContestGame.Others => IsHost ? sim.All.Where(p => !p.IsHost).Select(p => (p.Id, p.Key, p.Name, !p.Away)) : [];
     long IContestGame.Harvested => Harvested;
+    bool IContestGame.Counts => Counts;
     void IContestGame.Send(byte[] payload) { Sent++; sim.Send(this, payload); }
     void IContestGame.Say(string text) => Said.Add(text);
     string IContestGame.CleanName(string name) => name.Length <= 32 ? name : name[..32];
