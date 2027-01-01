@@ -67,11 +67,15 @@ internal static unsafe partial class Sync
     private static float _nextFollow;
     private const float FollowEvery = 0.1f, FollowSeconds = 120f;
 
-    private static void FollowCarrot(string name, int pid, Follow kind, int field = -1)
+    private static void FollowCarrot(string name, int pid, Follow kind, int field)
     {
         if (pid < 0 || _net == null || (_net.IsHost && !_net.Peers.Values.Any(p => p.EndPoint != null))) return;
         // The others must hear of a dig first, and a carrot hit after a blast needs its place sent: keep the stronger.
-        if (Followed.TryGetValue((name, pid), out var f) && f.kind < kind) return;
+        if (Followed.TryGetValue((name, pid), out var f))
+        {
+            if (f.kind < kind) return;
+            if (field < 0) field = f.field;
+        }
         Followed[(name, pid)] = (kind, field, Unity.RealTime + FollowSeconds);
     }
 
@@ -156,8 +160,6 @@ internal static unsafe partial class Sync
         Scale = r.ReadSingle(), Field = r.ReadInt32(),
     };
 
-    private static void SendTaken(string name, int pid) => Send(EvCarrotTaken, w => { w.Write(name); w.Write(pid); });
-
     private static void SendDug(string name, int pid, int field, byte how) =>
         Send(Ev.CarrotDug, w => { w.Write(name); w.Write(pid); w.Write(field); w.Write(how); });
 
@@ -182,10 +184,12 @@ internal static unsafe partial class Sync
                 bool flies = moving.Contains(pid), lies = found.TryGetValue(pid, out var at);
                 if (f.kind == Follow.Dug)
                 {
+                    Followed.Remove(key);
+                    if (!flies && !lies) { Took(m, name, pid, f.field); continue; }
                     // A robot's dig can leave the carrot on the ground: then it has to lie there for the others too.
-                    SendDug(name, pid, f.field, flies || lies ? DugDropped : DugPlain);
-                    if (flies || lies) { CarrotsDroppedSent++; Followed[key] = (Follow.Moved, f.field, now + FollowSeconds); }
-                    else Followed.Remove(key);
+                    SendDug(name, pid, f.field, DugDropped);
+                    CarrotsDroppedSent++;
+                    Followed[key] = (Follow.Moved, f.field, now + FollowSeconds);
                     continue;
                 }
                 if (flies)
@@ -202,9 +206,8 @@ internal static unsafe partial class Sync
                     Send(EvCarrotMoved, w => { w.Write(name); w.Write(pid); WritePose(w, pose); });
                     CarrotsMovedSent++;
                 }
-                else if (GoneForAll.Add((m, pid)))
+                else if (Took(m, name, pid, f.field))
                 {
-                    SendTaken(name, pid);
                     if (f.kind == Follow.Blast) BlastPickupsSent++; else HarvestsSent++;
                 }
             }
@@ -221,7 +224,7 @@ internal static unsafe partial class Sync
                 PendingMoves.Remove(key);
                 // Moved, but not lying here: picked up meanwhile. To put back, but lying here: nothing to do.
                 if (found.ContainsKey(key.pid) == p.restore) continue;
-                if (p.restore && (!IsCollected(m, key.pid) || PendingTaken.Any(t => t.pid == key.pid && t.manager == name))) continue;
+                if (p.restore && (!IsCollected(m, key.pid) || _told.Any(t => t.pid == key.pid && t.manager == name))) continue;
                 place.Add((key.pid, p.pose, p.restore));
                 if (!p.restore) lift.Add(key.pid);
             }
@@ -329,7 +332,7 @@ internal static unsafe partial class Sync
         }
         foreach (var pid in LooseMoving(manager)) view.AddBusy(pid);
         foreach (var k in Followed.Keys) if (k.name == name) view.AddBusy(k.pid);
-        foreach (var p in PendingTaken) if (p.manager == name) view.AddBusy(p.pid);
+        foreach (var t in _told) if (t.manager == name) view.AddBusy(t.pid);
         Views[manager] = (frame, view);
         return view;
     }
@@ -403,6 +406,7 @@ internal static unsafe partial class Sync
             case EvCarrotBlock: FixBlock(m, name, r.ReadInt32(), CarrotView.Read(r)); break;
             case EvCarrotWant:
             {
+                TakeTold(); // not one that someone just took
                 var wanted = new HashSet<int>();
                 for (int n = r.ReadUInt16(); n > 0; n--)
                     if (r.ReadInt32() is var id && IsCollected(m, id)) wanted.Add(id);
@@ -481,8 +485,9 @@ internal static unsafe partial class Sync
                     // (-1: the host knows its field, if it has the carrot.)
                     places ??= FindInChunks(m, wrong.Where(x => x.Item2 == CarrotView.Wrong.HostPlanted).Select(x => x.Item1).ToHashSet(), everywhere: true);
                     bool lies = places.TryGetValue(pid, out var at);
-                    SendDug(name, pid, lies ? PoseAt(at.chunk, at.index).Field : -1, lies ? DugDropped : DugPlain);
-                    if (lies) FollowCarrot(name, pid, Follow.Moved); // where it lies, if the host can't knock it out
+                    int field = lies ? PoseAt(at.chunk, at.index).Field : -1;
+                    SendDug(name, pid, field, lies ? DugDropped : DugPlain);
+                    if (lies) FollowCarrot(name, pid, Follow.Moved, field); // where it lies, if the host can't knock it out
                     hostDug++;
                     break;
                 }

@@ -627,13 +627,14 @@ def _knock_out(ctl, both, near, n: int) -> tuple:
 def _paid(h, c) -> dict:
     """What was paid until now, and how many carrots each game sold that got into a sell point by themselves or fell out of the world."""
     a, b, w = _robots(h)[1], _robots(c)[1], _world(h)
+    unsold = sum(x.call("carrots", timeout_ms=15000)["unsold"] for x in (h, c))
     return {"coins": w["coins"], "sold": sum(f["sold"] for f in w["fields"]), "host": a["carrot_sales"], "client": b["carrot_sales"],
-            "refused_host": a["carrot_sales_blocked"], "refused_client": b["carrot_sales_blocked"], "returned": _world(c)["payments_returned"]}
+            "refused_host": a["carrot_sales_blocked"], "refused_client": b["carrot_sales_blocked"], "unsold": unsold}
 
 
 def _paid_once(h, c, what: str, was: dict, name: str, ids: list, price: float) -> tuple:
     """Those of these carrots that were sold are gone for both players, long before the carrot check looks a second time, and
-    were paid once. Returns that, what has changed, the price of a carrot and the ones that are gone."""
+    were paid and counted for their field once. Returns that, what has changed, the price of a carrot and the ones that are gone."""
     where = lambda: [_where(x, name, ids) for x in (h, c)]
     ok = _check(bool(_wait(lambda: (w := where())[0] == w[1] and "flying" not in w[0], 8)), f"{what}: the same for both: {where()}")
     ok &= _converge(h, c, lambda w: w.get("coins"), f"{what}: coins")
@@ -641,7 +642,8 @@ def _paid_once(h, c, what: str, was: dict, name: str, ids: list, price: float) -
     diff = {k: round(now[k] - was[k], 3) for k in now}
     gone = [i for i, w in zip(ids, _where(h, name, ids)) if w == "gone"]
     price = price or diff["coins"] / max(1, len(gone))
-    ok &= _check(len(gone) > 0 and diff["host"] + diff["client"] - diff["returned"] == len(gone), f"{what}: {len(gone)} sold once: {diff}")
+    ok &= _check(len(gone) > 0 and diff["host"] + diff["client"] - diff["unsold"] == len(gone) == diff["sold"], f"{what}: {len(gone)} sold once: {diff}")
+    ok &= _converge(h, c, lambda w: [(f["id"], f["sold"]) for f in w["fields"] if f["sold"]], f"{what}: what the fields count")
     ok &= _check(price > 0 and abs(diff["coins"] - price * len(gone)) < 0.05, f"{what}: {diff['coins']} coins for {len(gone)} carrots at {price}")
     return ok, diff, price, gone
 
@@ -688,7 +690,7 @@ def test_soldonce(keep: bool = False) -> bool:
         time.sleep(3)
         settled("in the client's game only", was, name, ids, lambda d, n: d["host"] == 0 and d["sold"] == n, "and the client's game sold them")
 
-        # 3. In both games, before one hears of the other. (Both count for the field's progress: that can't be taken back.)
+        # 3. In both games, before one hears of the other.
         name, ids = _knock_out(c, both, me, 5)
         was = _paid(h, c)
         _delay(h, c, DELAY_MS)
@@ -696,7 +698,7 @@ def test_soldonce(keep: bool = False) -> bool:
         _at_once(h, c, lambda ctl: _where(ctl, name, ids, at=over(ids), mine=True))
         time.sleep(3 + 2 * DELAY_MS / 1000)
         _delay(h, c, 0)
-        settled("in both games at once", was, name, ids, lambda d, n: d["returned"] > 0, "and the client gave its coins back")
+        settled("in both games at once", was, name, ids, lambda d, n: d["unsold"] > 0, "and one of the two was paid back")
 
         # 4. The client sells them while the host's are still in the air, on their way to the same place.
         name, ids = _knock_out(c, both, me, 5)

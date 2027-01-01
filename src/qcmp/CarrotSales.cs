@@ -9,8 +9,7 @@ namespace Qcmp;
 /// It is paid once:
 /// 1. One game may sell it: the one whose player dug it up or touched it last. The others have it in FlungElsewhere.
 /// 2. That game tells the others at once. The carrot check would put it back otherwise, to be sold again.
-/// 3. Both touched it at the same moment, and both sold it before they heard of each other: the one with the higher number
-///    gives the coins back (Twice.cs).
+/// 3. Both touched it at the same moment, and both sold it before they heard of each other: one of them is paid back (Taken.cs).
 /// </summary>
 internal static unsafe partial class Sync
 {
@@ -39,20 +38,14 @@ internal static unsafe partial class Sync
             foreach (int pid in LooseMoving(m)) if (pid >= 0) FlungElsewhere.Add((m, pid));
     }
 
-    /// <summary>What a client got for the carrot it is telling about (NoteDeed).</summary>
-    private static float? _soldFor;
-
     /// <summary>This game sold a moving carrot. The boss's have no id of the game's: Loot.cs tells about them.</summary>
-    private static void CarrotSold(nint manager, int pid, float coins)
+    private static void CarrotSold(nint manager, int pid, int field)
     {
         CarrotSales++;
         if (pid < 0 || _net == null) return;
         var name = ManagerName(manager);
-        if (Followed.Remove((name, pid), out var f) && f.kind == Follow.Dug) SendDug(name, pid, f.field, DugPlain);
-        GoneForAll.Add((manager, pid));
-        _soldFor = coins;
-        try { SendTaken(name, pid); }
-        finally { _soldFor = null; }
+        Followed.Remove((name, pid));
+        Took(manager, name, pid, field, CarrotPrice());
     }
 
     // ---------------------------------------------------------------- out of the world
@@ -69,20 +62,19 @@ internal static unsafe partial class Sync
     [UnmanagedCallersOnly]
     private static void CullHook(nint self, nint method)
     {
-        List<int>? sells = null;
-        float got = _frameCoinsGot;
+        List<(int pid, int field)>? sells = null;
         try { if (_net != null) sells = FallOut(self); }
         catch (Exception e) { LogOnceSync("CullInteractiveCarrots pre", e); }
         ((delegate* unmanaged<nint, nint, void>)_cullOrig)(self, method);
         if (sells == null) return;
-        try { foreach (int pid in sells) CarrotSold(self, pid, (_frameCoinsGot - got) / sells.Count); }
+        try { foreach (var (pid, field) in sells) CarrotSold(self, pid, field); }
         catch (Exception e) { LogOnceSync("CullInteractiveCarrots hook", e); }
     }
 
     /// <summary>Keeps those that aren't this game's to sell from being sold, and returns the others the game is about to sell.</summary>
-    private static List<int>? FallOut(nint manager)
+    private static List<(int pid, int field)>? FallOut(nint manager)
     {
-        List<int>? sells = null; // rarely anything: this runs every frame
+        List<(int, int)>? sells = null; // rarely anything: this runs every frame
         var moving = MovingCarrots(manager);
         if (moving.Length == 0) return null;
         float plane = RespawnPlane();
@@ -91,7 +83,7 @@ internal static unsafe partial class Sync
             var c = moving[i];
             if (c == 0 || !(((Vec3*)(c + _dynPosOff))->Y < plane)) continue;
             int pid = *(int*)(c + _dynPidOff);
-            if (pid is < 0 and > Guard.FirstLoot || MaySell(manager, pid)) { (sells ??= []).Add(pid); continue; }
+            if (pid is < 0 and > Guard.FirstLoot || MaySell(manager, pid)) { (sells ??= []).Add((pid, *(int*)(c + _dynFieldOff))); continue; }
             var pose = PoseOf(c);
             bool taken = !Moves(c); // the game pays for those as well
             Il2Cpp.Invoke(_removeDynamic, manager, c);
@@ -124,8 +116,7 @@ internal static unsafe partial class Sync
             {
                 int one = 1, field = left[pid];
                 Il2Cpp.Invoke(_sellCarrot, Inventory(), (nint)(&one), (nint)(&field));
-                CarrotSales++;
-                SendTaken(due.Key, pid);
+                CarrotSold(m, pid, field);
             }
         }
     }
@@ -134,7 +125,8 @@ internal static unsafe partial class Sync
 
     /// <summary>{"cmd":"loose","name":"..","ids":[..]}: where these dug-up carrots are in this game (below: under the world). With
     /// "at":[[x,y,z],..] they are in the air at these places from now on, in this game only, and nobody is told. With "mine":true
-    /// this game may sell them, as if its player had just knocked them away.</summary>
+    /// this game may sell them, as if its player had just knocked them away. With "take":true the player picks them up, out of the
+    /// ground or off it.</summary>
     private static bool LooseCommand(JsonElement req, Utf8JsonWriter w)
     {
         var m = ManagerByName(req.GetProperty("name").GetString() ?? "");
@@ -161,12 +153,20 @@ internal static unsafe partial class Sync
                 RestoreLying(m, pid, pose, flies: true);
                 if (req.TryGetProperty("mine", out var mine) && mine.GetBoolean()) FlungElsewhere.Remove((m, pid));
             }
+        if (req.TryGetProperty("take", out var take) && take.GetBoolean())
+        {
+            byte force = 0;
+            var tool = PickupTool();
+            if (tool == 0) { w.WriteString("error", "no tool that picks up"); return false; }
+            foreach (int pid in ids)
+                if (FindCarrot(m, pid) is (not 0, _) and var (chunk, index)) Il2Cpp.Invoke(_removeCarrotAt, m, chunk, (nint)(&index), (nint)(&force), tool, 0);
+        }
         var moving = LooseMoving(m);
-        var lying = FindInChunks(m, ids.ToHashSet());
+        var lying = FindInChunks(m, ids.ToHashSet(), everywhere: true);
         float plane = RespawnPlane();
         w.WriteStartArray("where");
         foreach (int pid in ids)
-            w.WriteStringValue(moving.Contains(pid) ? "flying" : !lying.TryGetValue(pid, out var at) ? "gone" : PoseAt(at.chunk, at.index).Pos.Y < plane ? "below" : "lying");
+            w.WriteStringValue(moving.Contains(pid) ? "flying" : !lying.TryGetValue(pid, out var at) ? "gone" : !IsCollected(m, pid) ? "planted" : PoseAt(at.chunk, at.index).Pos.Y < plane ? "below" : "lying");
         w.WriteEndArray();
         w.WriteNumber("plane", plane);
         return true;

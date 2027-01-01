@@ -103,9 +103,16 @@ is game-derived and stays out of the repository.
   `ReadBitSet` compares what it reads with the set's count and turns the check off when they differ.
 - Each game simulates the rolling and flying itself, so a carrot can get into a sell point in one game only, or in several.
   One game may sell it, whoever dug it up or touched it last (the others have it in `FlungElsewhere`), and it tells the
-  others at once (`CarrotSold`, CarrotSales.cs): the check would put it back, to be sold again. Two who both sell it before
-  they hear of each other: the higher number gives the coins back (Twice.cs). The field's sold count stays one too high then,
-  as `FieldCollect` can't take away. Nor is it settled who has a carrot that two pick up at the same moment: both do.
+  others at once (`CarrotSold`, CarrotSales.cs): the check would put it back, to be sold again.
+- Two players who take the same carrot before they hear of each other (bag, robot, blast, sell point): `CarrotTaken` says who
+  took it and what it was sold for, and the host's record `GoneForAll` says who was first (Taken.cs). The other one's game gives
+  one of that field back (`CarrotLate`): out of the bag, or, when it is sold or in a box by then, its coins and one of the field's
+  count (`CarrotUnsold`). All carrots of a field are worth the same, so it needn't be that very one.
+- A client's bag report must come after what it took (`StoreInventory` tells that first), or the host would store a carrot it
+  is about to refuse. `PlayerInv.LateSeen` says which refusals a report already goes without.
+- `Field.AddCollect` cuts off at the field's total, and `Field.Update` only counts the shown number up: hence `SoldOver` and
+  `CountUnsold`.
+- Not settled: a box that two players grab and sell within the delay.
 - The game sells in one more place: a moving carrot below `WorldService.RespawnPlaneHeight` is paid and removed
   (`CullInteractiveCarrots`, every frame, without `TrySellDynamicCarrot`). Elsewhere than in the game that may sell it, it
   lies down there for 10 s (`Fallen`): if nobody told of it by then, the host is paid for it.

@@ -58,7 +58,7 @@ Message[] events =
     new(59, "BossLoot (from it)", Who.Host, w => w.B(0).Vec().Vec().I(40).F(1).F(2).F(3).F(4).F(5).B(2).I(1).I(2)),
     new(59, "BossLoot (at a place)", Who.Host, w => w.B(1).Vec().Vec().I(40).F(1).F(2).F(3).B(1).I(1)),
     new(60, "CarrotBlast", Who.Anyone, w => w.T("Carrots").Vec().F(6).F(2).F(2).F(1).Any(float.PositiveInfinity)),
-    new(61, "CarrotTaken", Who.Anyone, w => w.T("Carrots").I(81234)),
+    new(61, "CarrotTaken", Who.Anyone, w => w.T("Carrots").I(81234).I(7).F(1.5f)),
     new(62, "BoxSpawn", Who.Anyone, w => w.I(w.Me << 24 | 17).Vec().Rot().I(250).S(3).I(100).I(0).I(150)),
     new(63, "BoxDespawn", Who.Anyone, w => w.I(2 << 24 | 17)),
     new(64, "BoxOwner", Who.Anyone, w => w.I(3 << 24 | 17).Self().I(250).S(1).I(250).B(1)),
@@ -86,9 +86,10 @@ Message[] events =
     new(86, "WildCarrotWoke", Who.Anyone, w => w.T(Id).Self().Vec().T("")),
     new(87, "LootShare", Who.Host, w => w.T("Carrots").S(2).I(-1000).Vec().Rot().F(1.1f).I(7).B(1).Vec().Vec().I(-1001).Vec().Rot().F(1.1f).I(-1).B(0)),
     new(88, "LootAsk", Who.Client, _ => { }) { Least = 1 },
-    new(89, "LootTaken", Who.Anyone, w => w.B(0).S(2).I(-1000).I(7).I(-1001).I(-1)),
-    new(89, "LootTaken (too late)", Who.Host, w => w.B(1).S(1).I(-1000).I(7)),
+    new(89, "LootTaken", Who.Anyone, w => w.S(2).I(-1000).I(7).I(-1001).I(-1)),
     new(93, "LootMoved", Who.Anyone, w => w.S(2).I(-1000).Vec().Rot().F(1.1f).I(7).I(-5000).Vec().Rot().F(1.1f).I(-1)),
+    new(94, "CarrotLate", Who.Host, w => w.I(12).I(7)),
+    new(95, "CarrotUnsold", Who.Anyone, w => w.I(7)),
     new(90, "options", Who.Anyone, w => w.Raw(24)) { Least = 1 },
     new(91, "emotes", Who.Anyone, w => w.Raw(24)) { Least = 1 },
     new(92, "messages of mods", Who.Anyone, w => w.Raw(24)) { Least = 1 },
@@ -144,8 +145,10 @@ foreach (var (what, all, pass) in new (string, Message[], Rule)[] { ("event", ev
 bool Event(byte from, byte kind, Action<W> body) => Guard.Event(from, new Message(kind, "", Who.Anyone, body).Write(from).Data);
 Check(!Guard.Event(2, []) && !Guard.Stream(2, []), "an empty message is refused");
 Check(!Event(2, 2, w => w.I(3).I(-5)) && !Event(2, 2, w => w.I(3).I(int.MaxValue)), "carrots sold: not less than one, not enough to overflow");
-Check(!Event(2, 4, w => w.T("Carrots").I(int.MaxValue).I(1).B(0)) && !Event(2, 61, w => w.T("Carrots").I(-1)), "impossible carrot numbers");
-Check(!Event(2, 89, w => w.B(0).S(1).I(81234).I(7)) && !Event(2, 89, w => w.B(0).S(1).I(-1).I(7)) && !Event(2, 89, w => w.B(0).S(1).I(int.MinValue).I(7)), "ids the boss's carrots don't have");
+Check(!Event(2, 4, w => w.T("Carrots").I(int.MaxValue).I(1).B(0)) && !Event(2, 61, w => w.T("Carrots").I(-1).I(7).F(0)), "impossible carrot numbers");
+Check(Event(2, 61, w => w.T("Carrots").I(81234).I(-1).F(0)) && !Event(2, 61, w => w.T("Carrots").I(81234).I(7).F(-1)) && !Event(2, 95, w => w.I(int.MaxValue)),
+    "a carrot sold for less than nothing, one of a field that can't be");
+Check(!Event(2, 89, w => w.S(1).I(81234).I(7)) && !Event(2, 89, w => w.S(1).I(-1).I(7)) && !Event(2, 89, w => w.S(1).I(int.MinValue).I(7)), "ids the boss's carrots don't have");
 Check(!Event(2, 60, w => w.T("Carrots").Vec().F(5000).F(2).F(2).F(1).F(1000)) && !Event(2, 73, w => w.Vec().Vec().F(5000).B(1)), "a blast over the whole world");
 Check(!Event(2, 67, w => w.T(Id).Any(float.NaN).B(0)) && !Event(2, 67, w => w.T(Id).Any(-5).B(0)) && Event(2, 67, w => w.T(Id).Any(12).B(0)), "damage that isn't a number or heals");
 Check(!Event(2, 23, w => w.F(1e30f).F(0).F(0)) && !Guard.State(1e30f, 0, 0, 0, 0) && !Guard.State(0, float.NaN, 0, 0, 0) && !Guard.State(0, 0, 0, float.NaN, 0)

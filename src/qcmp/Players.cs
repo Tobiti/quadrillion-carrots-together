@@ -33,6 +33,7 @@ internal static unsafe partial class Sync
         public int[] ByField = [];
         public List<Gift> Gifts = []; // carrots on their way to or from another player (EmoteNode.cs)
         public bool InWorld; // host: reported since the world that runs here was loaded, so it fits that world
+        public int LateSeen; // in a report: the last carrot too late (Taken.cs) this goes without
 
         public bool SameAs(PlayerInv o) => Carrots == o.Carrots && Mandragoras == o.Mandragoras && Ultimate == o.Ultimate
             && Keys == o.Keys && ByField.AsSpan().SequenceEqual(o.ByField)
@@ -56,6 +57,15 @@ internal static unsafe partial class Sync
             };
         }
 
+        /// <summary>Takes one carrot of this field out (-1: of none). False if there is none.</summary>
+        public bool TakeOut(int field)
+        {
+            if (field < 0 ? Carrots <= ByField.Sum() : ByField.ElementAtOrDefault(field) <= 0) return false;
+            if (field >= 0) ByField[field]--;
+            Carrots--;
+            return true;
+        }
+
         /// <summary>Makes this copy newer than the player's own. That one counts up by one per change from the last one it was
         /// given: the time in ms is always ahead of that.</summary>
         public void Outrank() => Rev = Math.Max(Rev + 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
@@ -67,6 +77,7 @@ internal static unsafe partial class Sync
             foreach (var v in ByField) w.Write(v);
             w.Write((byte)Gifts.Count);
             foreach (var g in Gifts) g.Write(w);
+            w.Write(LateSeen);
         }
 
         public static PlayerInv Read(BinaryReader r)
@@ -78,6 +89,7 @@ internal static unsafe partial class Sync
             p.ByField = new int[fields];
             for (int i = 0; i < p.ByField.Length; i++) p.ByField[i] = r.ReadInt32();
             for (int n = r.ReadByte(); n > 0; n--) p.Gifts.Add(Gift.Read(r));
+            p.LateSeen = r.ReadInt32();
             return p;
         }
 
@@ -378,6 +390,7 @@ internal static unsafe partial class Sync
     /// <summary>Host: after a client's world went out, tell it which run this is and what it owned here.</summary>
     private static void SendInventoryAssignment(Peer peer)
     {
+        if (peer.PlayerId is { } id) SettleLate(id);
         var stored = InvOf(peer);
         // This world only went on since the player's last report: that's what they get. If the world was loaded since then,
         // the client's own copy may be newer than the world: it decides, by the higher revision.
@@ -398,6 +411,8 @@ internal static unsafe partial class Sync
         if (!_net.Peers.TryGetValue(origin, out var peer) || peer.PlayerId is not { } pid) return;
         var inv = PlayerInv.Read(r);
         if (_players.TryGetValue(pid, out var old) && old.Rev > inv.Rev) return;
+        TakeTold(); // whose its carrots are came before it
+        TakeOutLate(pid, inv);
         inv.InWorld = true;
         _players[pid] = inv;
         InvReportsStored++;
@@ -532,11 +547,16 @@ internal static unsafe partial class Sync
         if (WorldBusy()) return;
         var cur = CaptureWithSales();
         if (cur == null || (_lastSent != null && cur.SameAs(_lastSent))) return;
-        StoreInventory(cur);
+        StoreInventory();
     }
 
-    private static void StoreInventory(PlayerInv cur)
+    private static void StoreInventory()
     {
+        // The host hears what was taken before it hears that it is in the bag: what it refuses never stays in the bag it stores.
+        TellTakenNow();
+        if (Loot.Count > 0) LootLook();
+        if (CaptureWithSales() is not { } cur) return;
+        cur.LateSeen = _lateSeen;
         cur.Rev = ++_invRev;
         cur.Name = Mod.PlayerName;
         _lastSent = cur;
@@ -559,8 +579,8 @@ internal static unsafe partial class Sync
     /// its world save (OnWorldCaptured).</summary>
     public static void CommitInventory()
     {
-        if (_net is not { IsHost: false } || CaptureWithSales() is not { } cur) return;
-        StoreInventory(cur);
+        if (_net is not { IsHost: false }) return;
+        StoreInventory();
         WriteLocalInv(); // on disk before the others hear of the gift
     }
 

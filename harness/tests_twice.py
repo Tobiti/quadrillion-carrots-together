@@ -1,4 +1,5 @@
-"""Two players buy, open or feed the same thing at the same moment: it is paid once (src/qcmp/Twice.cs)."""
+"""Two players buy, open or feed the same thing at the same moment: it is paid once (src/qcmp/Twice.cs). Or they take the same
+carrot: one of them has it (src/qcmp/Taken.cs)."""
 from __future__ import annotations
 
 import time
@@ -152,6 +153,155 @@ def test_paytwice(keep: bool = False) -> bool:
         ok = False
     finally:
         _delay(h, c, 0)
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
+
+
+def test_takenonce(keep: bool = False) -> bool:
+    """Two players take the same ordinary carrot before one hears of the other: off the ground, out of it, one picks up what the
+    other sells or only knocks out. One of them has it, whatever the other did with it since (still in the bag, sold with it), and
+    also if the connection breaks before they hear of it. Bags, coins and what the fields count agree."""
+    from tests import _joined, _start_client, _start_host
+    from tests_worlds import _bag, _carrots_out, _knock_out, _where
+    ok = True
+    n = 4
+    try:
+        hp, h = _start_host(fresh=True)
+        cp, c = _start_client()
+        both = (h, c)
+        me = h.call("state")["player"]["pos"]
+        point = min((s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"]), key=lambda s: _dist(s["pos"], me))
+        p, price = point["pos"], 0.0
+
+        def beside() -> None:
+            for ctl in both:
+                ctl.call("teleport", pos=[p[0] + 2, p[1] + 1, p[2] + 2])
+            time.sleep(1.5)
+
+        def look() -> dict:
+            hw, cw = _world(h), _world(c)
+            x, y = (ctl.call("carrots", timeout_ms=15000) for ctl in both)
+            return {"host": hw["carrots"], "client": cw["carrots"], "coins": hw["coins"], "sold": sum(f["sold"] for f in hw["fields"]),
+                    "too_late": x["too_late"], "given_back": x["given_back"] + y["given_back"], "unsold": x["unsold"] + y["unsold"]}
+
+        def adds_up() -> bool:
+            """Every carrot that is out of the ground is somewhere, once, and both games say the same of the fields."""
+            a, b, theirs = _carrots_out(h), _carrots_out(c), _bag(_inv(c))
+            return all(f["out"] == f["sold"] + f["loose"] + f["cargo"] + theirs.get(i, 0) for i, f in a.items()) \
+                and all(a[i][k] == b.get(i, {}).get(k) for i in a for k in ("out", "sold", "loose"))
+
+        def once(what: str, was: dict, name: str, ids: list, **want) -> None:
+            """The carrots are gone for both, one player has each or was paid for it, and what else is wanted has changed by that."""
+            nonlocal ok, price
+            time.sleep(2 * DELAY_MS / 1000 + 1)
+            ok &= _check(bool(_wait(lambda: all(set(_where(x, name, ids)) == {"gone"} for x in both), 8)), f"{what}: gone for both: {[_where(x, name, ids) for x in both]}")
+            ok &= _check(bool(_wait(adds_up, 8)), f"{what}: each is somewhere once: {_carrots_out(h)}, with the client {_bag(_inv(c))}")
+            ok &= _converge(h, c, lambda w: w.get("coins"), f"{what}: coins", timeout=8)
+            now = look()
+            diff = {k: round(now[k] - was[k], 3) for k in now}
+            price = price or (diff["coins"] / diff["sold"] if diff["sold"] else 0)
+            ok &= _check(diff["host"] + diff["client"] + diff["sold"] == len(ids), f"{what}: {len(ids)} carrots, had once: {diff}")
+            ok &= _check(abs(diff["coins"] - price * diff["sold"]) < 0.05, f"{what}: {diff['coins']} coins for {diff['sold']} sold at {price}")
+            for k, v in want.items():
+                ok &= _check(v(diff[k]) if callable(v) else diff[k] == v, f"{what}: {k} {diff[k]}")
+
+        take = lambda ctl, name, ids: ctl.call("loose", name=name, ids=ids, take=True, timeout_ms=15000)["where"]
+        sell = lambda ctl: ctl.call("use", kind="sellpoint", id=point["id"])
+
+        # 1. Both pick up the same ones off the ground. The host's player is first, wherever the message is.
+        name, ids = _knock_out(c, both, me, n)
+        _delay(h, c, DELAY_MS)
+        was = look()
+        _at_once(h, c, lambda ctl: take(ctl, name, ids))
+        bags = [_inv(x)["carrots"] for x in both]
+        ok &= _check(bags == [was["host"] + len(ids), was["client"] + len(ids)], f"at first both have them: {bags}")
+        once("both pick them up", was, name, ids, host=len(ids), client=0, too_late=len(ids), given_back=len(ids), unsold=0)
+
+        # 2. Out of the ground.
+        for dx, dz in ((0, 0), (6, 0), (0, 6)):
+            r = h.call("pull_drop", pos=[me[0] + dx, me[1], me[2] + dz], radius=60, count=1, look=True, timeout_ms=30000)
+            name, ids = next(iter(r["ids"].items()))
+            ok &= _check(_where(c, name, ids) == ["planted"], f"carrot {ids} is in the ground for both")
+            was = look()
+            _at_once(h, c, lambda ctl: take(ctl, name, ids))
+            once("both pull it", was, name, ids, host=1, client=0, given_back=1)
+
+        # 3. One pulls it into the bag, for the other it only falls on the ground.
+        for who, other in ((h, c), (c, h)):
+            r = h.call("pull_drop", pos=me, radius=60, count=1, look=True, timeout_ms=30000)
+            name, ids = next(iter(r["ids"].items()))
+            was = look()
+            _at_once(h, c, lambda ctl: take(ctl, name, ids) if ctl is who else ctl.call("pull_drop", pos=me, radius=60, count=1, timeout_ms=30000))
+            once("one takes what the other knocks out", was, name, ids, sold=0, given_back=0)
+
+        # 4. The client picks them up while they fall into a sell point in the host's game: too late for those that are sold by then.
+        before = look()["given_back"]
+        for late in (0.5, 0.8, 1.1):
+            _delay(h, c, 0)
+            name, ids = _knock_out(h, both, me, n)
+            _delay(h, c, DELAY_MS)
+            was = look()
+            _where(h, name, ids, at=[[p[0] + d, p[1] + 6, p[2]] for d in (0, 0.5, -0.5, 1)][:len(ids)], mine=True)
+            time.sleep(late)
+            take(c, name, ids)
+            time.sleep(2)
+            once(f"picked up {late} s after they were thrown at a sell point", was, name, ids)
+        ok &= _check(look()["given_back"] > before, "some of them were sold first")
+
+        # 5. Too late, and sold with the whole bag before the client hears of it: paid back.
+        _delay(h, c, 0)
+        name, ids = _knock_out(h, both, me, n)
+        beside()
+        _delay(h, c, DELAY_MS)
+        time.sleep(1)
+        was = look()
+        _at_once(h, c, lambda ctl: take(ctl, name, ids))
+        sell(c)
+        time.sleep(0.8)
+        ok &= _check(_inv(c)["carrots"] == 0 and _world(c)["coins"] > was["coins"], "the client has sold them by then")
+        once("both pick them up and the client sells", was, name, ids, host=len(ids), client=-was["client"], sold=was["client"], unsold=len(ids))
+
+        # 6. The connection breaks before the client hears that it was too late, with the carrots in the bag or sold.
+        pid = _inv(c)["player_id"]
+        for sells in (False, True):
+            _delay(h, c, 0)
+            name, ids = _knock_out(h, both, me, n)
+            beside()
+            _delay(h, c, DELAY_MS)
+            for ctl in both:
+                _tune(ctl, timeout=4)
+            time.sleep(1)
+            was, back = look(), c.call("state")["net"]["reconnects"]
+            _at_once(h, c, lambda ctl: take(ctl, name, ids))
+            if sells:
+                sell(c)
+            time.sleep(0.6)
+            _tune(h, sim_loss=1)  # the answer is on its way
+            time.sleep(1 if sells else 0.3)  # a sale takes the game half a second
+            _tune(c, sim_loss=1)
+            held = h.call("players")["players"][pid]["carrots"]
+            ok &= _check(held == (0 if sells else was["client"]), f"what the host stores for the client goes without them: {held}")
+            c.wait_for(lambda s: s["net"].get("lost"), "client notices", timeout=30)
+            for ctl in both:
+                _tune(ctl, sim_kbps=0, sim_loss=0, sim_delay_ms=0)
+            c.wait_for(lambda s: s["net"]["reconnects"] > back and _joined(s), "client is back", timeout=240)
+            time.sleep(1.5)
+            once("cut off" + (" after selling" if sells else ""), was, name, ids, host=len(ids), too_late=len(ids))
+
+        # Nothing is left open, and the carrot check has nothing to put right.
+        time.sleep(15)
+        for who, ctl in (("host", h), ("client", c)):
+            r = ctl.call("carrots", timeout_ms=15000)
+            _log(f"{who}: {({k: v for k, v in r.items() if k.startswith('check_') or k.startswith('lying_taken')})}")
+            ok &= _check(r["gone_but_here"] == 0 and r["late_open"] == 0 and r["lying_taken_pending"] == 0, f"{who}: nothing is left open")
+        ok &= _check(adds_up(), f"and it all still adds up: {_carrots_out(h)}")
+    except Exception as e:  # noqa: BLE001
+        import traceback
+        _log(f"FAIL: {e}\n{traceback.format_exc()}")
+        ok = False
+    finally:
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")

@@ -74,6 +74,7 @@ internal static unsafe partial class Sync
         InitWorld();
         InitMovers();
         InitFields();
+        InitTaken();
         InitInteractables();
         InitPlayers();
         InitLoot();
@@ -178,7 +179,9 @@ internal static unsafe partial class Sync
     [UnmanagedCallersOnly]
     private static void AddCollectHook(nint self, int amount, nint method)
     {
+        int sold = *(int*)(self + _fieldTargetOff);
         ((delegate* unmanaged<nint, int, nint, void>)_addCollectOrig)(self, amount, method);
+        if (amount > 0 && sold + amount - *(int*)(self + _fieldTargetOff) is > 0 and var over) SoldOver[*(int*)(self + _fieldIdOff)] = SoldOver.GetValueOrDefault(*(int*)(self + _fieldIdOff)) + over;
         try { if (amount > 0) Send(Ev.FieldCollect, w => { w.Write(*(int*)(self + _fieldIdOff)); w.Write(amount); }); }
         catch (Exception e) { Log.Error("AddCollect hook", e); }
     }
@@ -495,7 +498,8 @@ internal static unsafe partial class Sync
             case "pull_drop":
             {
                 // {"cmd":"pull_drop","pos":[x,y,z],"count":3}: the local player knocks out the planted carrots nearest
-                // to pos without picking them up (as a tool that can't pick up does): they land and lie there.
+                // to pos without picking them up (as a tool that can't pick up does): they land and lie there. With "look":true
+                // it only says which one is the nearest.
                 var at = req.GetProperty("pos").ReadVec();
                 int count = req.TryGetProperty("count", out var cp) ? cp.GetInt32() : 1;
                 int done = 0;
@@ -513,6 +517,7 @@ internal static unsafe partial class Sync
                 {
                     var (bestM, bestC, bestI) = NearestPlanted(at, reach);
                     if (bestI < 0) break;
+                    if (req.TryGetProperty("look", out var look) && look.GetBoolean()) { ids.Add((ManagerName(bestM), ChunkPid(bestC, bestI))); break; }
                     if (first == null) { var q = (float*)*(nint*)*(nint*)(bestC + _chunkQueryPosOff); first = new Vec3(q[bestI * 3], q[bestI * 3 + 1], q[bestI * 3 + 2]); }
                     ids.Add((ManagerName(bestM), ChunkPid(bestC, bestI)));
                     byte force = 1;

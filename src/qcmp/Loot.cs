@@ -9,7 +9,7 @@ namespace Qcmp;
 /// the same way, and hear where each one came to rest.
 /// Every game looks whether the carrots with such an id are still in its world. One that isn't was picked up there, by the
 /// player, a robot, a sell point: the game tells the host, and the host decides. Whoever was first keeps it, and it goes in
-/// all the other games; whoever was too late gives one back.
+/// all the other games; whoever was too late gives one back (Taken.cs).
 /// Such ids aren't in the save. So the host's loose carrots get new ones when its world is loaded, and who joins leaves
 /// out those in the world they got and is told about them instead.
 /// Players on versions that don't know this never ask for them: what they hit falls in their own game (EvBossLoot), and they
@@ -38,13 +38,10 @@ internal static unsafe partial class Sync
     private static readonly HashSet<int> LootLeaving = [];
     /// <summary>Host: those a blast was about to launch when someone asked for them: told once they are in the air.</summary>
     private static readonly HashSet<(byte to, int pid)> LootUntold = [];
-    /// <summary>The fields of carrots this player picked up too late, to be given back.</summary>
-    private static int[] _lootOwed = [];
     private static int _nextLoot = Guard.FirstLoot; // counts down; a former host may have used some of them in this world
     private static bool _lootAsked;
     private static float _nextLootLook;
     private static int _lootLookFrame;
-    public static long LootReturned;
 
     private static nint _removeDynamic;
     private static int _cmbReadyOff, _dynVelocityOff, _dynSpinOff, _wsaveManagersOff, _msaveDroppedOff, _msavePendingOff;
@@ -76,7 +73,6 @@ internal static unsafe partial class Sync
         FlungElsewhere.RemoveWhere(f => f.pid <= Guard.FirstLoot);
         LootNumbered.Clear();
         LootUntold.Clear();
-        _lootOwed = [];
         _lootAsked = false;
     }
 
@@ -196,9 +192,8 @@ internal static unsafe partial class Sync
             }, w => w.Write(group.Key));
     }
 
-    /// <summary>late: to those who picked them up after someone else.</summary>
-    private static void TellTaken(List<(int pid, int field)> taken, bool late, IEnumerable<byte> to) =>
-        TellLoot(EvLootTaken, taken, 100, to, (w, t) => { w.Write(t.pid); w.Write(t.field); }, w => w.Write(late));
+    private static void TellTaken(List<(int pid, int field)> taken, IEnumerable<byte> to) =>
+        TellLoot(EvLootTaken, taken, 100, to, (w, t) => { w.Write(t.pid); w.Write(t.field); });
 
     private static void TellMoved(List<(int pid, Pose pose)> moved) =>
         TellLoot(EvLootMoved, moved, 24, LootSharers(), (w, t) => { w.Write(t.pid); WritePose(w, t.pose); });
@@ -216,10 +211,6 @@ internal static unsafe partial class Sync
             net.SendEvent([(byte)EvLootAsk]);
         }
         if (Unity.RealTime >= _nextLootLook) LootLook();
-        if (_lootOwed.Length == 0 || Inventory() == 0) return;
-        int owed = _lootOwed.Length;
-        _lootOwed = UndoCarrots(_lootOwed);
-        LootReturned += owed - _lootOwed.Length;
     }
 
     /// <summary>What became of the shared carrots in this game since the last look: picked up, or lying somewhere else.</summary>
@@ -263,7 +254,7 @@ internal static unsafe partial class Sync
         }
         foreach (var (pid, _) in taken) Loot.Remove(pid);
         PlaceLoot(place, lying);
-        TellTaken(taken, false, LootSharers());
+        TellTaken(taken, LootSharers());
         TellMoved(moved);
     }
 
@@ -348,20 +339,14 @@ internal static unsafe partial class Sync
             }
             case EvLootTaken:
             {
-                bool late = r.ReadBoolean();
                 var told = new List<(int pid, int field)>();
                 for (int n = r.ReadUInt16(); n > 0; n--) told.Add((r.ReadInt32(), r.ReadInt32()));
-                if (late) // from the host: someone else was first
-                {
-                    _lootOwed = [.. _lootOwed, .. told.Select(t => t.field)];
-                    break;
-                }
                 List<(int pid, int field)> taken = [], tooLate = [];
                 foreach (var t in told) (Loot.Remove(t.pid) ? taken : tooLate).Add(t);
                 RemoveLoot(taken.Select(t => t.pid).ToHashSet());
                 if (!_net!.IsHost) break; // too late: gone here as well, the host has heard of that and answers
-                TellTaken(taken, false, LootSharers().Where(id => id != origin));
-                TellTaken(tooLate, true, [origin]);
+                TellTaken(taken, LootSharers().Where(id => id != origin));
+                foreach (var (_, field) in tooLate) TooLate(origin, field, 0);
                 break;
             }
             case EvLootMoved:
@@ -394,10 +379,9 @@ internal static unsafe partial class Sync
         if (cmd is not ("loot" or "loot_take")) return null;
         if (cmd == "loot_take")
         {
-            int taken = 0, canPickup = Il2Cpp.FieldOffset(Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "ToolStats"), "CanPickup"),
-                stats = Il2Cpp.FieldOffset(_toolClass, "_stats");
+            int taken = 0;
             byte force = req.TryGetProperty("knock", out var k) && k.GetBoolean() ? (byte)1 : (byte)0;
-            var tool = force != 0 ? DropTool() : FindAll(_toolClass).FirstOrDefault(t => *(nint*)(t + stats) is not 0 and var s && *(byte*)(s + canPickup) != 0);
+            var tool = force != 0 ? DropTool() : PickupTool();
             if (tool == 0) { w.WriteString("error", "no tool that picks up"); return false; }
             foreach (int pid in req.GetProperty("pids").EnumerateArray().Select(p => p.GetInt32()))
             {
@@ -434,8 +418,6 @@ internal static unsafe partial class Sync
         w.WriteNumber("own", own);
         w.WriteNumber("known", Loot.Count);
         w.WriteNumber("sharers", _net == null ? 0 : LootSharers().Count);
-        w.WriteNumber("returned", LootReturned);
-        w.WriteNumber("owed", _lootOwed.Length);
         return true;
     }
 }

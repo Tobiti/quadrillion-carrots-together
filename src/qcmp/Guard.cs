@@ -44,7 +44,9 @@ internal static class Guard
                 r.Text(); r.Place(); r.Blast();
                 r.Numbers(3); r.Damage();
                 break;
-            case 61: r.Text(); r.Carrot(); break; // CarrotTaken
+            case 61: r.Text(); r.Carrot(); r.Field(); r.Need(r.Number() >= 0); break; // CarrotTaken
+            case 94: r.Need(host); r.Int(); r.Field(); break; // CarrotLate
+            case 95: r.Field(); break; // CarrotUnsold
             case 73: r.Place(); r.Numbers(3); r.Blast(); r.Byte(); break; // Explosion
             case 81: r.Text(); r.Carrot(); r.Pose(); break; // CarrotMoved
             case 82: r.Need(!host); r.Text(); r.Int(); r.Int(); r.Skip(r.Short() * 8); break; // CarrotAsk
@@ -113,7 +115,6 @@ internal static class Guard
                 break;
             case 88: r.Need(!host); break; // LootAsk
             case 89: // LootTaken
-                r.Need(r.Byte() == 0 || host);
                 for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Loot(); r.Field(); }
                 break;
             case 93: for (int n = r.Short(); n > 0 && !r.Bad; n--) { r.Loot(); r.Pose(); } break; // LootMoved

@@ -585,7 +585,8 @@ def test_bossloot(keep: bool = False) -> bool:
         pick = sorted(_landed(h)[0])[:5]
         for ctl in (h, c):
             ctl.call("set_inv", carrots=0)  # room for them
-        n, m, returned = carried(h), carried(c), _loot(c)["returned"]
+        given = lambda: c.call("carrots", timeout_ms=15000)["given_back"]
+        n, m, before = carried(h), carried(c), given()
         with ThreadPoolExecutor(2) as pool:
             grabbed = [r.result() for r in [pool.submit(ctl.call, "loot_take", pids=pick, timeout_ms=15000) for ctl in (h, c)]]
         both = (carried(h) - n, carried(c) - m)
@@ -594,7 +595,7 @@ def test_bossloot(keep: bool = False) -> bool:
             ctl.call("tune", sim_kbps=0, sim_delay_ms=0)
         got = (carried(h) - n, carried(c) - m)
         check([g["taken"] for g in grabbed] == [5, 5] and both == (5, 5), f"both grab the same 5 at once: they have {both} more at first")
-        check(sum(got) == 5 and _loot(c)["returned"] - returned == 5 and not _loot(c)["owed"], f"then {got}, the client gave {_loot(c)['returned'] - returned} back")
+        check(sum(got) == 5 and given() - before == 5, f"then {got}, the client gave {given() - before} back")
         check(_gone(pick, h, c), "they are gone for both")
 
         # Only knocked away: it lies there for both, and can still be picked up.
