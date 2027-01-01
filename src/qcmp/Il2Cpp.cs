@@ -78,46 +78,38 @@ internal static unsafe class Il2Cpp
     {
         var getMethods = (delegate* unmanaged<nint, nint*, nint>)Proc("il2cpp_class_get_methods");
         var getName = (delegate* unmanaged<nint, nint>)Proc("il2cpp_method_get_name");
-        var getCount = (delegate* unmanaged<nint, uint>)Proc("il2cpp_method_get_param_count");
-        var getParam = (delegate* unmanaged<nint, uint, nint>)Proc("il2cpp_method_get_param");
-        var typeName = (delegate* unmanaged<nint, nint>)Proc("il2cpp_type_get_name");
         var isGeneric = (delegate* unmanaged<nint, byte>)Proc("il2cpp_method_is_generic");
-        var now = Names.Method(FullName(klass), name, paramTypes);
+        var now = Names.Method(FullName(klass), name, paramTypes) ?? name;
+        var takes = $"({string.Join(';', paramTypes)})";
         nint iter = 0, m;
         while ((m = getMethods(klass, &iter)) != 0)
-        {
-            var n = Marshal.PtrToStringUTF8(getName(m));
-            if ((n != name && n != now) || isGeneric(m) != 0) continue;
-            if (getCount(m) != paramTypes.Length) continue;
-            bool match = true;
-            for (uint i = 0; i < paramTypes.Length && match; i++)
-                match = Marshal.PtrToStringUTF8(typeName(getParam(m, i))) == paramTypes[i];
-            if (match) return Checked(m, name, takes: string.Join(';', paramTypes));
-        }
+            if (Marshal.PtrToStringUTF8(getName(m)) == now && isGeneric(m) == 0 && Signature(m).EndsWith(takes))
+                return Checked(m, name, paramTypes.Length, takes);
         throw new InvalidOperationException($"method not found: {ClassName(klass)}.{name}({string.Join(", ", paramTypes)})");
     }
 
     /// <summary>Refuses a method that takes or returns something else than the mod's code is written for (names.txt). In another
     /// build of the game a wrong name would be that of some other method, and calling or hooking that one can crash the game.</summary>
-    private static nint Checked(nint method, string name, string? takes = null)
+    private static nint Checked(nint method, string name, int argc, string? takes = null)
     {
         var klass = ((delegate* unmanaged<nint, nint>)Proc("il2cpp_method_get_class"))(method); // it can be one that the asked one derives from
-        var actual = Signature(method, out int argc);
         var known = Names.Signatures(FullName(klass), name, argc).ToList();
-        if (takes != null) known.RemoveAll(s => !s.EndsWith("(" + takes.Replace(" ", "") + ")")); // those are others of the same name
-        if (known.Count == 0 || known.Contains(actual)) return method;
+        if (takes != null) known.RemoveAll(s => !s.EndsWith(takes)); // those are others of the same name
+        if (known.Count == 0) return method;
+        var actual = Signature(method);
+        if (known.Contains(actual)) return method;
         throw new InvalidOperationException($"{ClassName(klass)}.{name} is {actual}, not {string.Join(" or ", known)}");
     }
 
     /// <summary>"System.Single(System.Int32;System.Boolean)", as in names.txt.</summary>
-    private static string Signature(nint method, out int argc)
+    private static string Signature(nint method)
     {
         var typeName = (delegate* unmanaged<nint, nint>)Proc("il2cpp_type_get_name");
         var getParam = (delegate* unmanaged<nint, uint, nint>)Proc("il2cpp_method_get_param");
-        var types = new string?[argc = (int)((delegate* unmanaged<nint, uint>)Proc("il2cpp_method_get_param_count"))(method)];
-        for (int i = 0; i < argc; i++) types[i] = Marshal.PtrToStringUTF8(typeName(getParam(method, (uint)i)));
+        var types = new string?[((delegate* unmanaged<nint, uint>)Proc("il2cpp_method_get_param_count"))(method)];
+        for (int i = 0; i < types.Length; i++) types[i] = Marshal.PtrToStringUTF8(typeName(getParam(method, (uint)i)));
         var returns = Marshal.PtrToStringUTF8(typeName(((delegate* unmanaged<nint, nint>)Proc("il2cpp_method_get_return_type"))(method)));
-        return $"{returns}({string.Join(';', types)})".Replace(" ", "");
+        return $"{returns}({string.Join(';', types)})";
     }
 
     public static nint Nested(nint klass, string name)
@@ -373,12 +365,12 @@ internal static unsafe class Il2Cpp
     public static nint Method(nint klass, string name, int argc)
     {
         if (Methods.TryGetValue((klass, name, argc), out var m)) return m;
-        m = Named(klass, name, argc);
-        // Scrambled in this build: look up what it's called now, in the class or the ones it derives from.
-        for (var k = klass; m == 0 && k != 0; k = Parent(k))
-            if (Names.Method(FullName(k), name, argc) is { } now) m = Named(k, now, argc);
+        // names.txt first, for the class or the ones it derives from: some other method can have the real name (Unity has a GetName, too).
+        string? now = null;
+        for (var k = klass; now == null && k != 0; k = Parent(k)) now = Names.Method(FullName(k), name, argc);
+        m = Named(klass, now ?? name, argc);
         if (m == 0) throw new InvalidOperationException($"method not found: {ClassName(klass)}.{name}/{argc}");
-        return Methods[(klass, name, argc)] = Checked(m, name);
+        return Methods[(klass, name, argc)] = Checked(m, name, argc);
     }
 
     private static nint Named(nint klass, string name, int argc)

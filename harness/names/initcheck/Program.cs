@@ -20,7 +20,7 @@ unsafe static class X{
   if(_bad) Environment.Exit(1); // the rest would only fail for the same reasons, or crash
   Objectives(Q);
   Lists.Check(A);
-  var names=new Dictionary<nint,string>(); { var im=(nint)((System.Collections.IDictionary)Q("Il2Cpp").GetField("Images",BF)!.GetValue(null)!)["Assembly-CSharp.dll"]!; for(nuint j=0;j<((delegate* unmanaged<nint,nuint>)GetProcAddress(M,"il2cpp_image_get_class_count"))(im);j++){var k=((delegate* unmanaged<nint,nuint,nint>)GetProcAddress(M,"il2cpp_image_get_class"))(im,j); nint it=0,mm; while((mm=((delegate* unmanaged<nint,nint*,nint>)GetProcAddress(M,"il2cpp_class_get_methods"))(k,&it))!=0) names[*(nint*)mm]=Marshal.PtrToStringUTF8(((delegate* unmanaged<nint,nint>)GetProcAddress(M,"il2cpp_class_get_name"))(k))+"."+Marshal.PtrToStringUTF8(((delegate* unmanaged<nint,nint>)GetProcAddress(M,"il2cpp_method_get_name"))(mm)); } } string Name(long t)=>names.GetValueOrDefault((nint)t,"?");
+  string Name(long t)=>Kinds.Methods.TryGetValue((nint)t,out var ms)?Kinds.Name(ms[^1]):"?";
   int pe=*(int*)(M+60); int ns=*(short*)(M+pe+6),os=*(short*)(M+pe+20); byte* s0=(byte*)(M+pe+24+os); var set=new Dictionary<long,int>(); foreach(var t in T) set[t]=0;
   for(int i=0;i<ns;i++){ var s=s0+40*i; if((*(uint*)(s+36)&0x20000000)==0) continue; byte* b=(byte*)M+*(uint*)(s+12); uint n=*(uint*)(s+8); for(uint q=0;q+5<n;q++) if(b[q]==0xE8||b[q]==0xE9){ long to=(long)(b+q+5)+*(int*)(b+q+1); if(set.TryGetValue(to,out var c)) set[to]=c+1; } }
   // Options the game's current code refuses, and why.

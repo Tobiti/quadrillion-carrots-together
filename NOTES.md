@@ -101,6 +101,7 @@ is game-derived and stays out of the repository.
 - names.txt says what each method takes and returns, and the lookup (Il2Cpp.cs) refuses one that is something else: a wrong name would be that of
   some other method, and a hook on that one reads registers that hold something else. `initcheck` looks up every row, and compares every hook with
   what Windows' calling convention makes of the real method.
+- The lookup asks names.txt before it takes the name as it is: `GetName` of a chest is `bca`, and the `GetName` that it also has is Unity's.
 - il2cpp's image only lists generic classes as such (`ToolUpgrade<T>`). Those that code was made for (`ToolUpgrade<float>`) are only found as
   the parents of others.
 - Coins, carrots and keys are ObscuredFloat/ObscuredInt (Anti-Cheat Toolkit): only read and set them through the

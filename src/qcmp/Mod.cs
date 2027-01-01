@@ -207,7 +207,6 @@ public static unsafe class Mod
             Il2Cpp.LoadImages();
             Log.Info($"{Il2Cpp.ImageNames.Count()} assemblies loaded");
 
-            Compat.Run();
             Il2Cpp.CheckLayout();
             Unity.Init();
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## Next
+
+- For makers of mods: `find_method` gives a chest's, gate's or robot's own `GetName`, and the player's own `GetRotation` and
+  `SetRotation`. It gave those that Unity or the movement code have under the same name.
+
 ## 1.0.2.4 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones.

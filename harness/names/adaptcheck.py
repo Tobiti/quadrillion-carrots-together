@@ -2,7 +2,7 @@
 from lists as another build could have them (others' scrambled names everywhere, classes and methods added, taken out, moved, rewritten,
 copied, taking something else) the right names, or "not clear". A wrong one that isn't even listed as worth a look fails.
 
-  python harness/names/adaptcheck.py [how many lists of each kind] [folder with the files of the same build]
+  python harness/names/adaptcheck.py [how many lists of each kind] [folder with your copies of the game's files]
 
 Needs the game (QC_GAME_DIR) that names.txt is for, but doesn't start it.
 """
@@ -144,7 +144,7 @@ def another_build(old: dict[str, Class], rng: random.Random, rate: float) -> tup
 def compare(names: str, match: Match, truth: dict[Method, Method | None]) -> tuple[Counter, list[str]]:
     """What adapt.py makes of each row that is about a method, against what really became of it."""
     text, look = adapt.rewrite(names, match, "1", 1)
-    look = {a for a, _ in look}
+    look = {a for _, a, _ in look}
     out = [line for line in text.splitlines() if re.match(r"m |#\? ", line) and not re.match(r"#\? \S+: was", line)]
     count, wrong = Counter(), []
     for line in names.splitlines():
@@ -162,13 +162,14 @@ def compare(names: str, match: Match, truth: dict[Method, Method | None]) -> tup
             if said != right: wrong.append(f"{p[0]} {p[1]} ({match.how[a]}): {line}\n      became {said}\n      and not {right}")
         elif not b: count["gone, not clear"] += 1
         else: count["not clear, " + ("it takes or returns something else" if not match.fits(a, b) else "named" if adapt.OPEN + right in likely else "not named")] += 1
+    if match._taken != set(match.methods.values()): wrong.append("a method counts as taken, but by none: it would never be named as a candidate")
     return count, wrong
 
 
 def main() -> int:
     seeds = int(sys.argv[1]) if len(sys.argv) > 1 else 5
     names = adapt.NAMES.read_text(encoding="utf-8")
-    stamp = adapt.stamp_of(names)
+    stamp = int(adapt.qc.game_stamp(), 16)
     if adapt.stamp_of_dll(adapt.qc.GAME_DIR / "GameAssembly.dll") != stamp: sys.exit("The installed game isn't the one that names.txt is for.")
     here = adapt.make_list(adapt.qc.GAME_DIR, adapt.LISTS / f"classes-{stamp:08x}.txt")
     bad = 0
@@ -178,15 +179,16 @@ def main() -> int:
         bad += not ok
         print("ok  " if ok else "FAIL", what, flush=True)
 
-    other = here
     if len(sys.argv) > 2:
-        other = adapt.make_list(Path(sys.argv[2]), adapt.LISTS / "classes-again.txt")
-        check(other.read_bytes() == here.read_bytes(), "the files that were kept of this build give the same list")
+        installed = here.read_bytes()
+        check(adapt.old_list(Path(sys.argv[2]), stamp).read_bytes() == installed, "the files that were kept of this build give the same list")
     old = load(here)
     check(not adapt.strangers(names, old), "every row of names.txt is in the list")
-    match, build = Match(old, load(other)), re.search(r"build (\S+)", names)[1]
+    match, build = Match(old, load(here)), re.search(r"build (\S+)", names)[1]
     check(adapt.rewrite(names, match, build, stamp)[0] == names, "from the same build twice: exactly today's names.txt")
     check(not [*match.changed_fields()] and not adapt.other_changes(match, adapt.used_names()), "and nothing else has changed")
+    half = [f"{adapt.OPEN}{line}" for line in ("m A Used b T()", "A Other: was c T(); why", "m A Other d T()")]  # the first one's own line is deleted already
+    check(adapt.unclear("\n".join(half), set()) == ([], ["A Other: was c T(); why\n      d T()"]), "names.txt that is settled by half can be read")
     for rate in (.01, .05, .15):
         total, wrongs = Counter(), []
         for seed in range(seeds):
@@ -194,7 +196,7 @@ def main() -> int:
             count, wrong = compare(names, Match(old, new), truth)
             total += count
             wrongs += wrong
-        check(not total["WRONG"], f"{seeds} other builds with about {rate * 2:.0%} of the methods changed: " + ", ".join(f"{v} {k}" for k, v in total.most_common()))
+        check(not total["WRONG"] and not any("by none" in w for w in wrongs), f"{seeds} other builds with about {rate * 2:.0%} of the methods changed: " + ", ".join(f"{v} {k}" for k, v in total.most_common()))
         for w in wrongs: print("    ", w)
     return 1 if bad else 0
 

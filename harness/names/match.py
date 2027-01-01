@@ -134,7 +134,7 @@ class Match:
         self._likeness: dict[tuple[Method, Method], float] = {}
         self._hints: dict[str, Counter] = defaultdict(Counter)  # old class: new ones where it was, in fields and methods that are the same
         self._dotted: dict[str, str] = {}
-        self._dotted_new: set[str] = set()
+        self._dotted_new: dict[str, str] = {}
         self._scores: dict[str, dict[str, float]] = {}  # of the classes that weren't found: how alike which ones are
         for o, n in same.items(): self._same_class(o, n)
         for name in old:
@@ -179,20 +179,21 @@ class Match:
     def _same_class(self, old: str, new: str) -> None:
         self.classes[old] = new
         self._dotted[dotted(old)] = dotted(new)
-        self._dotted_new.add(dotted(new))
+        self._dotted_new[dotted(new)] = dotted(new)
 
     def now(self, types: str) -> str:
         """Kinds of the old build as the new one calls them; ? for a scrambled one that isn't found (yet), T for what a generic method is made for."""
-        def one(m):
-            t = m[0]
-            return self._dotted.get(t) or ("T" if SCRAMBLED.fullmatch(t) else "?" if any(SCRAMBLED.fullmatch(p) for p in t.split(".")) else t)
-        return TYPE.sub(one, types)
+        return self._kinds(types, self._dotted)
 
     def _known(self, types: str) -> str:
         """Kinds of the new build, as now() calls them."""
+        return self._kinds(types, self._dotted_new)
+
+    @staticmethod
+    def _kinds(types: str, known: dict[str, str]) -> str:
         def one(m):
             t = m[0]
-            return t if t in self._dotted_new else "T" if SCRAMBLED.fullmatch(t) else "?" if any(SCRAMBLED.fullmatch(p) for p in t.split(".")) else t
+            return known.get(t) or ("T" if SCRAMBLED.fullmatch(t) else "?" if any(SCRAMBLED.fullmatch(p) for p in t.split(".")) else t)
         return TYPE.sub(one, types)
 
     def fits(self, a: Method, b: Method) -> bool:
@@ -290,12 +291,14 @@ class Match:
             self._by_name(o, n)
             self._by_code(o, n)
             self._by_changed_code(o, n)
-        family = self._families()
+        self._by_family(self._families(), "family")
+        return len(self.methods) > before
+
+    def _by_family(self, family: dict[str, str], how: str) -> None:
         for o, n in self.classes.items():
             a_s, b_s = self._open(self.old[o], self.new[n])
             for a in a_s:
-                if in_family(a) and a.name in family and (b := [b for b in b_s if b.name == family[a.name] and self.fits(a, b)]): self._same(a, b[0], "family")
-        return len(self.methods) > before
+                if in_family(a) and a.name in family and (b := [b for b in b_s if b.name == family[a.name] and self.fits(a, b)]): self._same(a, b[0], how)
 
     def _by_name(self, o: Class, n: Class) -> None:
         a_s, b_s = self._open(o, n)
@@ -368,11 +371,7 @@ class Match:
                 pairs = list(zip(a_s, b_s))
                 if any(y in self._taken or not self._may_be(x, y) or not self.fits(x, y) or (x.size, x.shape) != (y.size, y.shape) for x, y in pairs): continue
                 for x, y in pairs: self._same(x, y, "place")
-        family = {a.name: b.name for a, b in self.methods.items() if self.how[a] == "place" and in_family(a)}
-        for o, n in self.classes.items():
-            a_s, b_s = self._open(self.old[o], self.new[n])
-            for a in a_s:
-                if in_family(a) and a.name in family and (b := [b for b in b_s if b.name == family[a.name] and self.fits(a, b)]): self._same(a, b[0], "place")
+        self._by_family({a.name: b.name for a, b in self.methods.items() if self.how[a] == "place" and in_family(a)}, "place")
 
     def _contradictions(self) -> None:
         """A family has one name, and no two families have the same one."""
@@ -386,4 +385,5 @@ class Match:
             if not wrong: return
             placed = [a for a in wrong if self.how[a] == "place"]
             for a in set(placed or wrong):
-                del self.methods[a], self.how[a]
+                self._taken.discard(self.methods.pop(a))
+                del self.how[a]

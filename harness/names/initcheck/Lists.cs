@@ -18,8 +18,7 @@ static unsafe class Lists
         _wrong = "";
         try { check(); }
         catch (Exception e) { _wrong += $"\n     {e.InnerException ?? e}"; }
-        Console.WriteLine((_wrong == "" ? "ok   " : "FAIL ") + what + _wrong);
-        Console.Out.Flush();
+        X.Say(_wrong == "", what + _wrong);
     }
 
     private static void Same<T>(string what, T read, T expected)

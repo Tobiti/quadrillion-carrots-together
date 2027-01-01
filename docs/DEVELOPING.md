@@ -57,7 +57,11 @@ Every build of the game calls most of its methods, and some classes, something e
 `src/qcmp/names.txt` says what they are in one build: until that file is made again, the mod stays off and says so. The day it happens:
 
 1. Don't start the game with the mod before step 4 has passed: only then is it known that tests leave your own saves alone.
-2. Let Steam finish the update, close the game and run `python harness/names/adapt.py`. It doesn't start the game. It
+2. Let Steam finish the update, close the game and run this, with the folder that has your copies of the game's files (see below):
+
+       python harness/names/adapt.py --old "FOLDER WITH THE COPIES"
+
+   It doesn't start the game. It
    - lists the classes of the new build, with a few numbers about the code of every method (`harness/names/classlist`),
    - compares that with the list of the old build and writes `names.txt` for the new one,
    - says what isn't clear, what it found but somebody should look at, and which fields, enums and kinds of things in saves changed,
@@ -71,17 +75,20 @@ Every build of the game calls most of its methods, and some classes, something e
    something else now, the mod's code that calls or hooks it has to change too. If a class isn't found, look for it in the new list
    (`dump/classes-BUILD.txt`), take back `names.txt` (git) and run the command again with `--same OLD=NEW`.
    What only other mods may use needn't be settled at once.
-4. Run `adapt.py` again. It sees that `names.txt` is for this build and only checks. Go on when it says "Ready for the first start with the mod".
+4. Run the same again. It sees that `names.txt` is for this build and only checks. Go on when it says "Ready for the first start with the mod".
 5. If there are new kinds of things in saves, see that `WorldCheck.cs` lets them in (`harness/guardcheck` with a world of the new version).
 6. `python harness/qc.py test` with `presence`, `world` and `tool` first, then `boss`, `bossloot`, `bossjoin`, `expansion` and `objectives`, where most of the
    scrambled names are used, and then the whole suite. A round of `harness/soak.py` finds what no test has thought of.
 7. Put the game's build into README.md and CHANGELOG.md, and release.
+8. Copy the files of this build for the next time.
 
-Two lists are needed for that, and a game that is updated is gone. `adapt.py` keeps the list of every build it ran with in `dump/`. Keep a copy of
-`GameAssembly.dll`, `baselib.dll` and `global-metadata.dat` too, outside the repository: these are the game's files and don't belong in it.
-`adapt.py --old FOLDER` makes the list from them, also after a change to what `classlist` writes down.
+**The copies:** the old build is needed for the comparison, and Steam's update overwrites it. So keep `GameAssembly.dll`, `baselib.dll` and
+`Quadrillion_Carrots_Data/il2cpp_data/Metadata/global-metadata.dat` of every build that the mod is made for, in a folder of its own with any name, and
+all these folders in one: that one is what `--old` takes, and it finds the right build in there by itself. Not in the repository: these are the game's files.
+(`adapt.py` also keeps the list of every build it ran with in `dump/`, and takes that one without `--old`. It isn't in Git, though, and a list from
+before a change to `classlist` doesn't compare well.)
 
-`python harness/names/adaptcheck.py 5 FOLDER` proves `adapt.py` with the one build there is: from two lists of it today's `names.txt` comes out,
+`python harness/names/adaptcheck.py 5 "FOLDER WITH THE COPIES"` proves `adapt.py` with the one build there is: from two lists of it today's `names.txt` comes out,
 and from made-up lists (other scrambled names, methods and classes added, taken out, moved, copied, rewritten or taking something else) the
 right names, or "not clear". Run it after a change to `adapt.py`, `match.py` or `classlist`. How much isn't clear after a real update, nobody knows yet.
 

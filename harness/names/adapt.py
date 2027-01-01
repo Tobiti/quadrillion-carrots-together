@@ -3,15 +3,15 @@ that need the game's files but not the game: savecheck and initcheck. docs/DEVEL
 
   python harness/names/adapt.py [--old WHERE] [--same OLD=NEW ...]
 
-QC_GAME_DIR says where the game is. --old is what is there of the build that names.txt is for: a list that this made, or a folder
-with its GameAssembly.dll, baselib.dll and global-metadata.dat. Not needed if this already ran with that build: its list is in
-dump then. --same is for a class that it didn't find and you did (both names as in the lists, with the namespace).
-If names.txt is for the game's build already (say, after settling by hand what wasn't clear), only the checks run.
+QC_GAME_DIR says where the game is. --old is what is there of the build that names.txt is for: a folder with its GameAssembly.dll,
+baselib.dll and global-metadata.dat, or one that has such a folder for every build (it takes the right one), or a list that this
+made. Not needed if this already ran here with that build: its list is in dump then. --same is for a class that it didn't find
+and you did (both names as in the lists, with the namespace). If names.txt is for the game's build already (say, after settling
+by hand what wasn't clear), only the checks run.
 """
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import shutil
 import struct
@@ -34,10 +34,6 @@ OPEN = "#? "  # before what isn't clear in names.txt: the mod doesn't read it
 
 # ---------------------------------------------------------------- names.txt
 
-def stamp_of(names: str) -> int:
-    return int(re.search(r"^b (\w+)", names, re.M)[1], 16)
-
-
 def used_names() -> set[str]:
     """Everything in quotes in the mod's code: the names it asks for are among that."""
     return {s for f in (qc.ROOT / "src" / "qcmp").glob("*.cs") for s in re.findall(r'"([^"\\\n]+)"', f.read_text(encoding="utf-8"))}
@@ -52,8 +48,9 @@ def strangers(names: str, classes: dict[str, Class]) -> list[str]:
     return wrong
 
 
-def rewrite(names: str, match: Match, build: str, stamp: int) -> tuple[str, list[tuple[Method, Method]]]:
-    """names.txt for the new build, and the methods in it that somebody should look at. What isn't clear is in it as comments."""
+def rewrite(names: str, match: Match, build: str, stamp: int) -> tuple[str, list[tuple[str, Method, Method]]]:
+    """names.txt for the new build, and the methods in it that somebody should look at, with the mod's name for them first.
+    What isn't clear is in it as comments."""
     out, look = [], []
     for line in names.splitlines():
         kind, *p = line.split(" ")
@@ -67,7 +64,7 @@ def rewrite(names: str, match: Match, build: str, stamp: int) -> tuple[str, list
             row = f"m {match.classes.get(p[0], p[0])} {p[1]} "
             if b := match.found(a):
                 line = f"{row}{b.name} {b.signature}"
-                if match.how[a] in ("changed", "place"): look.append((a, b))
+                if match.how[a] in ("changed", "place"): look.append((p[1], a, b))
             else:
                 likely = match.candidates(a)
                 why = ("its class isn't found" if a.owner.name not in match.classes else "it takes or returns something else now" if a in match.methods
@@ -87,8 +84,10 @@ def unclear(names: str, used: set[str]) -> tuple[list[str], list[str]]:
     """What is left to settle in names.txt: of what the mod uses, and the rest."""
     mine, rest, into = [], [], []
     for line in names.splitlines():
-        if line.startswith(OPEN + "m "): into[-1] += "\n      " + " ".join(line.split(" ")[4:])
-        elif line.startswith(OPEN):
+        if not line.startswith(OPEN): into = []
+        elif line.startswith(OPEN + "m "):
+            if into: into[-1] += "\n      " + " ".join(line.split(" ")[4:])
+        else:
             name = line[len(OPEN):].partition(": was ")[0]
             into = mine if name.split(" ")[-1].rpartition(".")[2].rpartition("/")[2] in used else rest
             into.append(line[len(OPEN):])
@@ -121,15 +120,13 @@ def other_changes(match: Match, used: set[str]) -> list[str]:
     return out
 
 
-def report(names: str, match: Match, look: list[tuple[Method, Method]], used: set[str]) -> list[str]:
+def report(names: str, match: Match, look: list[tuple[str, Method, Method]], used: set[str]) -> list[str]:
     mine, rest = unclear(names, used)
-    name = {(p[1], p[3], p[4]): p[2] for p in (line.split(" ") for line in names.splitlines()) if p[0] == "m"}
-    def found(a, b):
-        mod_name = name[b.owner.name, b.name, b.signature]
+    def found(mod_name, a, b):
         how = f"{match.like(a, b):.0%} of its code is the same" if match.how[a] == "changed" else "by its place: others have the same code"
         return ("" if mod_name in used else "(not used) ") + f"{b.owner.name} {mod_name}: {a.name} -> {b.name}, {how}"
     parts = [("NOT CLEAR, and the mod uses it", mine), ("Not clear, but only in names.txt for other mods", rest),
-             ("Found, but worth a look", sorted((found(a, b) for a, b in look), key=lambda s: s.startswith("("))), ("Other changes", other_changes(match, used))]
+             ("Found, but worth a look", sorted((found(*x) for x in look), key=lambda s: s.startswith("("))), ("Other changes", other_changes(match, used))]
     return [line for title, lines in parts if lines for line in (f"{title} ({len(lines)}):", *("  " + x for x in lines))]
 
 
@@ -173,21 +170,21 @@ def old_list(where: Path | None, stamp: int) -> Path:
     kept = LISTS / f"classes-{stamp:08x}.txt"
     if where is None:
         if kept.exists(): return kept
-        sys.exit(f"names.txt is for the build {stamp:08x} of the game, and {kept} isn't there. Give what you have of that build: --old LIST or --old FOLDER")
+        sys.exit(f"names.txt is for the build {stamp:08x} of the game, and {kept} isn't there. Say where your copies of the game's files are: --old FOLDER")
     if where.is_file(): return where
-    if stamp_of_dll(where / "GameAssembly.dll") != stamp: sys.exit(f"{where} isn't the build {stamp:08x} that names.txt is for")
-    return make_list(where, kept)
+    for dll in [where / "GameAssembly.dll", *where.glob("*/GameAssembly.dll")]:
+        if dll.exists() and stamp_of_dll(dll) == stamp: return make_list(dll.parent, kept)
+    sys.exit(f"The build {stamp:08x} that names.txt is for isn't in {where}")
 
 
 def checks() -> tuple[bool, str]:
     """savecheck comes first: if it fails, the game mustn't be started with the mod, the player's own saves are at stake."""
-    env = dict(os.environ, PATH=os.environ["PATH"] + os.pathsep + qc.VS_INSTALLER)
-    for command in (["cmd", "/c", str(qc.ROOT / "src" / "proxy" / "build.cmd")],
-                    [str(qc.DOTNET), "build", str(qc.ROOT / "src" / "qcmp" / "qcmp.csproj"), "-c", "Release", "--nologo", "-v", "q"]):
-        built = subprocess.run(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-        if built.returncode:
-            print(f"The mod can't be built:\n{built.stdout}")
-            return False, built.stdout
+    try:
+        qc.build(("proxy",))
+        subprocess.run([str(qc.DOTNET), "build", str(qc.ROOT / "src" / "qcmp" / "qcmp.csproj"), "-c", "Release", "--nologo", "-v", "q"], check=True)
+    except subprocess.CalledProcessError as e:
+        print("The mod can't be built.")
+        return False, f"{e}\n"
     mod = qc.ROOT / "src" / "qcmp" / "bin" / "Release" / "net10.0" / "win-x64" / "qcmp.dll"
     good, log = True, ""
     for name in ("savecheck", "initcheck"):
@@ -205,14 +202,15 @@ def checks() -> tuple[bool, str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--old", type=Path, metavar="WHERE", help="a list or the files of the build that names.txt is for")
+    parser.add_argument("--old", type=Path, metavar="WHERE", help="the files or the list of the build that names.txt is for, or the folder with all your copies")
     parser.add_argument("--same", nargs="+", default=[], metavar="OLD=NEW", help="classes that you recognized")
     args = parser.parse_args()
     raw = NAMES.read_bytes().decode("utf-8")
     names, used = raw.replace("\r\n", "\n"), used_names()
-    was, now = stamp_of(names), stamp_of_dll(qc.GAME_DIR / "GameAssembly.dll")
+    was, now = int(qc.game_stamp(), 16), stamp_of_dll(qc.GAME_DIR / "GameAssembly.dll")
     build = steam_build()
     print(f"The game is build {build} ({now:08x}), names.txt is for {was:08x}.", flush=True)
+    if was != now and build == "?": sys.exit(f"There is no appmanifest_{qc.APP_ID}.acf beside Steam's folder \"common\" with the game, so the build's number isn't known.")
     old = old_list(args.old, was) if was != now else None
     new = load(make_list(qc.GAME_DIR, LISTS / f"classes-{now:08x}.txt"))
     said = []
@@ -223,11 +221,13 @@ def main() -> int:
         same = dict(pair.split("=") for pair in args.same)
         if wrong := [n for n in same if n not in classes] + [n for n in same.values() if n not in new]: sys.exit(f"--same: no such class: {', '.join(wrong)}")
         match = Match(classes, new, same)
+        lost = [line[len(OPEN):].partition(": was ")[0] for line in names.splitlines() if line.startswith(OPEN) and ": was " in line]
         names, look = rewrite(names, match, build, now)
         NAMES.write_bytes((names if "\r\n" not in raw else names.replace("\n", "\r\n")).encode("utf-8"))
         said = report(names, match, look, used)
         rows = sum(line.startswith("m ") for line in names.splitlines())
         said.insert(0, f"names.txt is for this build now: {rows} methods found.")
+        if lost: said.append(f"Never settled after the last update, and not in names.txt any more ({len(lost)}): {', '.join(lost)}")
     else:
         said = ["  " + line for line in strangers(names, new)]
         if said: said.insert(0, "Rows of names.txt that aren't in the game:")

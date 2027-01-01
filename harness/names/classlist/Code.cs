@@ -18,6 +18,7 @@ unsafe sealed class Code(nint dll)
     private const int Samples = 32;
     private static readonly Register[] LostInCalls = [Register.RAX, Register.RCX, Register.RDX, Register.R8, Register.R9, Register.R10, Register.R11];
     private static readonly Regex Scrambled = new(@"(?<=^|[./])[a-z]{1,4}(?=$|[./])");
+    private static readonly Regex Number = new(@"(?<=__|\||DisplayClass)\d+(_\d+)?"); // the compiler's: a place in the class, as stem() in match.py says
     private readonly Dictionary<nint, string> _names = [];
     private readonly Dictionary<uint, (uint End, bool Continues)> _functions = Functions(dll);
     private readonly InstructionInfoFactory _uses = new();
@@ -36,7 +37,7 @@ unsafe sealed class Code(nint dll)
     /// <summary>Tells whose code is there. The linker gives methods with equal code the same one: then it's nobody's.</summary>
     public void Name(nint code, string name)
     {
-        name = Scrambled.Replace(name, "?");
+        name = Number.Replace(Scrambled.Replace(name, "?"), "");
         if (code != 0) _names[code] = _names.TryGetValue(code, out var other) && other != name ? "" : name;
     }
 
