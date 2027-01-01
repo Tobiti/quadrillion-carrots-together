@@ -312,12 +312,10 @@ internal static unsafe class Emotes
             }
             if (!(_open && _byPad) && !off) return;
             var (x, y) = Controller.Stick(pad);
-            if (_open && _byPad)
-            {
-                Controller.KeepGameOff();
-                if (PadWheel.Slice(x, y, Slices) is int slice) _point = slice < OnPage.Length ? slice : Empty;
-            }
-            else if (PadKeys.Done(down, x, y, now)) Controller.GameBack();
+            bool open = _open && _byPad;
+            if (!open && PadKeys.Done(down, x, y, now)) { Controller.GameBack(); return; }
+            Controller.KeepGameOff(); // also until the button that closed it is let go: a menu that changes meanwhile switches the game's on again
+            if (open && PadWheel.Slice(x, y, Slices) is int slice) _point = slice < OnPage.Length ? slice : Empty;
         }
         catch (Exception e)
         {
