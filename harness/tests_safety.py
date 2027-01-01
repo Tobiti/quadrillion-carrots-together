@@ -203,6 +203,7 @@ def _reconnect_shared() -> bool:
 
 def qc_kill(proc) -> None:
     import subprocess
+    qc.say_heard(proc.pid)
     subprocess.run(["taskkill", "/F", "/PID", str(proc.pid)], capture_output=True)
     time.sleep(2)
 

@@ -280,10 +280,42 @@ def launch(role: str, ctrl: int, tag: str, width: int = 960, height: int = 540, 
             RUNS.mkdir(exist_ok=True)
             with open(LAUNCHED, "a") as f:
                 f.write(f" {proc.pid}")
+        CONTROLS[proc.pid] = ctrl
         print(f"launched {tag} pid={proc.pid} role={role} ctrl={ctrl}")
         if groups.GROUP:
             _window_is_up(proc)
     return proc
+
+
+CONTROLS: dict[int, int] = {}  # the control ports of the games that this process started
+
+
+def say_heard(pid: int) -> None:
+    """Before a game of the suite is closed: which kinds of events and streams others sent it, for never_came."""
+    port = CONTROLS.pop(pid, None)
+    if port is None or os.environ.get("QC_SHARED") != "1":
+        return
+    try:
+        ctl = Ctl(port, timeout=3).connect(0)
+        r = ctl.call("heard")
+        ctl.sock.close()
+        print("HEARD " + json.dumps({k: r[k] for k in ("events", "streams")}), flush=True)
+    except (OSError, ValueError, KeyError):
+        pass  # it hangs or is gone already
+
+
+CANT_COME = {"LooseKeyTaken"}  # this version of the game has no loose keys
+
+
+def never_came(log: str) -> list[str]:
+    """The events and streams that none of the run's games got from another: no test has tried them. harness/guardcheck knows them all."""
+    heard = [json.loads(line) for line in re.findall(r"^HEARD (.*)", log, re.M)]
+    table, out = (ROOT / "harness" / "guardcheck" / "Program.cs").read_text(encoding="utf-8"), []
+    for what in ("events", "streams"):
+        came = {int(kind) for h in heard for kind in h[what]}
+        kinds = re.findall(r'new\((\d+), "([^"]+)"', table.split(f"Message[] {what} =", 1)[1].split("\n];", 1)[0])
+        out += [f"{what[:-1]} {n} ({name})" for n, name in kinds if int(n) not in came and name not in CANT_COME]
+    return out
 
 
 def _window_is_up(proc) -> None:
@@ -344,6 +376,7 @@ def _close_games(both: bool) -> None:
         ours, tests, running = _launched(files), _launched(ALL_LAUNCHED), game_pids()
     for pid in running:
         if pid in ours or os.environ.get("QC_FORCE") == "1" and pid not in tests:
+            say_heard(pid)
             subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
     alive, end = set(game_pids()), time.time() + 10
     while ours & alive and time.time() < end:  # a closing game may still write its window's size
@@ -569,6 +602,8 @@ def suite(names: list[str] | None, build_first: bool, two_groups: bool = False) 
     count = len(lines) + len(missing)
     if missing:  # the process that should have run them ended before
         lines.append(f"NOT RUN: {' '.join(missing)}")
+    if set(GAME_TESTS) <= set(names or GAME_TESTS) and (quiet := never_came(log.read_text(encoding="utf-8"))):
+        lines.append(f"NEVER CAME, so no test has tried them: {', '.join(quiet)}")
     skipped, parts = sum(" SKIP " in l for l in lines), sum(" PASS " in l and "(skipped: " in l for l in lines)
     notes = [f"{skipped} found nothing to test"] * bool(skipped) + [f"{parts} of them left something out"] * bool(parts)
     summary = "\n".join(lines + ["; ".join([f"{passed}/{count} passed in {(time.time() - began) / 60:.0f} min (mod {mod_version()})"] + notes)])

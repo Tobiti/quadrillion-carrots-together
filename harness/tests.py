@@ -979,6 +979,7 @@ def test_ipjoin(keep: bool = False) -> bool:
         if not keep:
             for p in procs:
                 try:
+                    qc.say_heard(p.pid)
                     p.kill()
                 except Exception:  # noqa: BLE001
                     pass
@@ -1032,6 +1033,7 @@ def _kill_proc(proc) -> None:
         time.sleep(1)
         return
     import subprocess
+    qc.say_heard(proc.pid)
     subprocess.run(["taskkill", "/F", "/PID", str(proc.pid)], capture_output=True)
     time.sleep(2)
 

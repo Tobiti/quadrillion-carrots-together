@@ -113,7 +113,7 @@ internal static class BundleChecks
     {
         Net.Bundles = bundles;
         var rng = new Random(7);
-        int toFriends = 0, toHost = 0, sent = 0;
+        int toFriends = 0, toHost = 0, sent = 0, heard = Net.EventsHeard[24], boxes = Net.StreamsHeard[Box[0]];
         bool rough = false, talk = false;
         var s = new Session(3) { Lose = (_, _) => rough && rng.NextDouble() < loss, Delay = (_, _) => rough ? rng.Next(jitter + 1) : 0 };
         s.Seen = (_, to, data) => { if (data[0] == (byte)MsgType.Bundle) { if (to == 0) toHost++; else toFriends++; } };
@@ -141,7 +141,7 @@ internal static class BundleChecks
         s.Run(30_000);
         took.Sort();
         Net.Bundles = true;
-        return (got.Count == 12 && got.Values.All(l => l.SequenceEqual(Enumerable.Range(0, sent))), took.Count, took[took.Count * 98 / 100], toFriends, toHost);
+        return (got.Count == 12 && got.Values.All(l => l.SequenceEqual(Enumerable.Range(0, sent))) && Net.EventsHeard[24] - heard == took.Count && Net.StreamsHeard[Box[0]] > boxes, took.Count, took[took.Count * 98 / 100], toFriends, toHost);
     }
 
     // ---------------------------------------------------------------- what it saves
