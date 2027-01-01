@@ -316,13 +316,17 @@ def test_carrots(keep: bool = False) -> bool:
             ok &= _carrots_converge(h, c, f"after {who} digs")
         # A blast that every game plays for itself, as those of the boss's carrots: a little apart, each digs up some the other
         # doesn't. They are told, well before the check every 10 s would find them at its second look.
-        for what, spots in (("the host alone", ((h, 0),)), ("the client alone", ((c, 9),)), ("both, a metre apart", ((h, 18), (c, 19)))):
-            had = _carrots(h)
-            for ctl, x in spots:
-                ctl.call("dig", pos=[NEAR[0] - 8 + x, NEAR[1], NEAR[2] - 9], radius=2.0, replay=True)
-            apart = _carrots(h) != _carrots(c)
-            ok &= _carrots_converge(h, c, f"after a blast of its own for {what}", timeout=5)
-            ok &= _check(apart and _carrots(h) != had, f"it dug up different ones at first: {apart}")
+        yaw = math.radians(h.call("state")["player"]["yaw"])
+        spots = iter([(yaw + turn, ahead) for ahead in (12, 17, 22) for turn in (0, 0.5, -0.5, 1, -1, 1.5, -1.5)])
+        for what, ctls in (("the host alone", (h,)), ("the client alone", (c,)), ("both, a metre apart", (h, c))):
+            apart = False
+            while not apart and (spot := next(spots, None)):  # not everywhere do carrots grow
+                for i, ctl in enumerate(ctls):
+                    ctl.call("dig", pos=[NEAR[0] + math.sin(spot[0]) * (spot[1] + i), NEAR[1], NEAR[2] + math.cos(spot[0]) * (spot[1] + i)], radius=2.0, replay=True)
+                apart = (x := _carrots(h)) != (y := _carrots(c))
+            _log(f"a blast of its own for {what}: {sum(m[1] for m in x)} and {sum(m[1] for m in y)} dug up")
+            ok &= _check(apart, "other ones in each game at first")
+            ok &= _carrots_converge(h, c, "a moment later", timeout=5)
         after = _carrots(h)
         dug = sum(a[1] for a in after) - sum(b[1] for b in before)
         _log(f"carrots dug in total: {dug}")

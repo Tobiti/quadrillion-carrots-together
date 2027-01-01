@@ -299,13 +299,14 @@ internal static unsafe partial class Sync
     private static bool ApplyLootEvent(byte origin, Ev kind, BinaryReader r)
     {
         if (kind is not (EvLootShare or EvLootAsk or EvLootTaken or EvLootMoved)) return false;
+        // Also while this world is still being loaded: it isn't asked a second time, and gets them as they are given their ids.
+        if (kind == EvLootAsk && _net!.Peers.TryGetValue(origin, out var peer)) peer.SharesLoot = true;
         if (!Mod.InGameplay || WorldBusy()) return true; // on its way out of this world
         // Whatever was picked up here until now was before this. Between two messages of the same frame nobody picks up anything.
         if (_lootLookFrame != Unity.FrameCount) LootLook();
         switch (kind)
         {
             case EvLootAsk:
-                if (_net!.Peers.TryGetValue(origin, out var peer)) peer.SharesLoot = true;
                 ShareLoot(Loot.Keys, [origin]);
                 break;
             case EvLootShare:
