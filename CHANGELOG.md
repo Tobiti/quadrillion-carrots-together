@@ -4,6 +4,10 @@
 
 **Everyone needs this version.** It doesn't play together with older ones.
 
+- New: **This evening** on the Multiplayer screen shows what each of you did since the session began: carrots pulled out, collected and blown
+  up, coins from sales, mandragoras, emotes, the way walked, and what the robots did. Whoever leads in something gets a title for it.
+  Who leaves and comes back goes on counting, and the page stays until the next session, also at the main menu.
+
 ## 1.0.2.5 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones.

@@ -1536,3 +1536,4 @@ from tests_update import *  # noqa: E402,F401,F403  "Update now", and the setup 
 from tests_copies import *  # noqa: E402,F401,F403  the copies of a host's world, putting one back
 from tests_parts import *  # noqa: E402,F401,F403  a part of the mod is missing after an update of the game
 from tests_carryon import *  # noqa: E402,F401,F403  a friend goes on hosting, and the host takes the world back
+from tests_tally import *  # noqa: E402,F401,F403  what everyone did this evening
