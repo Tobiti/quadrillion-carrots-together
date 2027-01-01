@@ -290,6 +290,7 @@ Check(off == 0 && gifts > games && breaks > games, $"{games} random games, {gift
 Check(miscounted == 0 && underway > 1000, $"{known} times the host knew every inventory, {underway} times with carrots in none of them: it counted them right");
 // ---------------------------------------------------------------- files of older versions
 
+PadChecks.Run(Check);
 FileChecks.Run(Check);
 
 Console.WriteLine(bad == 0 ? "all good" : $"{bad} FAILED");

@@ -117,6 +117,9 @@ works like the game's Settings: Q and E change the tab, Esc goes back.
   high five or hug) and give them up to 10 of your carrots. What they have no room for stays with you. Change the key in
   the game's Settings, at the bottom of the Controls tab. With emotes from mods the wheel gets more pages: turn them with
   the mouse wheel. **Try an emote** on the Character tab shows each one on your animal.
+  With a controller: **up on the D-pad** opens the wheel and agrees to a high five or hug. Point with a stick, **A** chooses,
+  **B** closes, **LB** and **RB** turn the pages. Or hold up, point with the right stick and let go. `emote_button` in
+  `qcmp.ini` sets another button.
 - **Versions:** everyone needs the same mod version (on the Play tab). Joining a host with another version
   says which version the host has and where to get the newest. This fork and the original mod don't play together, whatever
   their versions.

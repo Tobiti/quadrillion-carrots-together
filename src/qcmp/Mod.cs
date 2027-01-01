@@ -221,6 +221,7 @@ public static unsafe class Mod
                 Tweaks.Init(_cfg, Path.Combine(_modDir, "qcmp.ini"));
                 Wardrobe.Init(_cfg);
                 Emotes.OpenKey = _cfg.EmoteKey;
+                Emotes.OpenButton = _cfg.EmoteButton;
                 Session.Init(_cfg, _modDir);
                 try
                 {

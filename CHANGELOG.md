@@ -1,5 +1,10 @@
 # Changelog
 
+## Next
+
+- The emote wheel works with a controller: up on the D-pad opens it, a stick points, A chooses, B closes, LB and RB turn the
+  pages. The same button agrees to a high five or a hug. `emote_button` in qcmp.ini sets another one.
+
 ## 1.0.2.3 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones or with the original mod. Whoever has another one is

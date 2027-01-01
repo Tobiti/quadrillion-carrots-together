@@ -151,3 +151,11 @@ Read in the game's code:
   control port reads the next command, never in the same frame as the press.
 - Buttons: RT uses the tool, X interacts (held: lifts a robot), A jumps, B crouches and goes back, LB/RB change the tool, left stick
   pressed sprints, Y upgrades, Start the pause menu, Select the map, down on the cross carrot vision and the journal.
+- Free while the player walks around (action maps Player and HUD): the cross but for down, the right stick's press, the left trigger.
+  The emote wheel uses up (`Controller.cs`).
+- The maps (Player, UI, HUD, Safe) are switched by `InputMapChanger` (TryMyGames.UIManager): `OnInputChanged` sets each one as the
+  screen on top asks for it, whatever it was before, in the first frame after `_isDirty` is set. So the mod can switch maps off
+  and get them back right, also if a menu came up meanwhile. A device that is off can't be read, so for a controller it's the maps.
+- After a button of a controller the game locks the mouse pointer in its menus too (`_canShowMouse`): a locked pointer doesn't mean
+  that the player walks around. `IsActionMapRequested("Player")` does.
+- The release build lacks code it doesn't use, such as `InputControl.ReadValueAsObject`. `EvaluateMagnitude` of a stick's four sides is there.

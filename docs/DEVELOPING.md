@@ -69,7 +69,8 @@ click it away in a test. Run it after any change to how the mod starts (`src/pro
 open the pause menu), checks the join/leave lines and the version handshake, and that an older mod is turned away.
 `test tweaks` checks that the host's gameplay options reach the client, that coins are multiplied once, and that nothing
 changes while they're off.
-`test emotes` checks emotes, interactions and giving carrots, also when a connection drops halfway.
+`test emotes` checks emotes, interactions and giving carrots, also when a connection drops halfway; `test emotepad` the wheel with
+a controller.
 `test pad` has both players turn, walk, jump, dig and open the pause menu by controller at the same time, with no game in front.
 The mod gives each test game a controller of its own for that (`{"cmd":"pad"}`, `Pad.cs`; `harness/pad.py` walks and aims with it).
 `python harness/padplay.py MINUTES SEED` has three players play by controller only and compares their worlds after every round, as

@@ -69,6 +69,7 @@ internal sealed class Config
     public int TimeoutSec = 15;           // silence after which another player (or the host) counts as gone
     public float[] Options = Option.Defaults(); // the panel's Options, in the order of Option.All
     public int EmoteKey = 'B';          // the key that opens the emote wheel, as a virtual-key code
+    public int EmoteButton;             // the same on a controller: which of EmoteButtons, -1 = none
     public string Look = "";              // how this player's animal is dressed (Wardrobe.Text), "" = never chosen
     public string Warning = "";           // a problem with the settings, logged at startup
 
@@ -82,7 +83,7 @@ internal sealed class Config
             foreach (var line in File.ReadAllLines(ini))
                 if (ParseLine(line) is var (key, from, to)) values[key] = line[from..to];
         }
-        foreach (var key in new[] { "role", "host", "port", "control_port", "name", "send_rate", "tag", "window", "save_dir", "join", "timeout", "save_all", "emote_key", "look", "skip_intro", "password" }
+        foreach (var key in new[] { "role", "host", "port", "control_port", "name", "send_rate", "tag", "window", "save_dir", "join", "timeout", "save_all", "emote_key", "emote_button", "look", "skip_intro", "password" }
                      .Concat(Option.All.Select(o => o.Key)))
         {
             var env = Environment.GetEnvironmentVariable("QCMP_" + key.ToUpperInvariant());
@@ -115,6 +116,15 @@ internal sealed class Config
             if (KeyOf(v) is var key && key != 0) c.EmoteKey = key;
             else Warn($"emote_key = '{v}' in qcmp.ini isn't a letter, a digit or F1 to F12 (but F10): using {KeyName(c.EmoteKey)}");
         }
+        if (values.TryGetValue("emote_button", out v) && v.Length > 0)
+        {
+            c.EmoteButton = Array.IndexOf(EmoteButtons, v.ToLowerInvariant());
+            if (c.EmoteButton < 0 && !v.Equals(NoButton, StringComparison.OrdinalIgnoreCase))
+            {
+                c.EmoteButton = 0;
+                Warn($"emote_button = '{v}' in qcmp.ini isn't {string.Join(", ", EmoteButtons)} or {NoButton}: using {EmoteButtons[0]}");
+            }
+        }
         if (values.TryGetValue("look", out v)) c.Look = v;
         if (values.TryGetValue("skip_intro", out v)) c.SkipIntro = v is "1" or "on" or "true";
         if (values.TryGetValue("join", out v)) c.AutoJoin = v is not ("0" or "off" or "false");
@@ -135,6 +145,10 @@ internal sealed class Config
         }
         return c;
     }
+
+    /// <summary>What a controller has that the game doesn't use while the player walks around (Controller.Opener).</summary>
+    public static readonly string[] EmoteButtons = ["dpad_up", "dpad_left", "dpad_right", "right_stick", "left_trigger"];
+    public const string NoButton = "none";
 
     public static string KeyName(int key) => key is >= 0x70 and <= 0x7B ? $"F{key - 0x6F}" : ((char)key).ToString();
 

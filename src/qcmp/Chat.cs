@@ -182,7 +182,7 @@ internal static unsafe class Chat
         if (_broken)
         {
             // Broken while typing (in the window's messages): nobody else would give the game its keyboard and mouse back.
-            try { if (_devicesOff) SetGameInput(true); }
+            try { if (_devicesOff) SetGameInput(true); Controller.GameBack(); }
             catch (Exception e) { Log.Error("chat: game input", e); }
             return;
         }
@@ -196,6 +196,7 @@ internal static unsafe class Chat
             bool free = inWorld && net!.Connected && (CursorLocked() || Emotes.WheelOpen);
             _canOpen = free && Tweaks.ChatOn;
             Emotes.SetFree(free && !_open);
+            Emotes.PadTick();
             Emotes.PointTick(_hwnd, Mod.InGameplay && !panelOpen); // also when the session has just ended
             _walking = Mod.InGameplay && !panelOpen && !_open && CursorLocked();
             if (_canOpen && !_hinted) { _hinted = true; Notice(Tr("Press Enter to chat.")); }
@@ -210,7 +211,7 @@ internal static unsafe class Chat
         {
             _broken = true;
             Log.Error("chat input (typing disabled)", e);
-            try { _open = false; Emotes.SetFree(false); if (_devicesOff) SetGameInput(true); } catch { }
+            try { _open = false; Emotes.SetFree(false); Controller.GameBack(); if (_devicesOff) SetGameInput(true); } catch { }
         }
     }
 

@@ -47,6 +47,130 @@ def _fill(ctl) -> int:
     return _inv(ctl)["carrots"]
 
 
+def test_emotepad(keep: bool = False) -> bool:
+    """The wheel with a controller (pad.py): the game gets nothing of what the sticks and buttons do on it, neither while it is open
+    nor just after, and everything again then."""
+    from pad import AIRBORNE, CROUCHED, Pad
+    ok = True
+    hp = cp = h = c = None
+    try:
+        qc.kill_all()
+        hp, h = _start_host(fresh=True)
+        cp, c = _start_client()
+        for ctl in (h, c):
+            ctl.call("tweaks", set={"emotes": 1, "chat": 1})
+        ok &= _check(bool(_wait(lambda: _em(h)["ready"] and _em(c)["ready"], 20)), "both inventories and their gifts are known")
+        used = set(c.call("emote_bindings")["pad"])
+        walking = {b.split("/", 1)[1] for b in used if b.split("/")[0] in ("Player", "HUD")}
+        taken = walking & {"dpad/up", "dpad/left", "dpad/right", "rightStickPress", "leftTrigger", "dpad"}
+        ok &= _check("rightTrigger" in walking and not taken, f"the game uses none of the buttons offered for it: {sorted(walking)}")
+        _face(h, c)
+        pad = Pad(c)
+        pad.let_go()
+        me = lambda: c.call("state")["player"]
+        turned = lambda a, b: abs((b["yaw"] - a["yaw"] + 180) % 360 - 180) + abs(b["pitch"] - a["pitch"])
+        back = lambda what: _check(bool(_wait(lambda: not _em(c)["actions_off"] and not _chat(c)["input_off"] and _em(c)["free"], 3)), f"{what}: the game has the controller back")
+        ok &= _check(bool(_wait(lambda: _em(c)["free"], 5)), "the client may open the wheel")
+
+        # Pressed shortly: it stays open.
+        was = me()
+        pad.press("up")
+        s = _em(c)
+        ok &= _check(s["open"] and s["by_pad"] and s["actions_off"], f"up opens the wheel, the game's own actions are off: {s['wheel_text']!r}")
+        ok &= _check("and press A" in s["wheel_text"], "it says which button chooses")
+        slices = max(6, len(s["on_page"]))
+        pad.hold(400, right=(1, 0))
+        time.sleep(0.2)
+        s = _em(c)
+        ok &= _check(s["point"] == round(slices / 4), f"the right stick points at slice {s['point']} of {slices}")
+        time.sleep(0.5)
+        ok &= _check(_em(c)["point"] == s["point"], "which stays when the stick goes back")
+        pad.hold(400, left=(0, 1), buttons=["rb"])
+        time.sleep(0.6)
+        s, now = _em(c), me()
+        ok &= _check(s["point"] in (0, -1) and s["open"], f"the left one points too: {s['point']}")
+        ok &= _check(turned(was, now) < 0.5 and abs(now["pos"][0] - was["pos"][0]) + abs(now["pos"][2] - was["pos"][2]) < 0.1 and now["tool"] == was["tool"],
+                     f"the player neither turned, walked nor changed the tool: {was} {now}")
+        winshot.capture_png(winshot.main_window(cp.pid), str(qc.RUNS / "client" / "emote_wheel_pad.png"))
+        pad.hold(300, left=(0, 1))  # on the first slice again, whatever RB did
+        time.sleep(0.5)
+        pad.press("a", 300)
+        ok &= _check(bool(_wait(lambda: _shown(h, 1) == WAVE and _shown(c, 1) == WAVE, 3)), "A waves, on both")
+        ok &= back("after A")
+        ok &= _check(not _em(c)["open"] and not me()["flags"] & AIRBORNE, "the wheel is closed, and the player didn't jump")
+
+        # B closes it, and so does the button that opened it.
+        for button in ("b", "up"):
+            pad.press("up")
+            ok &= _check(_em(c)["open"], "up opens it again")
+            pad.press(button, 300)
+            ok &= _check(not _em(c)["open"] and not me()["flags"] & CROUCHED, f"{button} closes it, and the player doesn't crouch")
+            ok &= back(f"after {button}")
+
+        # Held: point and let go. The stick is still pushed as the wheel closes, and the view doesn't turn with it.
+        time.sleep(1)
+        was = me()
+        for _ in range(4):
+            pad.hold(400, ["up"], right=(0, 1))
+            time.sleep(0.15)
+        open_then = _em(c)["open"]
+        pad.hold(400, right=(0, 1))
+        time.sleep(0.25)
+        now, s = me(), _em(c)
+        ok &= _check(open_then and not s["open"] and turned(was, now) < 0.5, f"held and let go it closes, and the view stays while the stick is pushed: {turned(was, now):.1f} degrees")
+        ok &= _check("You wave." in s["text"], f"it chose what the stick pointed at: {s['text']!r}")
+        ok &= back("once the stick is let go")
+        was = me()
+        pad.hold(300, right=(1, 0))
+        time.sleep(0.5)
+        ok &= _check(turned(was, me()) > 5, f"and the stick turns the view: {turned(was, me()):.0f} degrees")
+        pad.press("a")
+        ok &= _check(bool(_wait(lambda: not me()["flags"] & AIRBORNE, 3)), "back on the ground")
+
+        # Asked for a high five: the same button agrees, and opens no wheel.
+        _face(h, c)
+        h.call("emote", id=HIGH_FIVE, target=1)
+        ok &= _check(bool(_wait(lambda: _em(c)["asked_by"] == 0, 3)), "the host asks for a high five")
+        s = _em(c)
+        ok &= _check("D-pad up" in s["text"], f"the question names the button: {s['text']!r}")
+        pad.press("up")
+        ok &= _check(bool(_wait(lambda: all(_shown(x, p) == HIGH_FIVE for x in (h, c) for p in (0, 1)), 3)) and not _em(c)["open"], "up agrees: both play it")
+
+        # In a menu it is the menu's.
+        for button, menu in (("start", "the pause menu"), ("select", "the map")):
+            pad.press(button)
+            ok &= _check(bool(_wait(lambda: not _em(c)["walks"], 4)), f"{button} opens {menu}")
+            time.sleep(0.5)
+            pad.press("up")
+            s = _em(c)
+            ok &= _check(not s["open"], f"up opens no wheel there (the chat would take the player for walking: {s['free']})")
+            for close in ("b", button):
+                if not _em(c)["walks"]:
+                    pad.press(close)
+                    _wait(lambda: _em(c)["walks"], 3)
+            ok &= _check(_em(c)["walks"], f"{menu} is closed again")
+
+        # The keyboard as before, with a controller there.
+        c.call("emote_key", vk=_em(c)["vk"])
+        ok &= _check(bool(_wait(lambda: _em(c)["open"] and not _em(c)["by_pad"], 3)) and "and click" in _em(c)["wheel_text"], "the key still opens the wheel for the mouse")
+        c.call("emote_key", vk=VK_ESCAPE)
+        ok &= back("after Esc")
+    except Exception as e:  # noqa: BLE001
+        import traceback
+        _log(f"FAIL: {e}\n{traceback.format_exc()}")
+        ok = False
+    finally:
+        try:
+            if c:
+                c.call("pad", on=False)
+        except OSError as e:
+            _log(f"note: {e!r}")
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
+
+
 def test_emotes(keep: bool = False) -> bool:
     from tests_safety import _joined, _net, _suspend
     ok = True
