@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2.6 (unreleased)
+
+**Everyone needs this version.** It doesn't play together with older ones.
+
 ## 1.0.2.5 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones.
