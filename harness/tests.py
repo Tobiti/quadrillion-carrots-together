@@ -1549,6 +1549,7 @@ from tests_door import *  # noqa: E402,F401,F403  the password of a game hosted 
 from tests_pad import *  # noqa: E402,F401,F403  both play by controller, without a window in front
 from tests_update import *  # noqa: E402,F401,F403  "Update now", and the setup that the game starts
 from tests_copies import *  # noqa: E402,F401,F403  the copies of a host's world, putting one back
+from tests_restore import *  # noqa: E402,F401,F403  taking one back with the button at the main menu
 from tests_parts import *  # noqa: E402,F401,F403  a part of the mod is missing after an update of the game
 from tests_map import *  # noqa: E402,F401,F403  the friends on the game's map
 from tests_carryon import *  # noqa: E402,F401,F403  a friend goes on hosting, and the host takes the world back

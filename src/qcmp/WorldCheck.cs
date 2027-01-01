@@ -34,14 +34,24 @@ internal static class WorldCheck
     private const int MaxDepth = 200;
 
     /// <summary>Why this isn't a world to load; null when it is one.</summary>
-    public static string? Problem(byte[] file)
+    public static string? Problem(byte[] file) => Problem(file, out _);
+
+    /// <summary>What a world says about itself. Version: of how the game saves worlds. Seconds: how long it was played, -1 if it doesn't say.</summary>
+    public readonly record struct About(int Version, Guid Run, double Seconds);
+
+    /// <summary>The same look as Problem; null when this isn't a world to load.</summary>
+    public static About? Look(byte[] file) => Problem(file, out var about) == null ? about : null;
+
+    private static string? Problem(byte[] file, out About about)
     {
+        var reader = new Reader(file);
         try
         {
-            new Reader(file).Read();
+            reader.Read();
             return null;
         }
         catch (InvalidDataException e) { return e.Message; }
+        finally { about = reader.About; }
     }
 
     private static InvalidDataException Bad(string why) => new(why);
@@ -59,10 +69,21 @@ internal static class WorldCheck
 
     private static string Short(string s) => new(s.Take(120).Select(c => char.IsControl(c) ? ' ' : c).ToArray());
 
+    /// <summary>A class as the file brings it. Members: of each the plain type, 0 = a record of its own. Told: the one that About wants, -1 = none.</summary>
+    private sealed record Class(string Name, byte[] Members, int Told);
+
+    private static string? Wanted(string name) => name switch
+    {
+        _ when name.StartsWith(Root, StringComparison.Ordinal) => "Version",
+        Game + "WorldSave" => "RunId",
+        Game + "StatisticsSave" => "TotalPlaySeconds",
+        _ => null,
+    };
+
     /// <summary>What is still to come of a class (its members) or a list (so many places).</summary>
     private struct Open
     {
-        public byte[]? Members; // of each the plain type, 0 = a record of its own
+        public Class? Class;
         public int Next;
         public int Places;
     }
@@ -71,8 +92,10 @@ internal static class WorldCheck
     {
         private int _at;
         private long _places;
-        private readonly Dictionary<int, byte[]> _classes = new(); // by the id of the object that brought them
+        private readonly Dictionary<int, Class> _classes = new(); // by the id of the object that brought them
         private readonly Stack<Open> _open = new();
+        private bool _runNext;
+        public About About = new(0, default, -1);
 
         public void Read()
         {
@@ -83,10 +106,15 @@ internal static class WorldCheck
             {
                 if (_open.TryPop(out var top))
                 {
-                    if (top.Members is { } members)
+                    if (top.Class is { Members: var members } c)
                     {
-                        while (top.Next < members.Length && members[top.Next] != 0) Value(members[top.Next++]);
+                        while (top.Next < members.Length && members[top.Next] != 0)
+                        {
+                            if (top.Next == c.Told) Tell(members[top.Next]);
+                            Value(members[top.Next++]);
+                        }
                         if (top.Next == members.Length) continue; // all of it is read
+                        _runNext = top.Next == c.Told && c.Name == Game + "WorldSave";
                         top.Next++;
                     }
                     else if (top.Places-- == 0) continue;
@@ -103,6 +131,13 @@ internal static class WorldCheck
             }
         }
 
+        /// <summary>A plain value that About wants comes next.</summary>
+        private void Tell(byte type)
+        {
+            if (type == 8 && file.Length - _at >= 4) About = About with { Version = BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(_at)) };
+            if (type == 6 && file.Length - _at >= 8) About = About with { Seconds = BinaryPrimitives.ReadDoubleLittleEndian(file.AsSpan(_at)) };
+        }
+
         private void Record(byte record)
         {
             switch (record)
@@ -110,8 +145,8 @@ internal static class WorldCheck
                 case 1: // another object of a class that came before
                 {
                     Int();
-                    if (!_classes.TryGetValue(Int(), out var members)) throw Bad("an object without a class");
-                    Enter(new Open { Members = members });
+                    if (!_classes.TryGetValue(Int(), out var known)) throw Bad("an object without a class");
+                    Enter(new Open { Class = known });
                     break;
                 }
                 case 4 or 5: // an object with its class; 5: of a library
@@ -122,13 +157,13 @@ internal static class WorldCheck
                     Check(name);
                     int count = Int();
                     if (count < 0 || count > file.Length - _at) throw Bad("a class with an impossible size");
-                    for (int i = 0; i < count; i++) Text();
+                    var (wanted, told) = (Wanted(name), -1);
+                    for (int i = 0; i < count; i++) if (Text() == wanted) told = i;
                     var kinds = Take(count).ToArray();
                     var members = new byte[count];
                     for (int i = 0; i < count; i++) members[i] = TypeInfo(kinds[i], check: false);
                     if (record == 5) Int();
-                    _classes[id] = members;
-                    Enter(new Open { Members = members });
+                    Enter(new Open { Class = _classes[id] = new(name, members, told) });
                     break;
                 }
                 case 6: Int(); Text(); break; // a string
@@ -174,6 +209,8 @@ internal static class WorldCheck
         private void Enter(Open o)
         {
             if (_open.Count >= MaxDepth) throw Bad("too many objects inside each other");
+            if (_runNext && o.Class is { Name: "System.Guid" } && file.Length - _at >= 16) About = About with { Run = new(file.AsSpan(_at, 16)) };
+            _runNext = false;
             _open.Push(o);
         }
 
@@ -186,7 +223,7 @@ internal static class WorldCheck
         /// <summary>Several empty places in a row; the first is already counted.</summary>
         private void Empty(int count)
         {
-            if (count < 1 || !_open.TryPop(out var list) || list.Members != null || list.Places < count - 1) throw Bad("empty places outside of a list");
+            if (count < 1 || !_open.TryPop(out var list) || list.Class != null || list.Places < count - 1) throw Bad("empty places outside of a list");
             list.Places -= count - 1;
             _open.Push(list);
         }

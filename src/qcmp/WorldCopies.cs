@@ -5,12 +5,14 @@ namespace Qcmp;
 /// <summary>
 /// A copy of the world from before friends come in: what they do goes into the host's own save, and the three older states that
 /// the game keeps are a few minutes old. QCMP\world-copies\2027-01-31_20-15-00 has World.bin and, if others were ever in this
-/// world, the file with what they have there, both named as in the game's save folder: README.md says how to put them back.
+/// world, the file with what they have there, both named as in the game's save folder. Restore.cs takes one back, and README.md says how
+/// to do it by hand.
 ///   - The save is only read, and in a way that lets the game replace it meanwhile (it writes beside it, then swaps the two).
 ///   - Both files are of one moment: what the others have comes from Players.cs together with the play time of the save it goes
 ///     with, and the world is taken once it has that play time in it. So a save that is being written is waited for.
 ///   - A copy has its name once all of it is on the disk. Until then, and while it is deleted, the folder ends in ".part".
-///   - The player's own save that a friend's world replaces (CarryOn.cs) is copied to "replaced" in there, and that copy is never deleted.
+///   - The player's own save that a friend's world (CarryOn.cs) or one of these copies (Restore.cs) replaces is copied to "replaced" in
+///     there, and that copy is never deleted.
 ///   - Only folders with such a name and nothing else in them than these files are ever deleted, file by file.
 /// All of that on another thread: a slow or full disk, or a file in use, costs the copy and not the game.
 /// No game calls here: harness/emotecheck (CopyChecks.cs) runs it without the game.
@@ -20,7 +22,8 @@ internal static class WorldCopies
     private const int KeepLast = 10, KeepDays = 7; // the last ten, and the first of each day for so many days
     /// <summary>How long a save that is being written or a file in use is waited for.</summary>
     internal static int PatienceMs = 30_000;
-    private const string World = "World.bin", Unfinished = ".part", NameFormat = "yyyy-MM-dd_HH-mm-ss";
+    internal const string World = "World.bin";
+    private const string Unfinished = ".part", NameFormat = "yyyy-MM-dd_HH-mm-ss";
 
     public static string PlayersFile(string runId) => $"qcmp-players-{runId}.json";
 
@@ -125,7 +128,12 @@ internal static class WorldCopies
     {
         var files = new List<(string Name, byte[] Data)> { (World, world) };
         if (save.Players != null) files.Add((PlayersFile(save.Run.ToString("N")), save.Players));
+        return Make(files, folder, now, keepAll);
+    }
 
+    /// <summary>A copy of just these files. keepAll: no older one goes for it.</summary>
+    internal static string Make(List<(string Name, byte[] Data)> files, string folder, DateTime now, bool keepAll)
+    {
         Directory.CreateDirectory(folder);
         if (Copies(folder).Where(n => MadeAt(n) <= now).Max(StringComparer.Ordinal) is { } before && Same(Path.Combine(folder, before), files)) return "same as " + before;
         var copy = NewFolder(folder, ref now);
@@ -222,7 +230,7 @@ internal static class WorldCopies
         catch (Exception e) when (IsDisk(e)) { return false; }
     }
 
-    private static void Patiently(Action act)
+    internal static void Patiently(Action act)
     {
         for (long start = Environment.TickCount64; ; Thread.Sleep(100))
             try { act(); return; }
@@ -234,7 +242,7 @@ internal static class WorldCopies
     // ---------------------------------------------------------------- which ones stay
 
     /// <summary>When a copy was made, from the name of its folder; null if that isn't a copy's name.</summary>
-    private static DateTime? MadeAt(string name) =>
+    internal static DateTime? MadeAt(string name) =>
         DateTime.TryParseExact(name, NameFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at : null;
 
     /// <summary>The copies among these that aren't needed any more. Never one from the future: then the clock is wrong or was, and
@@ -248,7 +256,7 @@ internal static class WorldCopies
 
     /// <summary>The folders in here that this mod made: named as a copy is, and nothing in them but its files. Whatever the player
     /// put here, renamed or added something to isn't among them.</summary>
-    private static List<string> Copies(string folder, string ending = "")
+    internal static List<string> Copies(string folder, string ending = "")
     {
         bool IsCopy(DirectoryInfo d)
         {

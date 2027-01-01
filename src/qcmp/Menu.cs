@@ -16,7 +16,7 @@ internal static unsafe partial class Menu
     private static readonly Unity.Color Dark = new(0.224f, 0.365f, 0.247f); // the game's text on light backgrounds
 
     private enum Tab { Play, Character, Difficulty, Options, Mods }
-    private enum View { Main, HostChoice, Join, Absent, Remove, Update, Replace, FriendWorlds, Contest, Evening } // steps of the Play tab
+    private enum View { Main, HostChoice, Join, Absent, Remove, Update, Replace, FriendWorlds, Contest, Evening, Copies } // steps of the Play tab
     private enum Kind { Button, Switch, Choice }
 
     /// <summary>A line of a tab. A Switch has two choices (off, on).</summary>
@@ -190,7 +190,7 @@ internal static unsafe partial class Menu
         if (_view == View.Absent && absent.Count == 0) _view = View.Main;
         var removable = net is { IsHost: true } ? net.Peers.Values.ToList() : [];
         if (_view == View.Remove && removable.Count == 0) _view = View.Main;
-        if (_view == View.Replace && !Session.CanGoHome && !Session.Copying || _view == View.FriendWorlds && (!inMenu || Session.State != Session.Phase.Idle)) _view = View.Main;
+        if (_view == View.Replace && !Session.CanGoHome && !Session.Copying || _view is View.FriendWorlds or View.Copies && (!inMenu || Session.State != Session.Phase.Idle)) _view = View.Main;
         if (_view == View.Contest && !Contest.Node.CanStart) _view = View.Main;
         if (_view == View.Remove)
         {
@@ -219,6 +219,10 @@ internal static unsafe partial class Menu
         else if (_view == View.Contest)
         {
             status = ContestPage(items);
+        }
+        else if (_view == View.Copies || Session.Restoring)
+        {
+            status = CopiesPage(items);
         }
         else if (Session.Opening)
         {
@@ -288,6 +292,7 @@ internal static unsafe partial class Menu
         {
             status += CarryOnRows(inMenu, items);
             status += ContestRows(items);
+            if (inMenu && !Session.Restoring) CopiesRow(items);
             if (absent.Count > 0) items.Add((Tr("Take over an absent player's things"), () => _view = View.Absent));
             if (removable.Count > 0) items.Add((Tr("Remove a player"), () => _view = View.Remove));
             if (net is { IsHost: true, Removed: > 0 }) items.Add((Tr("Let removed players back in"), net.LetRemovedBack));
@@ -393,7 +398,8 @@ internal static unsafe partial class Menu
                (worlds.Find(w => w.Own != null)?.Own is { } own ? "\n" + Trf($"Yours: {Described(own)}") : "");
     }
 
-    private static string Described(FriendWorlds.Found world) => (world.At < 0 ? "" : Played(world.At) + ", ") + Trf($"saved {world.Saved.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}");
+    private static string Described(FriendWorlds.Found world) => (world.At < 0 ? "" : Played(world.At) + ", ") + SavedAt(world.Saved);
+    private static string SavedAt(DateTime when) => Trf($"saved {when.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}");
     private static string Played(double seconds) => seconds < 0 ? "?" : Trf($"played for {(int)(seconds / 3600)} h {(int)(seconds / 60) % 60} min");
 
     // ---------------------------------------------------------------- a newer version

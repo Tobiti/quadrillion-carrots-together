@@ -104,6 +104,8 @@ unsafe static class X{
   File.Copy(one,w,true); now=Rec("Game/World.bin"); got=Loads(now); Check(got=="BEFORE FRIENDS"&&File.ReadAllText(w)=="BEFORE FRIENDS","a copy put back is what it loads: "+got);
   ex=Write(now,"GOING ON FROM THE COPY"); Check(ex==null&&File.ReadAllText(w)=="GOING ON FROM THE COPY","and it saves from there "+ex);
   File.Copy(one,w,true); ex=Write(now,"x"); Check(ex!=null&&File.ReadAllText(w)=="BEFORE FRIENDS","put back while the game runs: it refuses to save ("+ex+"), so close it first");
+  got=Loads(now); ex=Write(now,"GOING ON AGAIN"); Check(got=="BEFORE FRIENDS"&&ex==null&&File.ReadAllText(w)=="GOING ON AGAIN","or it reads anew first, as at the mod's button (Restore.cs): it loads the copy, and saves from there "+ex);
+  File.Copy(one,w,true); got=Loads(now);
   File.Delete(w); got=Loads(Rec("Game/World.bin")); Check(got=="BEFORE FRIENDS"||got.StartsWith("WITH FRIENDS"),"World.bin deleted: it takes one of its history: "+got);
 
   // 7. Is every use of the hooked functions a real call (not a copy inlined somewhere)?

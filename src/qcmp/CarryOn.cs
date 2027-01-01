@@ -163,7 +163,7 @@ internal static partial class Session
     /// <summary>At the main menu: one of the friends' worlds is loaded, and saved where it is from then on.</summary>
     public static void OpenWorld(FriendWorlds.Found world)
     {
-        if (State != Phase.Idle || _clientWorld || _opening) return;
+        if (State != Phase.Idle || _clientWorld || _opening || Restoring) return;
         LastError = "";
         var folder = world.Folder;
         try

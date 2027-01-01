@@ -10,12 +10,20 @@ namespace Qcmp;
 /// </summary>
 internal static class OldFiles
 {
-    /// <summary>The others' inventories beside a world (Sync.Saved), as today's file has them, even if they can't be written.
-    /// 1.0.2.1 and 1.0.2.2 had the newest state at the top of the file and those before it in "before". 1.0.2 had one state,
-    /// and nothing said which save of the world it goes with: it counts as that of the one being loaded.</summary>
+    /// <summary>The others' inventories beside a world (Sync.Saved), as today's file has them, even if they can't be written.</summary>
     public static byte[] Players(string path, double loadedAt)
     {
         var text = File.ReadAllBytes(path);
+        var now = Players(text, loadedAt);
+        if (now != text) Replace(path, now);
+        return now;
+    }
+
+    /// <summary>The same with what is in such a file; no file is written. 1.0.2.1 and 1.0.2.2 had the newest state at the top of it and
+    /// those before in "before". 1.0.2 had one state, and nothing said which save of the world it goes with: it counts as that of the
+    /// one being loaded.</summary>
+    public static byte[] Players(byte[] text, double loadedAt)
+    {
         using var doc = JsonDocument.Parse(text);
         var old = doc.RootElement;
         if (old.TryGetProperty("saves", out _)) return text;
@@ -38,9 +46,7 @@ internal static class OldFiles
                 w.WriteEndObject();
             }
         }
-        var now = ms.ToArray();
-        Replace(path, now);
-        return now;
+        return ms.ToArray();
     }
 
     /// <summary>qcmp.ini: an update doesn't touch the player's own, so settings that came since would only be known to who reads the

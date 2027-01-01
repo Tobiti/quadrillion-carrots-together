@@ -44,10 +44,11 @@ internal static class Groups
         Pings = new("pings", "Pointing at places"), // a mark changes nothing in the world: without them this player just doesn't see any
         Drones = new("drones"),
         ToolEffects = new("tool_effects"), // the others' tools are as quiet as they were before 1.0.2.6
+        Restore = new("restore", "Taking back a copy of your world"),
         Goodbye = new("goodbye"), // the others wait for a timeout then
         Menu = new("menu"); // only without Steam: with it there is no playing together without the menu
 
-    public static readonly Group[] All = [Boss, Elevators, Propellers, Beacon, Tally, Shots, Intro, OwnBody, Map, Pings, Drones, ToolEffects, Goodbye, Menu];
+    public static readonly Group[] All = [Boss, Elevators, Propellers, Beacon, Tally, Shots, Intro, OwnBody, Map, Pings, Drones, ToolEffects, Restore, Goodbye, Menu];
 
     /// <summary>Starts one of them: with all of its hooks or, if anything fails, with none. False: it is off.</summary>
     public static bool Start(Group group, Action init)

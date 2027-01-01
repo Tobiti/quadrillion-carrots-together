@@ -254,6 +254,14 @@ and takes out what isn't so any more.
   world is being opened its two buttons do nothing (`NewGameHook`), and never save over the player's own world without that question.
 - `qcmp-players-<run>.json` has `world_of` if the world is somebody else's and may be gone on with. Ids in there that begin with `#` are hashes and
   become real ones again when that player joins (`KnowAgain`).
+- The game reads World.bin at its main menu, and Continue loads that from memory. `FileRecovery.Write` refuses if the file isn't the one that
+  was read last. So after World.bin was replaced, `SaveService.TryReadWorldAsync` has to run again on the same object; then it loads and saves.
+  It sets `_worldReadFailed` only at its end: set to 1 before the call, 0 means that it was read.
+- `FileRecovery.Read`: a World.bin that can be decoded always wins over `.recovery`. One whose `Version` is above `StorageSettings.SaveVersion`
+  counts as one that can't, and the game puts the newest older state in its place.
+- `MenuScreen._checkingSaves` = 1 blocks Continue, New Game and New Game+, but not a "replace save?" that is open already.
+- Steam Cloud has only `Game/World.bin`, `Game/Global.ns.json`, `Game/NewGamePlus.bin` and `Platform/Achievements.u.json` (from its log): down at
+  the start of the game, up when it has ended. `.recovery` and the players' files of the mod aren't among them.
 
 ## Scrambled names
 - `global-metadata.dat` is encrypted (Cpp2IL can't read it) and most method names and some class names are scrambled

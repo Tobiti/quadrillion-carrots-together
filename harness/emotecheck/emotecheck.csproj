@@ -16,6 +16,8 @@
     <Compile Include="../../src/qcmp/OldFiles.cs" />
     <Compile Include="../../src/qcmp/WorldCopies.cs" />
     <Compile Include="../../src/qcmp/FriendWorlds.cs" />
+    <Compile Include="../../src/qcmp/Restore.cs" />
+    <Compile Include="../../src/qcmp/WorldCheck.cs" />
     <Compile Include="../../src/qcmp/PadWheel.cs" />
     <Compile Include="../../src/qcmp/PingMark.cs" />
     <Compile Include="../../src/qcmp/LogPack.cs" />
