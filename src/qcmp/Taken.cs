@@ -190,7 +190,9 @@ internal static unsafe partial class Sync
         if (fields.Count == 0) return;
         Unreported.RemoveAll(u => u.player == player);
         if (!_players.TryGetValue(player, out var inv)) return;
-        inv = inv.WithAllOf(new PlayerInv()); // the old one also belongs to the last save
+        // A copy, as the old one also belongs to the last save. With every field: a bag that is empty may come without any.
+        var world = Il2Cpp.Invoke(_gameGetWorld, 0);
+        inv = inv.WithAllOf(new PlayerInv { ByField = new int[world == 0 ? 0 : WorldFields(world).Count] });
         int put = fields.Count(inv.PutIn);
         _players[player] = inv;
         Log.Info($"players: {put} carrot(s) that {inv.Name} took last are in their bag, before they report it");
