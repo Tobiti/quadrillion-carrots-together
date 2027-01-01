@@ -38,7 +38,7 @@ def _aim(ctl, nearest: float, farthest: float, start: int = 0) -> list | None:
     """Turns round until the player looks at something that far away: where that is."""
     me = ctl.call("state")["player"]["pos"]
     for turn in range(start, start + 360, 20):
-        for pitch in (4, 7, 2):
+        for pitch in (4, 2, 7, -4, -9):  # the ground, and the rocks around the yard
             at = _look(ctl, turn % 360, pitch)["aim"]
             if at and nearest <= _dist(at, me) <= farthest:
                 return at
@@ -83,7 +83,8 @@ def test_pings(keep: bool = False) -> bool:
         h.call("tweaks", set={"emotes": 1, "chat": 1})
         s = _pg(h)
         check(not s["broken"] and s["key"] == "mouse_middle", f"the key is the middle mouse button: {s['key_text']!r}")
-        check(_aim(h, 10, 80) is not None and _press(h) == 0 and not _pg(h)["marks"], "alone: nothing happens")
+        at, sent, marks = _aim(h, 10, 80), _press(h), _pg(h)["marks"]
+        check(at is not None and sent == 0 and not marks, f"alone: nothing happens (looks at {at}, sent {sent}, marks {marks})")
 
         # Somebody comes in while the host points all the time.
         cp, c = _begin_client()
