@@ -99,16 +99,21 @@ def test_flight(keep: bool = False) -> bool:
                 ok = False
         # A second blast into what lies there. Until the game launches them they are neither on the ground nor in the air, and the
         # mod looks just then ("dig" sees to that): it may not tell the others that they were picked up.
-        told = lambda ctl: (lambda r: r["blast_pickups_sent"] + r["harvests_sent"])(ctl.call("carrots", timeout_ms=15000))
+        # (One can really go: into a sell point, or into the bag.)
+        def told(ctl) -> tuple:
+            r = ctl.call("carrots", timeout_ms=15000)
+            return r["blast_pickups_sent"] + r["harvests_sent"], r["gone_but_here"]
+
         for who, digger, watcher, at in (("host", h, c, spot), ("client", c, h, [spot[0], spot[1], spot[2] + 4])):
-            before = told(digger)
+            before, bag = told(digger)[0], digger.call("state")["world"]["carrots"]
             waiting = digger.call("dig", pos=at, radius=2.5)["waiting"]
             time.sleep(1)
-            gone = told(digger) - before
+            gone, here = told(digger)[0] - before, told(digger)[1]
             time.sleep(6)
+            here += told(digger)[1] + told(watcher)[1]
             a, b = _flight(digger, at), _flight(watcher, at)
-            _log(f"{who} dug there again: {waiting} waited for their launch, {gone} told as picked up; digger={a} watcher={b}")
-            if not waiting or gone or (a["lying"], a["lying_hash"], a["ground_hash"]) != (b["lying"], b["lying_hash"], b["ground_hash"]):
+            _log(f"{who} dug there again: {waiting} waited for their launch, {gone} told as gone ({digger.call('state')['world']['carrots'] - bag} more in the bag), {here} of those still there; digger={a} watcher={b}")
+            if not waiting or here or gone > 2 or (a["lying"], a["lying_hash"], a["ground_hash"]) != (b["lying"], b["lying_hash"], b["ground_hash"]):
                 _log("FAIL: a second blast into lying carrots")
                 ok = False
         for i, tag in enumerate(("host", "client")):

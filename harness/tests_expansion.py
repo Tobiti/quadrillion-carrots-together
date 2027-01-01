@@ -628,14 +628,15 @@ def test_bossloot(keep: bool = False) -> bool:
         # Someone comes while a blast waits on the host: they get those carrots too, once they are in the air.
         before = _landed(h, c)[0]
         at = most(before)
-        waiting = h.call("dig", pos=at, radius=2.5, replay=True)["waiting"]  # far away from it: the game launches none yet
-        c.call("loot", anew=True, timeout_ms=15000)
-        time.sleep(1.5)
-        n = len(_pids(c))
-        h.call("teleport", pos=[at[0] + 4, at[1] + 1, at[2]])
-        time.sleep(1)
+        for ctl, side in ((h, 4), (c, -4)):
+            ctl.call("teleport", pos=[at[0] + side, at[1] + 1, at[2]])
+        time.sleep(0.5)
+        c.call("loot", drop=True, timeout_ms=15000)
+        none = _pids(c)
+        untold = h.call("dig", pos=at, radius=2.5, ask=True)["untold"]
+        time.sleep(0.5)
         a, b = calmed_down()
-        check(waiting and n < len(before) and a.keys() == before.keys(), f"a client comes while {waiting} wait for their launch: {n} of {len(before)} at first")
+        check(not none and untold and a.keys() == before.keys(), f"a client asks while {untold} wait for their launch")
         same_places(a, b, "then")
 
         x, y = h.call("boss"), c.call("boss")

@@ -9,6 +9,7 @@ Plays together with 1.0.2 and 1.0.2.1.
 - Fixed: now and then a carrot that the boss's exploding carrots had dug up in one game stood in the others for up to ten
   seconds more.
 - Fixed: a carrot knocked out of the boss could disappear for the others, and stay behind for one player, when a blast hit it.
+  Whoever joined at that moment never got to see it.
 - Fixed: a sale was lost if a friend's connection broke just while it went through: the carrots were gone without their
   coins.
 - Hosting over IP for many friends costs the host less time per frame.

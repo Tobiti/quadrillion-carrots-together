@@ -410,6 +410,12 @@ internal static unsafe partial class Sync
         w.WriteNumber("blast_pickups_sent", BlastPickupsSent);
         w.WriteNumber("robot_collects", RobotCollects);
         w.WriteNumber("harvests_sent", HarvestsSent);
+        // Told the others that it's gone, and here it still is: must never be.
+        w.WriteNumber("gone_but_here", ManagerEntries().Sum(e =>
+        {
+            var gone = GoneForAll.Where(g => g.manager == e.m).Select(g => g.pid).ToHashSet();
+            return FindInChunks(e.m, gone, everywhere: true).Keys.Count(pid => IsCollected(e.m, pid)) + LooseMoving(e.m).Count(gone.Contains);
+        }));
         w.WriteNumber("followed", Followed.Count);
         w.WriteNumber("moved_sent", CarrotsMovedSent);
         w.WriteNumber("moved_applied", CarrotsMovedApplied);
