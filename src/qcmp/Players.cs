@@ -716,6 +716,18 @@ internal static unsafe partial class Sync
                 w.WriteEndObject();
                 return true;
             }
+            case "take_over":
+            {
+                // What the players who aren't here have goes to this game's player, as with the buttons of the Multiplayer screen.
+                w.WriteStartArray("things");
+                foreach (var (id, name, things) in Absent())
+                {
+                    TakeOver(id);
+                    if (!Absent().Exists(a => a.Id == id)) w.WriteStringValue($"{name}: {things}");
+                }
+                w.WriteEndArray();
+                return true;
+            }
             case "collect":
             {
                 // Test helper: {"cmd":"collect","field":35,"amount":4}: the game's own Inventory.CollectCarrot.
