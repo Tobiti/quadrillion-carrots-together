@@ -139,9 +139,18 @@ def click(hwnd: int, x: int, y: int) -> None:
     user32.SetForegroundWindow(hwnd)
     pt = wintypes.POINT(x, y)
     user32.ClientToScreen(hwnd, ctypes.byref(pt))
-    user32.SetCursorPos(pt.x, pt.y)
-    time.sleep(0.05)
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x2, 0x4
+    MOUSEEVENTF_MOVE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x1, 0x2, 0x4
+    # After a key (focus() taps Alt) the game holds the mouse in the middle of its window until it sees it move. When it
+    # got to that late, the click went to whatever is in the middle: so only press once the mouse stays where it was put.
+    now = wintypes.POINT()
+    for _ in range(10):
+        user32.mouse_event(MOUSEEVENTF_MOVE, 1, 0, 0, 0)
+        user32.SetCursorPos(pt.x, pt.y)
+        time.sleep(0.1)
+        user32.GetCursorPos(ctypes.byref(now))
+        if abs(now.x - pt.x) <= 2 and abs(now.y - pt.y) <= 2:
+            break
+        print(f"note: the mouse was put at {pt.x},{pt.y} and is at {now.x},{now.y}: again", flush=True)
     user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
     time.sleep(0.05)
     user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
@@ -165,11 +174,19 @@ class _INPUT(ctypes.Structure):
 
 
 def focus(hwnd: int) -> None:
-    # Alt tap lets a background process take the foreground.
-    user32.keybd_event(0x12, 0, 0, 0)
-    user32.keybd_event(0x12, 0, 2, 0)
-    user32.SetForegroundWindow(hwnd)
-    time.sleep(0.15)
+    if user32.IsIconic(hwnd):
+        print("note: the game was minimised, back to its window", flush=True)
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        time.sleep(0.5)
+    for _ in range(3):
+        # Alt tap lets a background process take the foreground.
+        user32.keybd_event(0x12, 0, 0, 0)
+        user32.keybd_event(0x12, 0, 2, 0)
+        user32.SetForegroundWindow(hwnd)
+        time.sleep(0.15)
+        if user32.GetForegroundWindow() == hwnd:
+            return
+    print("note: another window stays in front of the game: keys and clicks may not get there", flush=True)
 
 
 def at(us_key: str) -> int:
@@ -223,6 +240,8 @@ def hold_mouse(hwnd: int, seconds: float, button: str = "left") -> None:
     time.sleep(seconds)
     inp = _INPUT(type=0, mi=_MOUSEINPUT(0, 0, 0, up, 0, 0))
     user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT))
+    if user32.GetForegroundWindow() != hwnd:
+        print("note: another window came in front of the game meanwhile", flush=True)
 
 
 def mash(hwnd: int, clicks: int, interval: float = 0.08) -> None:

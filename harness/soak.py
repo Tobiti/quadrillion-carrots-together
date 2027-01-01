@@ -307,13 +307,11 @@ def main(minutes: float, seed: int) -> bool:
             me = h.call("state")["player"]["pos"]
             for ctl in ctls:
                 ctl.call("tweaks", set={"emotes": 1})
-            shared = rnd.random() < 0.7
-            h.call("tweaks", set={"boss_carrots": int(shared)})
             h.call("earn", amount=150_000)
             _open_gates(h)
             gates = sorted(h.call("list", kind="gate")["items"], key=lambda g: _dist(g["pos"], me))
             places = [me, *(g["pos"] for g in gates[:12]), *([me[0] + rnd.uniform(-40, 40), me[1], me[2] + rnd.uniform(-40, 40)] for _ in range(10))]
-            log(f"seed {seed}, {minutes} minutes, the boss's carrots {'for everyone' if shared else 'for each player alone'}")
+            log(f"seed {seed}, {minutes} minutes")
             end = time.time() + minutes * 60
             while time.time() < end:
                 n += 1

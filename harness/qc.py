@@ -270,7 +270,7 @@ def game_pids() -> list[int]:
 
 LAUNCHED = RUNS / "launched-pids.txt"
 # One for all worktrees: another one would take the test windows' values for the player's.
-SCREEN_PREFS = _main_root() / "runs" / "player-screen-prefs.json"
+SCREEN_PREFS = MAIN_ROOT / "runs" / "player-screen-prefs.json"
 
 
 def _launched() -> set[int]:

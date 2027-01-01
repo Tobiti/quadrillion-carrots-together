@@ -3,23 +3,21 @@ using System.Text.Json;
 namespace Qcmp;
 
 /// <summary>
-/// The boss's carrots for everyone (the host's boss_carrots). Carrots knocked out of the boss have no id in the game, so
-/// games can't talk about them, and each hit's fall in the game of whoever hit it (EvBossLoot). With the option on they fall
-/// in the host's game, whoever hits. The host gives each an id of its own, far below zero: to the game any id below zero
-/// is none, but the carrot keeps it, in the air and on the ground. The others get the same carrots, flying the same
-/// way, and hear where each one came to rest.
+/// The boss's carrots for everyone. Carrots knocked out of the boss have no id in the game, so games can't talk about them.
+/// They fall in the host's game, whoever hits, and the host gives each an id of its own, far below zero: to the game any
+/// id below zero is none, but the carrot keeps it, in the air and on the ground. The others get the same carrots, flying
+/// the same way, and hear where each one came to rest.
 /// Every game looks whether the carrots with such an id are still in its world. One that isn't was picked up there, by the
 /// player, a robot, a sell point: the game tells the host, and the host decides. Whoever was first keeps it, and it goes in
 /// all the other games; whoever was too late gives one back.
 /// Such ids aren't in the save. So the host's loose carrots get new ones when its world is loaded, and who joins leaves
 /// out those in the world they got and is told about them instead.
-/// Players on versions that don't know this never ask for them: they get their own as before, and see no others.
+/// Players on versions that don't know this never ask for them: what they hit falls in their own game (EvBossLoot), and they
+/// see no others.
 /// </summary>
 internal static unsafe partial class Sync
 {
     private const Ev EvLootShare = (Ev)87, EvLootAsk = (Ev)88, EvLootTaken = (Ev)89, EvLootMoved = (Ev)93;
-    /// <summary>The id of loose carrots that stay each player's own: who was here before the option was on may have copies.</summary>
-    private const int OwnLoot = Guard.FirstLoot + 1;
     private const float LootEvery = 0.2f, LootSamePlace = 0.05f;
 
     private sealed class LootCarrot
@@ -34,10 +32,12 @@ internal static unsafe partial class Sync
     }
 
     private static readonly Dictionary<int, LootCarrot> Loot = new();
-    /// <summary>Host: the managers whose lying carrots have been looked at since the option came on.</summary>
+    /// <summary>Host: the managers whose lying carrots have been looked at.</summary>
     private static readonly HashSet<nint> LootNumbered = new();
-    /// <summary>Host: some of those stayed its own, as another player may have had copies.</summary>
-    private static bool _ownLoot;
+    /// <summary>Picked up by someone else while a blast was about to launch them here: they go once they are in the air.</summary>
+    private static readonly HashSet<int> LootLeaving = [];
+    /// <summary>Host: those a blast was about to launch when someone asked for them: told once they are in the air.</summary>
+    private static readonly HashSet<(byte to, int pid)> LootUntold = [];
     /// <summary>The fields of carrots this player picked up too late, to be given back.</summary>
     private static int[] _lootOwed = [];
     private static int _nextLoot = Guard.FirstLoot; // counts down; a former host may have used some of them in this world
@@ -45,9 +45,6 @@ internal static unsafe partial class Sync
     private static float _nextLootLook;
     private static int _lootLookFrame;
     public static long LootReturned;
-
-    /// <summary>Host: there are shared ones, or will be.</summary>
-    public static bool SharesLoot => Tweaks.BossCarrots || Loot.Count > 0;
 
     private static nint _removeDynamic;
     private static int _cmbReadyOff, _dynVelocityOff, _dynSpinOff, _wsaveManagersOff, _msaveDroppedOff, _msavePendingOff;
@@ -68,9 +65,8 @@ internal static unsafe partial class Sync
     private static void ForgetLoot()
     {
         Loot.Clear();
-        LootNumbered.Clear();
-        _lootOwed = [];
-        _ownLoot = _lootAsked = false;
+        LootLeaving.Clear();
+        ForgetLootSession();
     }
 
     /// <summary>A session starts or ends. The carrots keep their ids: they are still in this world, which this player may host next.</summary>
@@ -79,8 +75,9 @@ internal static unsafe partial class Sync
         foreach (var l in Loot.Values) (l.Awaited, l.Target) = (false, null); // nobody says any more where they come to rest
         FlungElsewhere.RemoveWhere(f => f.pid <= Guard.FirstLoot);
         LootNumbered.Clear();
+        LootUntold.Clear();
         _lootOwed = [];
-        _ownLoot = _lootAsked = false;
+        _lootAsked = false;
     }
 
     /// <summary>Host: the players who get them.</summary>
@@ -99,16 +96,27 @@ internal static unsafe partial class Sync
 
     // ---------------------------------------------------------------- finding them
 
-    /// <summary>Where this game's shared carrots are, and the managers that can be asked now.</summary>
-    private static (HashSet<string> ready, Dictionary<int, nint> flying, Dictionary<int, (nint chunk, int index)> lying) FindLoot(bool alsoLying = true)
+    // Kept: with thousands of them lying around, new ones five times a second are a lot to clean up.
+    private static readonly HashSet<string> _lootReady = [];
+    private static readonly HashSet<int> _lootWaiting = [];
+    private static readonly Dictionary<int, nint> _lootFlying = [];
+    private static readonly Dictionary<int, (nint chunk, int index)> _lootLying = [];
+
+    /// <summary>Where this game's shared carrots are (waiting: for a blast to launch them), and the managers that can be asked now.
+    /// Good until the next call.</summary>
+    private static (HashSet<string> ready, HashSet<int> waiting, Dictionary<int, nint> flying, Dictionary<int, (nint chunk, int index)> lying)
+        FindLoot(bool alsoLying = true)
     {
-        var ready = new HashSet<string>();
-        var flying = new Dictionary<int, nint>();
-        var lying = new Dictionary<int, (nint, int)>();
+        var (ready, waiting, flying, lying) = (_lootReady, _lootWaiting, _lootFlying, _lootLying);
+        ready.Clear();
+        waiting.Clear();
+        flying.Clear();
+        lying.Clear();
         foreach (var (m, name) in ManagerEntries())
         {
             if (*(byte*)(m + _cmbReadyOff) == 0) continue;
             ready.Add(name);
+            waiting.UnionWith(WaitingToLaunch(m));
             foreach (var c in MovingCarrots(m))
                 if (Moves(c) && *(int*)(c + _dynPidOff) is <= Guard.FirstLoot and var pid) flying[pid] = c;
             if (!alsoLying) continue;
@@ -119,31 +127,23 @@ internal static unsafe partial class Sync
                     if (((int*)ptr)[i] is <= Guard.FirstLoot and var pid) lying[pid] = (chunk, i);
             }
         }
-        return (ready, flying, lying);
+        return (ready, waiting, flying, lying);
     }
 
-    /// <summary>Host: gives the loose carrots without an id one, and tells the others about those. What already lies there when the option
-    /// comes on stays the host's own while someone is here who may have a copy of it.</summary>
+    /// <summary>Host: gives the loose carrots without an id one, and tells the others about those.</summary>
     private static void NumberLoot()
     {
-        bool copies = _net!.Peers.Values.Any(p => p.HasWorld);
-        if (_ownLoot && !copies) { LootNumbered.Clear(); _ownLoot = false; }
         List<int>? added = null; // rarely anything: this runs every frame
         foreach (var (m, name) in ManagerEntries())
         {
             if (*(byte*)(m + _cmbReadyOff) == 0) continue;
-            bool all = LootNumbered.Add(m), own = all && copies;
-            _ownLoot |= own;
+            bool all = LootNumbered.Add(m);
 
             void Number(int* pid, int field, bool moving)
             {
                 if (*pid >= 0 || !all && *pid != -1 || Loot.ContainsKey(*pid)) return;
-                if (*pid > Guard.FirstLoot)
-                {
-                    if (own) { *pid = OwnLoot; return; }
-                    while (Loot.ContainsKey(_nextLoot)) _nextLoot--;
-                    *pid = _nextLoot--;
-                }
+                while (Loot.ContainsKey(_nextLoot)) _nextLoot--;
+                *pid = _nextLoot--;
                 Loot[*pid] = new LootCarrot { Manager = name, Field = field, Moving = moving };
                 (added ??= []).Add(*pid);
             }
@@ -180,8 +180,9 @@ internal static unsafe partial class Sync
     private static void ShareLoot(IReadOnlyCollection<int> pids, IReadOnlyCollection<byte> to)
     {
         if (to.Count == 0) return;
-        var (_, flying, lying) = FindLoot(alsoLying: false);
-        if (!pids.All(flying.ContainsKey)) (_, flying, lying) = FindLoot(); // a boss's new ones all fly: no need to walk the world
+        var (_, waiting, flying, lying) = FindLoot(alsoLying: false);
+        if (!pids.All(flying.ContainsKey)) (_, waiting, flying, lying) = FindLoot(); // a boss's new ones all fly: no need to walk the world
+        foreach (int pid in pids) if (waiting.Contains(pid)) foreach (byte id in to) LootUntold.Add((id, pid));
         foreach (var group in pids.Where(p => flying.ContainsKey(p) || lying.ContainsKey(p)).GroupBy(p => Loot[p].Manager))
             TellLoot(EvLootShare, group, 14, to, (w, pid) =>
             {
@@ -207,9 +208,8 @@ internal static unsafe partial class Sync
     /// <summary>Once per frame in gameplay, not while a world loads.</summary>
     private static void LootTick()
     {
-        if (!Tweaks.BossCarrots) LootNumbered.Clear(); // on again, what lies there by then gets its look
         if (_net is not { } net) return;
-        if (net.IsHost && Tweaks.BossCarrots) NumberLoot();
+        if (net.IsHost) NumberLoot();
         else if (Tweaks.HostSharesLoot && !_lootAsked && CanCheck())
         {
             _lootAsked = true;
@@ -227,14 +227,26 @@ internal static unsafe partial class Sync
     {
         _lootLookFrame = Unity.FrameCount;
         _nextLootLook = Unity.RealTime + LootEvery;
+        if (LootLeaving.Count > 0)
+        {
+            var leaving = LootLeaving.ToHashSet();
+            LootLeaving.Clear();
+            RemoveLoot(leaving);
+        }
+        if (LootUntold.Count > 0)
+        {
+            var untold = LootUntold.ToLookup(u => u.to, u => u.pid);
+            LootUntold.Clear();
+            foreach (var u in untold) ShareLoot(u.Where(Loot.ContainsKey).ToList(), [u.Key]);
+        }
         if (Loot.Count == 0) return;
-        var (ready, flying, lying) = FindLoot();
+        var (ready, waiting, flying, lying) = FindLoot();
         var taken = new List<(int, int)>();
         var moved = new List<(int, Pose)>();
         var place = new List<(int, Pose)>();
         foreach (var (pid, l) in Loot)
         {
-            if (flying.ContainsKey(pid)) l.Moving = true;
+            if (flying.ContainsKey(pid) || waiting.Contains(pid)) l.Moving = true;
             else if (lying.TryGetValue(pid, out var at))
             {
                 if (!l.Moving || (l.Awaited && l.Target == null)) continue;
@@ -276,6 +288,7 @@ internal static unsafe partial class Sync
         foreach (var (m, _) in ManagerEntries())
         {
             if (pids.Count == 0) return;
+            foreach (int pid in WaitingToLaunch(m)) if (pids.Remove(pid)) LootLeaving.Add(pid);
             // Both from the end: whatever moves when one goes has been looked at.
             var moving = MovingCarrots(m);
             for (int i = moving.Length - 1; i >= 0; i--)
@@ -311,13 +324,14 @@ internal static unsafe partial class Sync
     private static bool ApplyLootEvent(byte origin, Ev kind, BinaryReader r)
     {
         if (kind is not (EvLootShare or EvLootAsk or EvLootTaken or EvLootMoved)) return false;
+        // Also while this world is still being loaded: it isn't asked a second time, and gets them as they are given their ids.
+        if (kind == EvLootAsk && _net!.Peers.TryGetValue(origin, out var peer)) peer.SharesLoot = true;
         if (!Mod.InGameplay || WorldBusy()) return true; // on its way out of this world
         // Whatever was picked up here until now was before this. Between two messages of the same frame nobody picks up anything.
         if (_lootLookFrame != Unity.FrameCount) LootLook();
         switch (kind)
         {
             case EvLootAsk:
-                if (_net!.Peers.TryGetValue(origin, out var peer)) peer.SharesLoot = true;
                 ShareLoot(Loot.Keys, [origin]);
                 break;
             case EvLootShare:
@@ -373,7 +387,8 @@ internal static unsafe partial class Sync
 
     /// <summary>{"cmd":"loot"}: the shared carrots of this game, and how many loose ones it has without a shared id.
     /// {"cmd":"loot_take","pids":[..]}: the player picks these up where they lie, with a tool that picks up. With "knock":true
-    /// the player only knocks them away.</summary>
+    /// the player only knocks them away. {"cmd":"loot","forget":true}: the host takes the others for players on 1.0.2, who never
+    /// ask for them. With "drop":true: a client has none, as if it had just come (the host's "dig" can then ask for it).</summary>
     private static bool? HandleLootCommand(string cmd, JsonElement req, Utf8JsonWriter w)
     {
         if (cmd is not ("loot" or "loot_take")) return null;
@@ -392,7 +407,10 @@ internal static unsafe partial class Sync
             }
             w.WriteNumber("taken", taken);
         }
-        var (_, flying, lying) = FindLoot();
+        if (_net != null && req.TryGetProperty("forget", out var f) && f.GetBoolean())
+            foreach (var p in _net.Peers.Values) p.SharesLoot = false;
+        if (req.TryGetProperty("drop", out var d) && d.GetBoolean()) { RemoveLoot(Loot.Keys.ToHashSet()); Loot.Clear(); }
+        var (_, _, flying, lying) = FindLoot();
         w.WriteStartArray("shared");
         foreach (var pid in flying.Keys.Concat(lying.Keys).Order())
         {
@@ -403,10 +421,10 @@ internal static unsafe partial class Sync
             w.WriteEndObject();
         }
         w.WriteEndArray();
-        int own = 0, ownFlying = 0;
+        int own = 0;
         foreach (var m in Managers())
         {
-            foreach (var c in MovingCarrots(m)) if (Moves(c) && *(int*)(c + _dynPidOff) is < 0 and > Guard.FirstLoot) ownFlying++;
+            foreach (var c in MovingCarrots(m)) if (Moves(c) && *(int*)(c + _dynPidOff) is < 0 and > Guard.FirstLoot) own++;
             foreach (var chunk in LooseChunks(m))
             {
                 var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
@@ -414,10 +432,8 @@ internal static unsafe partial class Sync
             }
         }
         w.WriteNumber("own", own);
-        w.WriteNumber("own_flying", ownFlying);
         w.WriteNumber("known", Loot.Count);
         w.WriteNumber("sharers", _net == null ? 0 : LootSharers().Count);
-        w.WriteBoolean("host_shares", Tweaks.HostSharesLoot);
         w.WriteNumber("returned", LootReturned);
         w.WriteNumber("owed", _lootOwed.Length);
         return true;

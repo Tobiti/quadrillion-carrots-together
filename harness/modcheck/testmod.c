@@ -27,6 +27,15 @@ static void message(int from, const void *data, int size) { sprintf(g_line, "mes
 static void key(int vk, int down) { sprintf(g_line, "key %d %s", vk, down ? "down" : "up"); g_api->log(g_line); }
 static void emote(int player, const char *name, int other) { sprintf(g_line, "emote %d %s %d", player, name, other); g_api->log(g_line); }
 static int chat(int from, const char *text) { sprintf(g_line, "chat %d %s", from, text); g_api->log(g_line); return text[0] == '/'; }
+// Another mod: one hook at its start, one later.
+static void second_frame(void) {
+    static int n;
+    if (!n++) g_api->create_hook(g_api->find_method(g_api->find_class("Assembly-CSharp", "Game", "Known"), "Later", 0), detour, (void **)&g_orig);
+}
+static int second(const QcModApi *api) {
+    if (api->create_hook(api->find_method(api->find_class("Assembly-CSharp", "Game", "Known"), "Other", 0), detour, (void **)&g_orig)) return 1;
+    return api->on_frame(second_frame);
+}
 static DWORD WINAPI other_thread(void *unused) {
     (void)unused;
     g_from_thread = g_api->find_class("Assembly-CSharp", "Game", "Known");
@@ -40,6 +49,7 @@ QCMOD_EXPORT int qcmod_init(const QcModApi *api) {
     if (!strcmp(mode, "crash")) *(volatile int *)0 = 1;
     if (api->size != sizeof *api || api->version != 2) return 10;
     if (GetFileAttributesW(api->mod_dir) == INVALID_FILE_ATTRIBUTES) return 11;
+    if (wcsstr(api->data_dir, L"ZSecond")) return second(api);
     void *k = api->find_class("Assembly-CSharp", "Game", "Known");
     if (!k || api->find_class("Assembly-CSharp", "Game", "Nope")) return 12;
     void *m = api->find_method(k, "Update", 0);
@@ -49,6 +59,8 @@ QCMOD_EXPORT int qcmod_init(const QcModApi *api) {
     if (api->create_hook(m, detour, (void **)&g_orig) != QCMOD_OK || !g_orig) return 16;
     if (api->create_hook(m, detour, (void **)&g_orig) != QCMOD_HOOK_TAKEN) return 17;
     if (api->create_hook(m, NULL, (void **)&g_orig) != QCMOD_BAD_ARGUMENT) return 18;
+    void *late;
+    if (api->create_hook(api->find_method(k, "LateUpdate", 0), detour, &late) != QCMOD_OK) return 35;
     if (api->is_host() != 1 || api->is_connected() != 1) return 19;
     HANDLE t = CreateThread(NULL, 0, other_thread, NULL, 0, NULL);
     DWORD rc = 0;

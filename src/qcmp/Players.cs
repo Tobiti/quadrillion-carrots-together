@@ -18,6 +18,8 @@ namespace Qcmp;
 ///     the world save. While that world runs on, the host's copy counts, not the client's newer one: the client may
 ///     have done things that never arrived. After a crash the host loads an older world: what a player used up since
 ///     then is there again, and what they picked up since then they keep (it's in the world again, too).
+///   - A sale takes the carrots out of the bag half a second before it pays. Until then they are reported as still in it,
+///     or they would be gone without coins if the connection broke in between.
 /// </summary>
 internal static unsafe partial class Sync
 {
@@ -140,6 +142,11 @@ internal static unsafe partial class Sync
         _isUltimateOff = Il2Cpp.FieldOffset(isave, "UltimatePoints");
         _isKeysOff = Il2Cpp.FieldOffset(isave, "Keys");
         _isMoneyOff = Il2Cpp.FieldOffset(isave, "Money");
+        _wsSalesOff = Il2Cpp.FieldOffset(_worldServiceClass, "_pendingSales");
+        _wsFieldsOff = Il2Cpp.FieldOffset(_worldServiceClass, "<Fields>k__BackingField");
+        var sale = Il2Cpp.Class(asm, ns, "PendingSaleSave");
+        _saleAmountOff = Il2Cpp.FieldOffset(sale, "Amount");
+        _saleFieldsOff = Il2Cpp.FieldOffset(sale, "Fields");
         _worldSaveClass = Il2Cpp.Class(asm, ns, "WorldSave");
         _runIdOff = Il2Cpp.FieldOffset(_worldSaveClass, "RunId");
         _statisticsOff = Il2Cpp.FieldOffset(_worldSaveClass, "Statistics");
@@ -169,6 +176,25 @@ internal static unsafe partial class Sync
             ByField = Il2Cpp.IntArray(*(nint*)(s + _isByFieldOff)) ?? [],
             Gifts = _net is { IsHost: false } ? [.. Emotes.Node.Gifts] : [], // the host's own are in Saved.Gifts
         };
+    }
+
+    private static int _wsSalesOff, _wsFieldsOff, _saleAmountOff, _saleFieldsOff;
+
+    /// <summary>Client: the inventory for the host's copy, with the carrots that are being sold but not paid yet.</summary>
+    private static PlayerInv? CaptureWithSales()
+    {
+        var p = CaptureInv();
+        var world = Il2Cpp.Invoke(_gameGetWorld, 0);
+        if (p == null || world == 0 || DictEntries(*(nint*)(world + _wsSalesOff)) is not { Count: > 0 } sales) return p;
+        var fields = Il2Cpp.ListItems(*(nint*)(world + _wsFieldsOff)).Select(SaveId).ToList(); // in the order of ByField
+        var selling = new PlayerInv { ByField = new int[fields.Count] };
+        foreach (var (_, sale) in sales)
+        {
+            selling.Carrots += *(int*)(sale + _saleAmountOff);
+            foreach (var (id, n) in DictEntries(*(nint*)(sale + _saleFieldsOff))) // string -> int: the lower half of n
+                if (fields.IndexOf(Il2Cpp.ReadString(id) ?? "") is >= 0 and var f) selling.ByField[f] += (int)n;
+        }
+        return p.WithAllOf(selling);
     }
 
     /// <summary>Puts this player's own stuff into the game's inventory, keeping the shared wallet as it is.</summary>
@@ -504,7 +530,7 @@ internal static unsafe partial class Sync
         if (!_invApplied || !inGameplay || NowMs < _nextInvCheckMs) return;
         _nextInvCheckMs = NowMs + 250;
         if (WorldBusy()) return;
-        var cur = CaptureInv();
+        var cur = CaptureWithSales();
         if (cur == null || (_lastSent != null && cur.SameAs(_lastSent))) return;
         StoreInventory(cur);
     }
@@ -533,7 +559,7 @@ internal static unsafe partial class Sync
     /// its world save (OnWorldCaptured).</summary>
     public static void CommitInventory()
     {
-        if (_net is not { IsHost: false } || CaptureInv() is not { } cur) return;
+        if (_net is not { IsHost: false } || CaptureWithSales() is not { } cur) return;
         StoreInventory(cur);
         WriteLocalInv(); // on disk before the others hear of the gift
     }
@@ -629,6 +655,7 @@ internal static unsafe partial class Sync
             w.WriteString("player_id", PlayerId);
             w.WriteString("source", InvSource);
             w.WriteNumber("local_rev", _invRev);
+            w.WriteNumber("selling", (CaptureWithSales()?.Carrots ?? 0) - (cur?.Carrots ?? 0));
         }
         w.WriteEndObject();
     }

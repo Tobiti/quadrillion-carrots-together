@@ -8,7 +8,7 @@ import time
 import qc
 import winshot
 from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
-                   _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
+                   _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _sold, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
 from tests_movers import _boxes, _flight, _robots
 from tests_safety import _mod_log
 
@@ -323,7 +323,6 @@ def test_lever(keep: bool = False) -> bool:
 
 def _sale_goes_on(h, c) -> bool:
     """A friend joins while the host is selling, and a sale takes a while: for them the carrots are sold once, too."""
-    sold = lambda ctl: sum(f["sold"] for f in _world(ctl)["fields"] if f["id"] == 35)
     c.call("tune", auto_join=False)
     _to_menu(c, "client")
     point = next(s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"])
@@ -331,7 +330,7 @@ def _sale_goes_on(h, c) -> bool:
     h.call("teleport", pos=[p[0] + 2, p[1] + 1, p[2] + 2])
     h.call("set_inv", carrots=0)
     time.sleep(1)
-    before, sales, sent = sold(h), 0, h.call("state")["net"]["join"]["worlds_sent"]
+    before, sales, sent = _sold(h), 0, h.call("state")["net"]["join"]["worlds_sent"]
     end = time.time() + 20
     while time.time() < end and h.call("state")["net"]["join"]["worlds_sent"] == sent:  # one after the other until the world is out
         h.call("collect", field=35, amount=5)
@@ -343,9 +342,9 @@ def _sale_goes_on(h, c) -> bool:
     now = before + 5 * sales
     ok = _check(_inv(h)["carrots"] == 0, f"the host sold five carrots {sales} times meanwhile")
     c.wait_for(_joined, "client in the host's world", timeout=90)
-    same = _wait(lambda: sold(h) == now == sold(c), 15)
+    same = _wait(lambda: _sold(h) == now == _sold(c), 15)
     ok &= _check("sale(s) go on" in _mod_log("client"), "some of the sales weren't done when the world was saved")
-    return ok & _check(bool(same), f"sold: {now}, {sold(h)} for the host, {sold(c)} for the friend")
+    return ok & _check(bool(same), f"sold: {now}, {_sold(h)} for the host, {_sold(c)} for the friend")
 
 
 def test_race(keep: bool = False) -> bool:

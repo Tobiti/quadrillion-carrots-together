@@ -68,6 +68,7 @@ internal static unsafe partial class Sync
             // Already dug up: this game takes it off the ground (picks it up, rakes it, sells it...).
             if (before && pid >= 0 && _net != null && !_applyingRemote && _loadingDepth == 0)
                 FollowCarrot(ManagerName(self), pid, _blasting ? Follow.Blast : Follow.Moved);
+            if (!before && _replaying) DugInReplay[(ManagerName(self), pid)] = (fieldId, Unity.RealTime + TellReplay + TellReplayNext * _net!.MyId);
             if (!before && _net != null && !_applyingRemote && _loadingDepth == 0)
             {
                 var name = ManagerName(self);
@@ -264,6 +265,7 @@ internal static unsafe partial class Sync
         // Launched by a blast, and the replay of it here left it in the ground (it had taken less damage here): knock
         // it out now. If the blast picked it up, a CarrotTaken follows.
         bool dropped = how is DugDropped or DugLaunched;
+        DugInReplay.Remove((managerName, pid));
         var manager = ManagerByName(managerName);
         if (manager == 0) { Log.Warn($"carrot {pid}: no manager '{managerName}'"); return; }
         if (IsCollected(manager, pid))
@@ -408,6 +410,12 @@ internal static unsafe partial class Sync
         w.WriteNumber("blast_pickups_sent", BlastPickupsSent);
         w.WriteNumber("robot_collects", RobotCollects);
         w.WriteNumber("harvests_sent", HarvestsSent);
+        // Told the others that it's gone, and here it still is: must never be.
+        w.WriteNumber("gone_but_here", ManagerEntries().Sum(e =>
+        {
+            var gone = GoneForAll.Where(g => g.manager == e.m).Select(g => g.pid).ToHashSet();
+            return FindInChunks(e.m, gone, everywhere: true).Keys.Count(pid => IsCollected(e.m, pid)) + LooseMoving(e.m).Count(gone.Contains);
+        }));
         w.WriteNumber("followed", Followed.Count);
         w.WriteNumber("moved_sent", CarrotsMovedSent);
         w.WriteNumber("moved_applied", CarrotsMovedApplied);

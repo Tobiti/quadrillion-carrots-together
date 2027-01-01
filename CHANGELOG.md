@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.2.2 (2027-01-01)
+
+Plays together with 1.0.2 and 1.0.2.1.
+
+- The carrots knocked out of the boss are now always there for everyone, and each can be picked up once. The setting
+  `boss_carrots` is gone; the line can stay in qcmp.ini and does nothing.
+- Fixed: now and then a carrot that the boss's exploding carrots had dug up in one game stood in the others for up to ten
+  seconds more.
+- Fixed: a carrot knocked out of the boss could disappear for the others, and stay behind for one player, when a blast hit it.
+  Whoever joined at that moment never got to see it.
+- Fixed: a sale was lost if a friend's connection broke just while it went through: the carrots were gone without their
+  coins.
+- Hosting over IP for many friends costs the host less time per frame.
+- No more small hitches while the pause menu, the map or a shop is open.
+- If the mod can't start properly, the game now runs without it, with your normal saves.
+- For mod makers: the hooks a mod makes in `qcmod_init` go live in one step once it has returned 0, so the start is shorter.
+
 ## 1.0.2.1 (2026-12-31)
 
 Plays together with 1.0.2, but everyone needs it to have all of this. Made in the fork Tobiti/quadrillion-carrots-together;

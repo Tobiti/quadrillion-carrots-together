@@ -57,6 +57,40 @@ unsafe static class Check
         catch (Exception e) { Console.WriteLine("FAIL " + e); return 1; }
     }
 
+    /// <summary>When hooks go live, and which ones. stuck: code that Windows lets nobody change.</summary>
+    [UnmanagedCallersOnly(EntryPoint = "hook_steps")]
+    static int Steps(delegate* unmanaged<int, int> stuck, delegate* unmanaged<byte, byte*, void> isOk)
+    {
+        void Is(bool ok, string what) { fixed (byte* s = System.Text.Encoding.UTF8.GetBytes(what + "\0")) isOk(ok ? (byte)1 : (byte)0, s); }
+        int Call(string name) => ((delegate* unmanaged<int, int>)NativeLibrary.GetExport(_game, "game_" + name))(5); // 5 from the game, 105 with a hook
+        var live = (nint)(delegate* unmanaged<int, int>)&Live;
+        void Add(string name) => Hook(name, live);
+        try
+        {
+            Hooks.Collect();
+            Add("one"); Add("two");
+            Is(Call("one") == 5 && Call("two") == 5, "collected hooks wait");
+            Is(Hooks.GoLive() && Call("one") == 105 && Call("two") == 105, "and go live together");
+            Hooks.Collect();
+            Add("three");
+            Hooks.Remove([NativeLibrary.GetExport(_game, "game_three")]);
+            Is(Hooks.GoLive() && Call("three") == 5, "the hook of a mod that failed never goes live");
+            Hooks.Collect();
+            Add("four");
+            Is(Hooks.GoLive() && Call("four") == 105 && Call("three") == 5 && Call("one") == 105, "nor with those of the next one");
+            Hooks.Collect();
+            Add("five");
+            Hooks.InstallAt((nint)stuck, live, "stuck");
+            Is(!Hooks.GoLive() && Call("five") == 105 && stuck(5) == 15, "one that can't go live: it is told, the other one works");
+            Is(Hooks.AllOff() && new[] { "one", "two", "three", "four", "five" }.All(n => Call(n) == 5), "all off: the game runs as without the mod");
+            Hooks.Api.EnableHook(NativeLibrary.GetExport(_game, "game_crash")); // for the last check
+            return 0;
+        }
+        catch (Exception e) { Console.WriteLine("FAIL " + e); return 1; }
+    }
+
+    [UnmanagedCallersOnly] static int Live(int x) => x + 100; // only says that the hook is live
+
     [UnmanagedCallersOnly(EntryPoint = "collections")] static int Collections() => GC.CollectionCount(0);
 
     [UnmanagedCallersOnly]

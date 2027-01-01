@@ -10,14 +10,13 @@ namespace Qcmp;
 /// </summary>
 internal static class Tweaks
 {
-    /// <summary>Client to host: empty, "send me your values". Host to clients: one float per gameplay option, then whether the
-    /// boss's carrots are for everyone (1.0.2 doesn't look at that, nor send it).</summary>
+    /// <summary>Client to host: empty, "send me your values". Host to clients: one float per gameplay option, then that the
+    /// boss's carrots are for everyone (1.0.2 doesn't look at that, nor send it; 1.0.2.1 had a setting for it).</summary>
     public const byte EvTweaks = 90;
 
     private static float[] _own = Option.Defaults();
     private static float[]? _host;                      // client: what the host sent
     private static float[] _active = Vanilla();
-
     private static string _ini = "";
     private static (Net? net, int connection) _asked;
 
@@ -32,13 +31,12 @@ internal static class Tweaks
     public static float Own(int option) => _own[option];
     /// <summary>In a host's game: its values, or null until they arrive.</summary>
     public static float[]? FromHost => _host;
-    /// <summary>In a host's game: the boss's carrots are for everyone there (Loot.cs).</summary>
+    /// <summary>In a host's game: the boss's carrots are for everyone there (Loot.cs). Not with a host
+    /// on 1.0.2, or on 1.0.2.1 with that turned off.</summary>
     public static bool HostSharesLoot { get; private set; }
     public static int MaxPlayers => (int)_own[Option.MaxPlayers];
     /// <summary>In a game this player hosts: from how many players on the boss's health stops growing.</summary>
     public static int BossPlayers => (int)_own[Option.BossPlayers];
-    /// <summary>In a game this player hosts: everyone sees what a hit knocks out of the boss, and can pick it up (Loot.cs).</summary>
-    public static bool BossCarrots => _own[Option.BossCarrots] != 0;
     public static bool NameTags => _own[Option.NameTags] != 0;
     public static bool OwnBody => _own[Option.OwnBody] != 0;
     public static bool ChatOn => _own[Option.Chat] != 0;
@@ -80,7 +78,7 @@ internal static class Tweaks
         {
             w.Write(EvTweaks);
             for (int i = Option.FirstGameplay; i <= Option.LastGameplay; i++) w.Write(_active[i]);
-            w.Write(Sync.SharesLoot);
+            w.Write(true);
         }
         return ms.ToArray();
     }

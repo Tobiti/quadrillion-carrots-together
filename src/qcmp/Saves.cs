@@ -33,7 +33,7 @@ internal static unsafe class Saves
     {
         if (Hooks.Api.Version < 2) throw new InvalidOperationException("version.dll is older than qcmp.dll: install the mod again");
         _persistent = DefaultPersistent;
-        Guard(cfg.SaveDir, cfg.SaveDirSet);
+        Guard(cfg.SaveDir, cfg.SaveAll);
     }
 
     /// <summary>dir = "" : the player's own saves, nothing guarded. all: every file, else only the world.</summary>

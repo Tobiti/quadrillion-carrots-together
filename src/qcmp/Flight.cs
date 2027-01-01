@@ -21,7 +21,7 @@ internal static unsafe partial class Sync
     private static nint _digUpOrig, _removeCarrotAtOrig, _removeCarrotAt, _harvestOrig;
     private static int _inRemoveAt;
     public static long HarvestsSent;
-    private static int _cmbInteractableOff, _cmbPendingExplOff, _cmbNextPendingOff;
+    private static int _cmbInteractableOff, _cmbPendingExplOff, _cmbNextPendingOff, _pendingPidOff, _pendingSize;
     public static long BlastsReplayed, LyingTakenRemotely, LyingTakenMissed;
 
     /// <summary>Lying carrots another player picked up that we couldn't find yet (still in flight here).</summary>
@@ -32,6 +32,7 @@ internal static unsafe partial class Sync
         _cmbInteractableOff = Il2Cpp.FieldOffset(_cmbClass, "_interactableCarrots");
         _cmbPendingExplOff = Il2Cpp.FieldOffset(_cmbClass, "_pendingExplosionCarrots");
         _cmbNextPendingOff = Il2Cpp.FieldOffset(_cmbClass, "_nextPendingExplosionCarrot");
+        (_pendingPidOff, _pendingSize) = Il2Cpp.StructField(Il2Cpp.Nested(_cmbClass, "PendingExplosionCarrot"), "PersistentId");
         _removeCarrotAt = Il2Cpp.Method(_cmbClass, "RemoveCarrotAt", 5);
         _digUpOrig = Hooks.Install(_digUpInRadius,
             (nint)(delegate* unmanaged<nint, Vec3*, float, float, float, float, nint, float, nint, void>)&DigUpHook,
@@ -80,6 +81,26 @@ internal static unsafe partial class Sync
     private static bool _blasting;
     private static readonly List<(string name, int pid, int field)> _blastDug = new();
     public static long BlastPickupsSent;
+
+    /// <summary>Within a blast that is another player's, or the boss's, and that every game plays for itself. It can dig up a few
+    /// carrots more in one game than in the others: it is somewhere else by a hand's breadth, or they had taken more damage there.</summary>
+    private static bool _replaying;
+    /// <summary>What such blasts dug up here, until someone else tells of it. If nobody does, the others still have it in the
+    /// ground: then this game tells them.</summary>
+    private static readonly Dictionary<(string name, int pid), (int field, float until)> DugInReplay = new();
+    /// <summary>The host tells first, and the others one after the other: most have dug up the same ones.</summary>
+    private const float TellReplay = 1f, TellReplayNext = 0.5f;
+
+    private static void ReplayTick(float now)
+    {
+        foreach (var ((name, pid), (field, until)) in DugInReplay) // removing the current one while walking is allowed
+        {
+            if (now < until) continue;
+            DugInReplay.Remove((name, pid));
+            FlungElsewhere.Remove((ManagerByName(name), pid)); // this game's now, to sell as well
+            FollowCarrot(name, pid, Follow.Dug, field);
+        }
+    }
 
     /// <summary>Carrots another player dug up. Where a blast throws them at a sell point they hit it in every game: only
     /// the one that dug them sells them.</summary>
@@ -168,10 +189,11 @@ internal static unsafe partial class Sync
             }
         }
         catch (Exception e) { Log.Error("DigUpInRadius hook", e); }
-        bool local = _net != null && !_applyingRemote && _loadingDepth == 0 && !_blasting;
+        bool local = _net != null && !_applyingRemote && _loadingDepth == 0 && !_blasting, outer = _replaying;
         if (local) { _blasting = true; _blastDug.Clear(); }
+        _replaying = _net != null && _applyingRemote && _loadingDepth == 0;
         try { ((delegate* unmanaged<nint, Vec3*, float, float, float, float, nint, float, nint, void>)_digUpOrig)(self, pos, radius, impulse, up, torque, tool, damage, method); }
-        finally { if (local) _blasting = false; }
+        finally { if (local) _blasting = false; _replaying = outer; }
         if (!local) return;
         try
         {
@@ -237,6 +259,7 @@ internal static unsafe partial class Sync
         InTheAir.Clear();
         GoneForAll.Clear();
         FlungElsewhere.Clear();
+        DugInReplay.Clear();
         ForgetLoot();
     }
 
@@ -325,6 +348,7 @@ internal static unsafe partial class Sync
     {
         float now = Unity.RealTime;
         RobotAirTick();
+        ReplayTick(now);
         if (GoneForAll.Count > 4096) GoneForAll.Clear();
         if (FlungElsewhere.Count > 100_000) FlungElsewhere.Clear(); // the first ones landed long ago
         FollowTick(now);
@@ -362,10 +386,13 @@ internal static unsafe partial class Sync
     private static HashSet<int> RemoveFromChunks(nint manager, HashSet<int> wanted, bool everywhere = false)
     {
         var taken = new HashSet<int>();
+        if (wanted.Count == 0) return taken;
+        var (lo, hi) = (wanted.Min(), wanted.Max());
         foreach (var chunk in LooseChunks(manager, everywhere))
         {
             if (wanted.Count == 0) break;
             var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
+            if (!AnyBetween(ptr, len, lo, hi)) continue;
             for (int i = 0; i < len;)
             {
                 int pid = ((int*)ptr)[i];
@@ -379,7 +406,7 @@ internal static unsafe partial class Sync
     }
 
     /// <summary>Carrots in the air right now (launched or waiting to launch).</summary>
-    private static int FlyingCount(nint manager) => MovingCarrots(manager).Length + WaitingToLaunch(manager);
+    private static int FlyingCount(nint manager) => MovingCarrots(manager).Length + WaitingToLaunch(manager).Count;
 
     /// <summary>Dug-up carrots lying on the ground near a point (in chunks, flagged collected).</summary>
     private static (int count, long hash) LyingNear(nint manager, Vec3 pos, float radius)

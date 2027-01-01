@@ -8,7 +8,7 @@ namespace Qcmp;
 internal sealed record Option(string Key, string Label, bool Multiplier, float Min, float Max, float Default, float[] Steps)
 {
     public const int Tweaks = 0, Coins = 1, Prices = 2, ToolDamage = 3, Toughness = 4, PlayerSpeed = 5, RobotSpeed = 6,
-        MaxPlayers = 7, BossPlayers = 8, BossCarrots = 9, NameTags = 10, Chat = 11, Emotes = 12, OwnBody = 13;
+        MaxPlayers = 7, BossPlayers = 8, NameTags = 9, Chat = 10, Emotes = 11, OwnBody = 12;
     /// <summary>The options that follow the host, and only count while Tweaks is on.</summary>
     public const int FirstGameplay = Coins, LastGameplay = RobotSpeed;
 
@@ -25,7 +25,6 @@ internal sealed record Option(string Key, string Label, bool Multiplier, float M
         new("robot_speed", "Robot speed", true, 0.5f, 3, 1, Speeds),
         new("max_players", "Players at most", false, 2, 17, 17, [2, 3, 4, 6, 8, 12, 17]),
         new("boss_players", "Players the boss counts", false, 1, 17, 17, [1, 2, 3, 4, 5, 6, 8, 17]),
-        new("boss_carrots", "The boss's carrots are for everyone", false, 0, 1, 0, OffOn),
         new("name_tags", "Names above players", false, 0, 1, 1, OffOn),
         new("chat", "Chat", false, 0, 1, 1, OffOn),
         new("emotes", "Emotes and interactions", false, 0, 1, 1, OffOn),
@@ -62,7 +61,8 @@ internal sealed class Config
     public int SendRateHz = 20;
     public string Tag = "game";           // used in log file names
     public string SaveDir = "";           // redirect the game's save files here (testing), "" = default
-    public bool SaveDirSet;               // save_dir given: every save file goes there (else only the world, for clients)
+    public bool SaveDirSet;               // save_dir given: a copy of the game for tests, which never goes back to the normal saves
+    public bool SaveAll;                  // every save file goes there (else only the world, as for clients)
     public bool AutoJoin = true;          // client: load the host's world from the main menu
     public int WindowWidth, WindowHeight; // force windowed mode at this size (testing), 0 = leave alone
     public bool SkipIntro;                // a new game starts without its intro
@@ -107,9 +107,9 @@ internal sealed class Config
         if (values.TryGetValue("send_rate", out v) && int.TryParse(v, out i) && i > 0) c.SendRateHz = i;
         if (values.TryGetValue("tag", out v)) c.Tag = v;
         if (values.TryGetValue("timeout", out v) && int.TryParse(v, out i) && i >= 2) c.TimeoutSec = i;
-        if (values.TryGetValue("save_dir", out v) && v.Length > 0) { c.SaveDir = v; c.SaveDirSet = true; }
+        if (values.TryGetValue("save_dir", out v) && v.Length > 0) { c.SaveDir = v; c.SaveDirSet = c.SaveAll = true; }
         // save_all = 0: save_dir only takes the world (as for a client in a friend's world); used by the tests.
-        if (c.SaveDirSet && values.TryGetValue("save_all", out v) && v is "0" or "off" or "false") c.SaveDirSet = false;
+        if (values.TryGetValue("save_all", out v) && v is "0" or "off" or "false") c.SaveAll = false;
         if (values.TryGetValue("emote_key", out v) && v.Length > 0)
         {
             if (KeyOf(v) is var key && key != 0) c.EmoteKey = key;

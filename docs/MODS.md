@@ -286,7 +286,8 @@ all. A look at the numbers in the game says more than a name.
 
     if (api->create_hook(method, (void *)jump, (void **)&g_original) != QCMOD_OK) return 4;
 
-From now on the game calls yours. `g_original` is the method as it was: call it, unless you want it not to happen.
+Once `qcmod_init` has returned 0, the game calls yours. `g_original` is the method as it was: call it, unless you want it not
+to happen.
 
 To **call** a method yourself, ask for its code and use the same kind of type:
 
@@ -319,7 +320,7 @@ methods that get and set them, not the fields.
 | `find_method(class, name, argc)` | a method with that many arguments, or NULL. If several have as many, you get one of them and can't choose. Ask the class that declares it, not one derived from it |
 | `field_offset(class, name)` | where a field is in an object, or -1. Not for static fields |
 | `method_pointer(method)` | the method's native code, to call it |
-| `create_hook(method, detour, &original)` | puts `detour` in a method's place. If the game's method throws, `original` returns 0 and the game gets its exception once your hook returns |
+| `create_hook(method, detour, &original)` | puts `detour` in a method's place. If the game's method throws, `original` returns 0 and the game gets its exception once your hook returns. The hooks you make in `qcmod_init` go live together once it has returned 0, later ones at once (each stops the game for a moment) |
 | `on_frame(callback)` | calls `void callback(void)` once per frame, in the menus too |
 | `is_host()`, `is_connected()` | hosting a multiplayer game; in one, as host or client |
 
