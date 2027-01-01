@@ -88,6 +88,14 @@ def mod_version() -> str:
     return (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 
+def made_for(stamp: str = "") -> str:
+    """The build of the game that this version is for, as a line for the release's page: setups read it there (Releases.BuildIn)."""
+    names = (ROOT / "src" / "qcmp" / "names.txt").read_text(encoding="utf-8")
+    number, date = re.match(r"# Game build (\d+) \(([\d-]+)\)", names).groups()
+    stamp = stamp or re.search(r"^b (\w{8})$", names, re.M).group(1)
+    return f"For build {number} of the game ({date}, {stamp})."
+
+
 def repository() -> str:
     """OWNER/NAME on GitHub, from the REPOSITORY file: whose build this is, and where its setup looks for newer versions."""
     name = (ROOT / "REPOSITORY").read_text(encoding="utf-8").strip()

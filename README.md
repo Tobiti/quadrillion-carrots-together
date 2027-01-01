@@ -76,7 +76,7 @@ middle of a game.
 ## Install
 
 You need Windows and your own copy of the game on Steam. This version is for game build 27552034 (20 December 2026);
-after a game update that it doesn't know, the mod says so and stays off until there is a new version.
+after a game update that it doesn't know, the mod says so, stays off, and asks whether to look for a newer version.
 
 1. Download `QCMP-Setup.exe` from the [latest release](../../releases/latest).
 2. Run it and press **Install**. It finds the game through Steam, and **Change** picks another folder. Windows may warn

@@ -231,7 +231,26 @@ internal static unsafe class Program
     }
 
     /// <summary>The version inside this setup: works without internet.</summary>
-    public static Package Bundled() => new(Version, Resource("QCMP-mod.zip"));
+    public static Package Bundled() => new(Version, Resource("QCMP-mod.zip"), Build);
+
+    /// <summary>The build of the game that the version in this setup is for: the mod's own Names.cs reads it in the same place.</summary>
+    public static uint Build => Convert.ToUInt32(Encoding.UTF8.GetString(Resource("names.txt")).Split('\n').First(l => l.StartsWith("b "))[2..].Trim(), 16);
+
+    /// <summary>The build of the game in this folder, as the mod looks at it when it starts (Il2Cpp.BuildStamp): when it was made. 0 = can't tell.</summary>
+    public static uint GameBuild(string dir)
+    {
+        try
+        {
+            using var r = new BinaryReader(File.OpenRead(Path.Combine(dir, "GameAssembly.dll")));
+            r.BaseStream.Position = 0x3C;
+            r.BaseStream.Position = r.ReadInt32() + 8L;
+            return r.ReadUInt32();
+        }
+        catch (Exception e) { Log("can't tell the game's build: " + e.Message); return 0; }
+    }
+
+    /// <summary>In any other build of the game the mod stays off (Mod.Boot).</summary>
+    public static bool Fits(string dir, uint build) => build == 0 || GameBuild(dir) is var game && (game == 0 || game == build);
 
     // ---------------------------------------------------------------- install
 
@@ -312,6 +331,7 @@ internal static unsafe class Program
         SaveManifest(dir, m);
         if (!_noRegistry) Register(dir, setupCopy, package.Version);
         Log("installed " + package.Version);
+        if (!Fits(dir, package.Build)) Log($"it is for build {package.Build:x8} of the game, and this is {GameBuild(dir):x8}: the mod will stay off");
     }
 
     // ---------------------------------------------------------------- uninstall

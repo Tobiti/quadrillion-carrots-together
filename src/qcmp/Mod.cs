@@ -105,7 +105,7 @@ public static unsafe class Mod
     }
 
     /// <summary>A message in the language of Windows: the game's isn't known yet.</summary>
-    private static void Tell(Func<string> text)
+    private static void Tell(Func<string> text, Action? ifYes = null)
     {
         // In the tests nobody clicks it away (the variable: also when it was the settings that couldn't be read), and with
         // role = off nobody waits for Multiplayer.
@@ -113,9 +113,19 @@ public static unsafe class Mod
         try
         {
             Lang.UseWindows();
-            Notice.Show(text());
+            Notice.Show(text(), ifYes);
         }
         catch (Exception e) { Log.Error("notice", e); }
+    }
+
+    /// <summary>The Multiplayer screen with its "Update now" isn't there in a build that the mod isn't for. But the setup is that installed the mod.</summary>
+    private static void TellUpdated()
+    {
+        var setup = Path.Combine(_modDir, Releases.SetupName);
+        bool there = File.Exists(setup); // not if the mod was unpacked by hand
+        Tell(() => Tr("Quadrillion Carrots was updated, and this version of the multiplayer mod is for another version of the game.\n\nThe game runs without the mod until you install a newer version of it.")
+                + "\n\n" + (there ? Tr("Look for a newer version now?") : Trf($"You get it with the newest QCMP-Setup.exe from {Home}.")),
+            there ? () => Updates.StartWithWindows(setup) : null);
     }
 
     /// <summary>The start failed. Half a mod is worse than none: without the hooks of the saves, a client would take its own
@@ -152,7 +162,7 @@ public static unsafe class Mod
                 // The scrambled names may stand for anything else now, also in what writes the saves: touch nothing.
                 Log.Error($"this is another build of the game ({build:x8}) than the one this version of the mod is for ({made:x8}): the mod stays off");
                 NormalSaves();
-                Tell(() => Tr("Quadrillion Carrots was updated, and this version of the multiplayer mod is for another version of the game.\n\nThe game runs without the mod until you install a newer version of it."));
+                TellUpdated();
                 return;
             }
             if (Il2Cpp.IsInitialized) Log.Warn("il2cpp already initialized when we got here (late attach)");

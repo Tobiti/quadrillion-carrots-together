@@ -37,7 +37,7 @@ DIDNT, HALF, UPDATED = "The multiplayer mod didn't start. ", "The multiplayer mo
 
 def game(folder: Path, what: str) -> None:
     """what: "" = as the game does it, "old" = with a version.dll from long ago, "stuck" = no hook can be turned off,
-    "full" = the game goes into exclusive full screen."""
+    "full" = the game goes into exclusive full screen, "yes" = programs that should start are only written down."""
     def say(text):
         with open(folder / "said.txt", "a") as f:
             f.write(text + "\n")
@@ -59,6 +59,12 @@ def game(folder: Path, what: str) -> None:
         say(f"init {C.WinDLL(str(folder / 'QCMP' / 'qcmp.dll')).qcmp_init(api, C.c_wchar_p(str(folder / 'QCMP')))}")
     else:
         threading.Thread(target=lambda: say(f"loader {loader.boot_thread(None)}"), daemon=True).start()
+    if what == "yes":  # nothing may really start
+        kind = C.WINFUNCTYPE(C.c_int, C.c_wchar_p, C.c_wchar_p, *[C.c_void_p] * 2, C.c_int, C.c_uint, *[C.c_void_p] * 4)
+        keep = kind(lambda app, line, *_: say(f"starts {line or app}") or 0)
+        at = C.cast(k.CreateProcessW, C.c_void_p)
+        k.VirtualProtect(at, 12, 0x40, C.byref(C.c_ulong()))
+        C.memmove(at, b"\x48\xb8" + struct.pack("<Q", C.cast(keep, C.c_void_p).value) + b"\xff\xe0", 12)
     while code:
         if any("hooked il2cpp_runtime_invoke" in p.read_text() for p in (folder / "QCMP" / "logs").glob("*.log")):
             start = time.time()
@@ -86,7 +92,7 @@ def above(a: int, b: int) -> bool:
 # ---------------------------------------------------------------- the check's side
 
 class Game:
-    def __init__(self, scratch: Path, what: str = "", assembly: bytes | None = None, mod: bytes | None = None, folder: bool = True, locked: bool = False, **env):
+    def __init__(self, scratch: Path, what: str = "", assembly: bytes | None = None, mod: bytes | None = None, folder: bool = True, locked: bool = False, setup: bool = False, **env):
         self.dir = Path(tempfile.mkdtemp(dir=scratch))
         shutil.copy2(qc.BUILD / "version.dll", self.dir)
         if folder:
@@ -94,6 +100,8 @@ class Game:
         if mod:
             (self.dir / "QCMP" / "qcmp.dll").write_bytes(mod)
         self.lock = k.CreateFileW(str(self.dir / "QCMP" / "qcmp.ini"), 0x40000000, 0, None, 1, 0, None) if locked else None
+        if setup:
+            (self.dir / "QCMP" / "QCMP-Setup.exe").write_bytes(b"")
         if assembly:
             (self.dir / "GameAssembly.dll").write_bytes(assembly)
         for name in [n for n in os.environ if n.startswith("QCMP_")]:
@@ -214,9 +222,23 @@ def main(pictures: Path | None) -> int:
         with Game(scratch, "stuck", right, mod) as g:
             check(g.text().startswith(HALF) and g.once(), "its hooks can't be turned off: no word of normal saves")
             picture(g, "stuck-en")
+        told = lambda c, start: next(v if c != "en" else t for t, v in known["de" if c == "en" else c].items() if t.startswith(start))
         with Game(scratch, "", other, mod, LANG="de") as g:
-            check(g.text() == next(v for t, v in known["de"].items() if t.startswith(UPDATED)) and g.once(), "another build of the game: only told that")
-            picture(g, "updated-de")
+            check(g.text() == told("de", UPDATED) + "\n\n" + told("de", "You get it with").replace("{0}", "github.com/" + qc.repository()) and g.once(),
+                  "another build of the game: only told that, and where there is a newer version")
+            picture(g, "updated-by-hand-de")
+        for answer, c in ((6, "de"), (7, "en")):  # Yes, No
+            with Game(scratch, "yes", other, mod, setup=True, LANG=c) as g:
+                check(g.text() == told(c, UPDATED) + "\n\n" + told(c, "Look for a newer version") and g.once(), "the same with the setup beside the mod: asked whether to look")
+                picture(g, f"updated-{c}")
+                u.SendMessageW(g.box, 0x111, answer, 0)
+                if answer == 6:
+                    started = g.said("starts")
+                    check(started.lower().endswith(f'explorer.exe" "{g.dir}\\qcmp\\qcmp-setup.exe"'.lower()), f"yes: {started}")
+                else:
+                    time.sleep(1)
+                    check(not g.boxes() and "starts" not in (g.dir / "said.txt").read_text() and g.running(), "no: nothing starts")
+                check("hooked" not in g.log().read_text(encoding="utf-8"), "and no hook is made in it")
         with Game(scratch, "", (Path(os.environ["SystemRoot"]) / "System32" / "version.dll").read_bytes(), mod) as g:
             check(g.text().startswith(DIDNT) and g.once() and "export missing" in g.log().read_text(encoding="utf-8"), "a function of the game is missing: told")
         with Game(scratch, "old", None, mod) as g:

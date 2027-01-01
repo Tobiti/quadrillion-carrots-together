@@ -77,6 +77,9 @@ foreach (var (there, want) in new[] { ("1.0.2.5", Step.Newer), ("1.0.2.10", Step
     Updates.Get();
     Check(Updates.Now == want && !hub.Asked.Contains("/file"), "and nothing can be fetched");
 }
+foreach (var (page, build) in new[] { ("For build 27552034 of the game (2026-12-20, 6b280839).", 0x6b280839u), ("The end of the game (at last)\r\n\r\nFor build 1 of the game (2027-01-02, FFFFFFFF).\r\n", uint.MaxValue),
+             ("", 0u), ("the end of the game (at last)", 0u), (" of the game (", 0u), (" of the game ()", 0u), ("For build 1 of the game (2026-12-20, 6b28083x).", 0u) })
+    Check(Releases.BuildIn(page) == build, $"for the game's build {build:x8}: {page.Trim()}");
 foreach (var (what, status, list, want) in new (string, int, string, Step)[]
          {
              ("no release yet", 404, "{\"message\": \"Not Found\"}", Step.Newest), ("asked too often", 403, "{}", Step.NoAnswer), ("a network's sign-in page", 200, "<html>Sign in</html>", Step.NoAnswer),

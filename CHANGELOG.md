@@ -16,6 +16,8 @@
   update is installed, and the game starts again. Your world is saved first, and a host with friends in the game is asked before.
   The mod asks GitHub once per start whether there is a newer version, when you open that screen. Turn it off with
   `update_check = 0` in qcmp.ini, or under Options.
+- After an update of the game that the mod doesn't know, its message asks whether to look for a newer version. Yes opens the setup,
+  which also says so if there is none for your version of the game yet.
 - The setup only downloads from GitHub's own servers, and only files of this project's releases.
 
 ## 1.0.2.3 (2027-01-01)

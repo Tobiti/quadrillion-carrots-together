@@ -40,7 +40,8 @@ internal static unsafe class Window
     private static uint _statusColor = Muted;
     private static readonly Queue<Action> Later = new(); // for the window's thread
 
-    private static string Target => _newest != null && Releases.Newer(_newest.Version, Program.Version) ? _newest.Version : Program.Version;
+    /// <summary>What the main button installs.</summary>
+    private static (string Version, uint Build) Target => _newest != null && Releases.Newer(_newest.Version, Program.Version) ? (_newest.Version, _newest.Build) : (Program.Version, Program.Build);
 
     public static int Show(string? dir)
     {
@@ -101,7 +102,7 @@ internal static unsafe class Window
         _ = Task.Run(() =>
         {
             var found = Release.Look().GetAwaiter().GetResult();
-            Post(() => { _newest = found; _looking = false; Refresh(); });
+            Post(() => { _newest = found; _looking = false; Refresh(); SayIfItFits(); });
         });
 
         Msg m;
@@ -152,7 +153,19 @@ internal static unsafe class Window
         Text(Language, Spoken[Current].Name + " \u25BE");
         Refresh();
         if (_dir == null) Say(Tr("The game wasn't found. Choose the folder with Quadrillion_Carrots.exe."), Red);
-        else Say("");
+        else SayIfItFits();
+    }
+
+    /// <summary>After an update of the game: whether there is a version of the mod for it yet.</summary>
+    private static void SayIfItFits() => Say(Misfit() ?? "", Red);
+
+    /// <summary>What to tell the player if the mod stays off in their game, whatever they install now; null = it doesn't.</summary>
+    private static string? Misfit()
+    {
+        if (_looking || _dir == null || Program.Fits(_dir, Target.Build)) return null;
+        return Program.GameBuild(_dir) < Target.Build ? Tr("The newest version of the mod is for a newer version of the game. Let Steam update the game first.")
+            : _newest == null ? Trf($"Version {Target.Version} isn't for your version of the game. Check your internet connection and start this setup again: there may be a newer one.")
+            : Tr("There is no version of the mod for your version of the game yet. Until there is one, the game runs without the mod. Look again in a few days.");
     }
 
     private static int Current => Math.Max(0, Array.FindIndex(Spoken, s => s.Code == Code.Split('-')[0].ToLowerInvariant()));
@@ -178,11 +191,11 @@ internal static unsafe class Window
     {
         _installed = _dir != null ? Program.InstalledVersion(_dir) : null;
         Text(Versions, _installed == null ? Tr("Not installed") : Trf($"Installed: {(_installed == "" ? "?" : _installed)}"));
-        Text(Latest, (_looking ? Tr("Looking for a newer version...") : _newest != null ? Trf($"Latest version: {Target}")
+        Text(Latest, (_looking ? Tr("Looking for a newer version...") : _newest != null ? Trf($"Latest version: {Target.Version}")
             : Trf($"Couldn't reach GitHub. This setup contains version {Program.Version}.")));
         Text(Folder, _dir ?? "-");
-        bool any = _installed is { Length: > 0 }, older = any && Releases.Newer(Target, _installed!);
-        Text(Primary, older ? Trf($"Update to version {Target}") : !any || Releases.Newer(_installed!, Target) ? Trf($"Install version {Target}") : Tr("Repair"));
+        bool any = _installed is { Length: > 0 }, older = any && Releases.Newer(Target.Version, _installed!);
+        Text(Primary, older ? Trf($"Update to version {Target.Version}") : !any || Releases.Newer(_installed!, Target.Version) ? Trf($"Install version {Target.Version}") : Tr("Repair"));
         Enable(Primary, !_busy && !_looking && _dir != null);
         Enable(Remove, !_busy && _installed != null);
         Enable(Change, !_busy);
@@ -232,7 +245,7 @@ internal static unsafe class Window
             if (PickFolder() is not string picked) return;
             if (!File.Exists(Path.Combine(picked, Program.ExeName))) { Say(Trf($"There's no {Program.ExeName} in\n{picked}"), Red); return; }
             _dir = picked;
-            Say("");
+            SayIfItFits();
             Refresh();
             return;
         }
@@ -240,8 +253,8 @@ internal static unsafe class Window
         if (id == Remove ? !Program.AskUninstall(_window, dir) || !Program.GameClosed(dir, _window) : !Program.GameClosed(dir, _window)) return;
         _busy = true;
         Refresh();
-        var newest = _newest != null && Target == _newest.Version && Target != Program.Version ? _newest : null;
-        Say(id == Remove ? "" : newest != null ? Trf($"Downloading version {Target}...") : Tr("Installing..."));
+        var newest = _newest != null && Target.Version == _newest.Version && Target.Version != Program.Version ? _newest : null;
+        Say(id == Remove ? "" : newest != null ? Trf($"Downloading version {Target.Version}...") : Tr("Installing..."));
         _ = Task.Run(() =>
         {
             string said;
@@ -254,6 +267,7 @@ internal static unsafe class Window
                     var package = newest != null ? Release.Download(newest, p => _progress = p).GetAwaiter().GetResult() : Program.Bundled();
                     Program.Install(dir, package);
                     said = Tr("Done! Start the game through Steam and press Multiplayer in the main menu.");
+                    if (Misfit() is { } no) (said, color) = (no, Red);
                 }
             }
             catch (Exception e) { Program.Log("ERROR: " + e); (said, color) = (Program.Explain(e), Red); }

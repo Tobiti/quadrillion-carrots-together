@@ -39,6 +39,10 @@ the folder, the names and the note stay as they are, and a release needs both fi
 Both only take a file when it is in a release of that repository, every server on the way is GitHub's, and GitHub's checksum
 fits (src/qcmp/Releases.cs). If the repository is renamed or moves, GitHub's answer names the new one and players have to get the next version by hand.
 
+After an update of the game the mod stays off (`Mod.Boot`) and asks whether to look for a newer version; yes starts the setup.
+The setup compares the game's `GameAssembly.dll` with the build that the newest version is for, and says so if they don't fit. It
+reads that on the release's page, in the line that `qc.made_for()` makes from `names.txt`. Without the line it says nothing.
+
 **In a fork**, put your own repository there, or the setups you give out replace your version with the one they find here. The
 setup and its text then say whose mod it is and whose fork; leave the credits and the [licence](../LICENSE) as they are. Give your
 versions a fourth number (1.0.2.1 is newer than 1.0.2 and older than 1.0.3), so that they don't pass for versions of the
@@ -72,7 +76,7 @@ settings and the mod switched off; `test install` deploys and undeploys into a s
 uninstalls with QCMP-Setup.exe in a scratch folder, `test setupover` does so over other versions of the mod and with releases that are of no use.
 `test setupgame` has the setup started as by the game's **Update now**, and `test update` presses that in the game, with a friend connected.
 `dotnet run -c Release --project harness/updatecheck` checks without the game what it makes of every kind of answer, file and redirect. None of them asks GitHub.
-`python harness/setupshot.py FOLDER` drives the setup's window (install, repair, update, a damaged download) on a hidden
+`python harness/setupshot.py FOLDER` drives the setup's window (install, repair, update, a damaged download, another build of the game) on a hidden
 desktop and photographs it. `python harness/film.py movie out.webp 4 walk run wave hug` draws the players' animations
 without the game, with the code and the meshes that the mod uses; harness/avatarcheck checks them.
 `harness\hookcheck\check.cmd <dotnet.exe>` checks the hooks of `build\version.dll` without the game: every kind of argument, and
