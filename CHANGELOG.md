@@ -30,6 +30,7 @@
 - A host who can't be reached counts as gone a minute later than before. So friends still come back by themselves if the host's PC slept or
   had no internet for up to about three minutes.
 - Fixed: hosting or joining that was cancelled before Steam had answered could leave you in a Steam lobby that nobody plays in.
+- Fixed: an invitation to another game that you accepted while yours was still looking for a host it couldn't reach was ignored.
 - Friends who play together are one line in the list of games to join, not one for each of them.
 - The drones of the air strike's ultimate (Cleanup Crew) are shared: everybody sees them, and what they collect is there once. Before,
   carrots that a friend's drones had collected came back and could be collected again, and if somebody joined while the host's drones

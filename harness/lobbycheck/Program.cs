@@ -19,9 +19,9 @@ const ulong Ann = 76561198000000001, Ben = Ann + 1, Carl = Ann + 2, Dora = Ann +
     games[0].Host();
     Run(cloud, games, 2 * Second);
     var lobby = games[0].Lobbies.Lobby;
-    foreach (var g in games[1..]) { g.Join(lobby); games[0].Friends.Add(g); }
+    foreach (var g in games[1..]) g.Join(lobby);
     Run(cloud, games, 40 * Second); // longer than it waits between two questions
-    if (lobby == 0 || !games.All(g => g.Playing && g.Lobbies.In && g.Lobbies.Lobby == lobby)) throw new Exception("they don't get into the first lobby");
+    if (lobby == 0 || !games.All(g => g.Playing && g.Lobbies.In && g.Lobbies.Lobby == lobby) || !games[1..].All(g => g.InTouch)) throw new Exception("they don't get into the first lobby");
     Log.Lines.Clear();
     return (cloud, games, lobby);
 }
@@ -44,6 +44,7 @@ string Together(Cloud cloud, params Game[] games)
         if (!room.Members.Contains(g.Steam.Me)) wrong.Add($"{g.Steam.Me - Ann} isn't in it");
         if (g.Lobbies.Lobby != lobby) wrong.Add($"{g.Steam.Me - Ann} wants to be in another");
         if (g.Shown != lobby) wrong.Add($"{g.Steam.Me - Ann} shows another");
+        if (g != games[0] && !g.InTouch) wrong.Add($"{g.Steam.Me - Ann} doesn't reach the host");
         if (cloud.Rooms.Values.Count(r => r.Members.Contains(g.Steam.Me)) != 1) wrong.Add($"{g.Steam.Me - Ann} is in more than one");
     }
     return string.Join(", ", wrong);
@@ -57,7 +58,7 @@ bool CanJoin(Cloud cloud, Game[] games, ulong through)
     if (room == null) return false;
     dora.Join(room.Id, through);
     Run(cloud, [.. games, dora], 2 * Second);
-    bool can = dora.Playing && dora.Lobbies.Host == games[0].Steam.Me;
+    bool can = dora.Playing && dora.InTouch && dora.Lobbies.Host == games[0].Steam.Me;
     dora.Stop();
     return can;
 }
@@ -159,6 +160,122 @@ foreach (bool onlyOne in new[] { true, false })
     ann.Steam.News.Enqueue((LobbyNews.Out, first)); // but Steam has the host in there still
     Run(cloud, games, Minute);
     Check(ann.Lobbies.Lobby != first && Together(cloud, games) is "", "Steam says that the host is out, which isn't so: then in the new one only " + Together(cloud, games));
+}
+
+// ---------------------------------------------------------------- who comes in by a connection that is open still
+
+{
+    var (cloud, games, _) = Playing(1);
+    var (ann, ben) = (games[0], games[1]);
+    ann.Stop();
+    ben.Stop();
+    ben.Host();
+    Run(cloud, games, 2 * Second);
+    ann.Join(ben.Lobbies.Lobby);
+    Run(cloud, games, 40 * Second);
+    Check(ann.InTouch && ben.Asked == 0, "the friend hosts now, and the host before joins: Steam never asks whether she may connect, as the two still have a session");
+    foreach (var g in games) g.Steam.CutOff();
+    Run(cloud, games, 5 * Minute);
+    foreach (var g in games) g.Steam.Up();
+    Run(cloud, games, Minute);
+    Check(ben.Asked > 0 && Together(cloud, ben, ann) is "" && ann.Said is [Did.In, Did.In, Did.Back], "no internet for both until that lobby is gone: she gets in all the same, and into the new one " + Together(cloud, ben, ann));
+    ann.Stop();
+    var dora = new Game(cloud, Dora);
+    Check(!ben.Lobbies.LetsIn(Dora), "who never was in still isn't let in");
+}
+
+// ---------------------------------------------------------------- what the host has set comes late
+
+foreach (int late in new[] { 4, 9 })
+{
+    var (cloud, games, first) = Playing(2);
+    cloud.DataTakes = () => late * Second;
+    games[0].Steam.ToEnter = () => 3; // not allowed: the friends stay in the old one until they are told
+    games[0].Steam.Lose(say: true);
+    bool before = false;
+    Run(cloud, games, 20 * Second, () => before |= cloud.RoomOf(Ben) is { } at && at.Id != first && at.Data.Count == 0);
+    Check(before && Together(cloud, games) is "" && Undisturbed(games) && games[1..].All(g => g.Steam.Entered == 2),
+        $"the friends are in the new lobby {late} s before its data is: they wait for it, and don't leave it again " + Together(cloud, games));
+}
+{
+    var cloud = new Cloud { DataTakes = () => 4 * Second };
+    var (ann, ben, carl) = (new Game(cloud, Ann), new Game(cloud, Ben), new Game(cloud, Carl));
+    ann.Host();
+    Run(cloud, [ann, ben, carl], 300);
+    ben.Join(ann.Lobbies.Lobby);
+    carl.Join(ann.Lobbies.Lobby);
+    Run(cloud, [ann, ben, carl], 2 * Second);
+    bool waits = ben.Said.Count == 0;
+    carl.Stop();
+    Run(cloud, [ann, ben, carl], 5 * Second);
+    Check(waits && ben.Said is [Did.In] && ben.InTouch, "joining a game that was hosted just now: the same");
+    Check(carl.Said.Count == 0 && cloud.RoomOf(Carl) == null, "stopped meanwhile: not left in it");
+    var empty = cloud.New(Dora, 8);
+    carl.Join(empty.Id);
+    Run(cloud, [ann, ben, carl], 9 * Second);
+    waits = carl.Said.Count == 0;
+    Run(cloud, [ann, ben, carl], 3 * Second);
+    Check(waits && carl.Said is [Did.Refused] && carl.Lobbies.Why == Reason.NoGame && empty.Members.Count == 1, "a lobby whose data never comes: after 10 s the player is told, and isn't left in it");
+}
+{
+    var (cloud, games, first) = Playing(1);
+    cloud.Rooms[first].Data.Clear(); // the host dropped out before it got to Steam
+    games[0].Steam.Lose(say: true);
+    Run(cloud, games, 50 * Second);
+    Check(Together(cloud, games) is "" && games[0].Lobbies.Lobby != first && Undisturbed(games), "the host comes back into one without its data, and can't set it any more: a new one " + Together(cloud, games));
+}
+
+{
+    var (cloud, games, _) = Playing(1);
+    var ben = games[1];
+    var empty = cloud.New(Dora, 8);
+    ben.Lobbies.Moved(empty.Id);
+    for (int i = 0; i < 100 && !empty.Members.Contains(Ben); i++) Run(cloud, games, 100);
+    bool waits = empty.Members.Contains(Ben) && !ben.Lobbies.In;
+    ben.Lobbies.Moved(games[0].Lobbies.Lobby);
+    Run(cloud, games, 35 * Second);
+    Check(waits && Together(cloud, games) is "" && empty.Members.Count == 1, "sent on while waiting for the data of one: out of that, and into the right one as soon as it may ask " + Together(cloud, games));
+}
+{
+    var (cloud, games, first) = Playing(1);
+    var ann = games[0].Steam;
+    cloud.Rooms[first].Data.Clear();
+    ann.OnlyOne = false;
+    int asked = 0;
+    ann.Takes = () => asked++ switch { 0 => null, 1 => 91 * Second, _ => 200 }; // the old one, a new one, and then the old one again
+    ann.Lose(say: true);
+    Run(cloud, games, 154 * Second);
+    bool waits = ann is { Entered: 2, Created: 2 } && !games[0].Lobbies.In && cloud.Rooms[first].Members.Contains(Ann);
+    Run(cloud, games, 45 * Second);
+    Check(waits && Together(cloud, games) is "" && ann.Created == 2 && cloud.Rooms.Count == 1, "the host waits for the data of the old one, and the new one that it asked for before comes: that one, and out of the old one " + Together(cloud, games));
+}
+
+// ---------------------------------------------------------------- invitations while somebody plays
+
+{
+    var (cloud, games, _) = Playing(1);
+    var (ann, ben, carl) = (games[0], games[1], new Game(cloud, Carl));
+    Game[] all = [ann, ben, carl];
+    carl.Host();
+    Run(cloud, all, 2 * Second);
+    Check(!ben.Invited(carl.Lobbies.Lobby) && ben.InTouch, "an invitation to another game, and the host is there: we stay");
+    ann.Steam.Takes = () => null;
+    ann.Steam.CutOff(); // and never comes back
+    Run(cloud, all, 30 * Second);
+    Check(ben is { Playing: true, InTouch: false } && !ben.Invited(ben.Lobbies.Lobby) && ben.Playing, "the host can't be reached, and it is an invitation to this same game: we stay and go on trying");
+    Check(ben.Invited(carl.Lobbies.Lobby), "one to another game: that doesn't wait until the host counts as gone");
+    Run(cloud, all, 5 * Second);
+    Check(ben.InTouch && ben.Lobbies.Host == Carl && Together(cloud, carl, ben) is "", "and we are in it " + Together(cloud, carl, ben));
+    var second = cloud.New(Dora, 8);
+    var dora = new Game(cloud, Dora);
+    ben.Stop();
+    ben.Steam.Takes = () => null;
+    ben.Join(second.Id);
+    Run(cloud, all, Second);
+    ben.Steam.Takes = () => 200;
+    Check(ben.Invited(carl.Lobbies.Lobby), "while Steam hasn't answered about another: the newer one counts");
+    Run(cloud, all, 35 * Second);
+    Check(ben.InTouch && Together(cloud, carl, ben) is "", "and only that " + Together(cloud, carl, ben));
 }
 
 // ---------------------------------------------------------------- how it notices
@@ -291,7 +408,7 @@ foreach (int late in new[] { 31, 65, 200, 500 })
 
 {
     var (cloud, games, first) = Playing(1);
-    Game Try(ulong lobby, ulong via = 0) { var g = new Game(cloud, Dora); g.Join(lobby, via); Run(cloud, [.. games, g], 3 * Second); return g; }
+    Game Try(ulong lobby, ulong via = 0) { var g = new Game(cloud, Dora); g.Join(lobby, via); Run(cloud, [.. games, g], 12 * Second); return g; }
     Room Other(Action<Dictionary<string, string>> change)
     {
         var room = cloud.New(Carl, 8);
@@ -348,7 +465,7 @@ foreach (int late in new[] { 31, 65, 200, 500 })
     Check(ann.LetsIn(Ben) && !ann.LetsIn(Dora) && !ben.LetsIn(Ann), "only who is in the host's lobby may connect, and only to the host");
     foreach (var g in games) g.Steam.Down();
     Run(cloud, games, Minute);
-    Check(ann.LetsIn(Ben) && !ann.LetsIn(Dora) && !ann.LetsIn(Carl), "who was in once may come back, whatever became of the lobby");
+    Check(ann.LetsIn(Ben) && ann.LetsIn(Carl) && !ann.LetsIn(Dora), "who was in once may come back, whatever became of the lobby");
     games[0].Stop();
     Check(!ann.LetsIn(Ben), "but not when it is over");
 }
@@ -387,6 +504,7 @@ foreach (int late in new[] { 31, 65, 200, 500 })
     {
         var rng = new Random(seed);
         var (cloud, games, _) = Playing(rng.Next(0, 5));
+        cloud.DataTakes = () => rng.Next(3) == 0 ? rng.Next(1000, 20_000) : 300;
         foreach (var g in games)
         {
             bool onlyOne = rng.Next(3) > 0, silent = rng.Next(3) == 0;
@@ -399,12 +517,14 @@ foreach (int late in new[] { 31, 65, 200, 500 })
         {
             if (rng.Next(400) != 0) return;
             var pc = games[rng.Next(games.Length)].Steam;
-            switch (rng.Next(6))
+            switch (rng.Next(8))
             {
                 case 0: case 1: pc.Down(); break;
                 case 2: case 3: pc.Up(); break;
                 case 4: pc.Lose(say: rng.Next(2) == 0); break;
                 case 5: foreach (var g in games) if (rng.Next(2) == 0) g.Steam.Down(); else g.Steam.Up(); break;
+                case 6: pc.CutOff(); break;
+                case 7: foreach (var g in games) if (rng.Next(2) == 0) g.Steam.CutOff(); break;
             }
         });
         most = Math.Max(most, games.Max(g => g.Steam.Questions));
@@ -412,6 +532,7 @@ foreach (int late in new[] { 31, 65, 200, 500 })
         var times = games.SelectMany(g => g.Steam.AskedAt.Skip(1).Zip(g.Steam.AskedAt.Skip(3)).Select(t => t.Second - t.First));
         var wrong = times.Any(t => t < 30 * Second) ? "asked three times within 30 s" : ""; // the old one, then at once for a new one
         // Then Steam is as it should be again. What is still on its way comes, and has to find nobody in the wrong place.
+        cloud.DataTakes = () => 300;
         foreach (var g in games) { g.Steam.Up(); g.Steam.Takes = () => 200; g.Steam.ToEnter = g.Steam.ToCreate = () => 1; }
         Run(cloud, games, 16 * Minute);
         if (wrong == "") wrong = Together(cloud, games);
