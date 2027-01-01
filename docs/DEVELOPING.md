@@ -74,7 +74,7 @@ Every build of the game calls most of its methods, and some classes, something e
    `dotnet run -c Release --project harness/names/disasm -- "<game folder>" Class.method` shows a method's code. If a method takes or returns
    something else now, the mod's code that calls or hooks it has to change too. If a class isn't found, look for it in the new list
    (`dump/classes-BUILD.txt`), take back `names.txt` (git) and run the command again with `--same OLD=NEW`.
-   What only other mods may use needn't be settled at once. Nor what only the boss, the elevators, the propellers or the beacon need
+   What only other mods may use needn't be settled at once. Nor what only the boss, the elevators, the propellers, the beacon or the page "This evening" need
    (`src/qcmp/Groups.cs`): leave the `#? ` and the mod runs without that part, as the command says at its end (`off  Sync.InitBoss: ...`).
    The Multiplayer menu tells the players, and who has that part can't play with who hasn't.
 4. Run the same again. It sees that `names.txt` is for this build and only checks. Go on when it says "Ready for the first start with the mod",
@@ -176,6 +176,9 @@ mods' emotes with two players: the wheel's pages, sounds, messages between mods.
 has players leave with a robot and a box in their hands, and `test alone` goes on without the host. In `test friendhosts` a friend does that and then hosts the world. In
 `test carryon` the host allowed it, its game is killed, and the world goes round: to a friend, and back to the host's own save. `test carrotcheck` makes one
 game forget some carrots and measures how long that lasts.
+`dotnet run -c Release --project harness/tallycheck` checks the page "This evening" without the game (`TallyBook.cs`): adding up, also for who
+comes back, titles, broken messages, and how 17 players fit in every language. `test tally` has both players pull out, blow up and sell known
+numbers, compares both pages, and takes pictures of them (`runs/tally`).
 `harness\modcheck\check.cmd <dotnet.exe>` checks the mod loader without the game.
 `python harness/forgetcheck.py` looks for everything that `Sync` keeps from one frame to the next. What is forgotten when another world is
 loaded, a session starts or ends, or a join begins is one table, `Forget.cs`. A new list goes into a `Forget...` method of its file that is

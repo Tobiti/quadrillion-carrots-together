@@ -390,6 +390,7 @@ public static unsafe class Mod
             t = Cost.Lap(Cost.Part.Players, t);
             Sync.JoinTick(_scene, player != 0);
             Emotes.Tick();
+            Sync.TallyTick();
             if (player != 0) Sync.MoversTick(dt);
             Cost.Lap(Cost.Part.World, t);
         }
