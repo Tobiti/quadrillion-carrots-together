@@ -202,7 +202,7 @@ internal static class BundleChecks
 
     /// <summary>To friends who are made up: over UDP to a socket of this PC, or only counted. Steam takes each packet in a call on
     /// the main thread; what that takes can't be told without it.</summary>
-    private sealed class Line : ITransport
+    internal sealed class Line : ITransport
     {
         public readonly Queue<(ulong, byte[])> In = new();
         public readonly List<(ulong to, byte[] data)> Out = new();

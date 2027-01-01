@@ -110,6 +110,7 @@ foreach (var (every, ms, loss, most) in new[] { (100, 60, 0.05, 400), (10, 20, 0
     lock (Log.Errors) Check(Log.Errors.Count == 0, "closing a connection is no error" + string.Concat(Log.Errors.Distinct().Select(e => ": " + e)));
 }
 
+VersionChecks.Run(Check);
 BundleChecks.Run(Check);
 
 // UDP over this PC's own network, where a thread of its own does the sending.

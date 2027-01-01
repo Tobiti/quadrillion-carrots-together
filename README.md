@@ -118,7 +118,8 @@ works like the game's Settings: Q and E change the tab, Esc goes back.
   the game's Settings, at the bottom of the Controls tab. With emotes from mods the wheel gets more pages: turn them with
   the mouse wheel. **Try an emote** on the Character tab shows each one on your animal.
 - **Versions:** everyone needs the same mod version (on the Play tab). Joining a host with another version
-  says which version the host has.
+  says which version the host has and where to get the newest. This fork and the original mod don't play together, whatever
+  their versions.
 - While you play in a friend's world, saves go to `QCMP\client-save`; your own save is untouched and comes back
   when you return to the main menu. Going to the main menu, or **Leave**, takes you out of their game; join again to come back.
 

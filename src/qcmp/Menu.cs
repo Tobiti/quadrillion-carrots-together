@@ -239,7 +239,7 @@ internal static unsafe partial class Menu
         }
 
         if (net != null && !net.IsHost && net.Connected && net.HostVersion != Mod.Version)
-            status += "\n" + Trf($"The host has mod version {(net.HostVersion.Length > 0 ? net.HostVersion : "< 1.0")}, you have {Mod.Version}.");
+            status += "\n" + Trf($"The host has mod version {net.HostVersion}, you have {Mod.Version}.");
         // Names and versions in here come from other PCs: they are shown as they are, not as formatting.
         foreach (var (label, action) in items) AddButton(Plain(label), action);
         return $"{Plain(status)}\n<size=75%><alpha=#99>Quadrillion Carrots Together {Mod.Version}";
@@ -288,6 +288,7 @@ internal static unsafe partial class Menu
             Net.Refusal.Removed => Tr("The host removed you from the game."),
             Net.Refusal.OtherMods => net.ModMismatch,
             Net.Refusal.OtherVersion => Session.OtherVersion(host, net.RejectedBy),
+            Net.Refusal.Full => Tr("That game is full"),
             _ => null,
         };
     }

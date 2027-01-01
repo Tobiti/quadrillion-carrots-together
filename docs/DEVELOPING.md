@@ -20,8 +20,10 @@ names, when that has a higher version. `harness/` drives two copies of the game 
 4. Releasing: change `VERSION` (MAJOR.MINOR.PATCH, in a fork a fourth number: see below), add a `CHANGELOG.md` entry, build, test, package, commit and
    tag `v<version>`. Pushing the tag to GitHub builds the setup and the zip there and publishes them as a Release
    with that version's changelog (`.github/workflows/release.yml`). The mod, the setup and Windows' Installed apps all take the version from that file. Bump
-   `Net.ProtocolVersion` whenever the network messages change: a host then turns away older mods and tells them
-   which version it has.
+   `Net.ProtocolVersion` whenever the network messages change: a host then turns away other versions and tells them
+   which one it has. A fork that changes them needs numbers far from everyone else's (this one counts from 101), or its games and
+   the others' take each other for the same version. The first number of `Hello`, all of `Reject` and the lobby's `qcmp`, `proto`
+   and `version` are what versions say to each other: they stay as they are.
 
 ### What the setup looks for
 

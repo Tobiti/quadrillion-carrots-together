@@ -7,14 +7,14 @@ internal enum MsgType : byte
     Hello = 1,     // client -> host: protoVersion, name, mod version, hash of its mods, connection, signed password (empty = none; 1.0.2 and older end before it), whether it takes bundles (1.0.2.2 and older end before it)
     Welcome = 2,   // host -> client: yourId, host session id, host mod version
     State = 3,     // any: playerId, seq, pos, yaw, pitch, flags
-    Bye = 4,       // any: playerId; from the host with its own id and a 1 after it: it removed this player
+    Bye = 4,       // any: playerId
     Name = 5,      // host -> clients: playerId, name
     Event = 6,     // reliable game events, packed: first seq, count, then per event origin, len, payload
     Ack = 7,       // cumulative ack: seq
     Reset = 8,     // host -> unknown sender: "I don't know you (any more), say Hello again"
-    Reject = 9,    // host -> client: protoVersion, host mod version (the client's mod doesn't fit)
+    Reject = 9,    // host -> client with another protoVersion: the host's, and its mod version in words. Never changes: older versions, the original and later ones read it
     Look = 10,     // any, every second and when it changes: playerId, how its animal is dressed; host relays
-    Password = 11, // host -> client: whether the last one was wrong, the number to sign with the password (Door.cs)
+    TurnedAway = 11, // host -> client: why it can't come in (Net.Refusal), then for the password: the number to sign with it (Door.cs); for other mods: the host's list
     Stream = 20,   // unreliable world state stream (moving boxes, robots, ...): origin, payload; host relays
     Bundle = 21,   // host -> client that takes them: several of the others in one packet, in order, each behind its length (Bundle.cs)
 }
@@ -58,7 +58,9 @@ internal sealed class Peer
 /// </summary>
 internal sealed class Net : IDisposable
 {
-    public const byte ProtocolVersion = 17; // 17: objectives, collectables, tools lying around, zones, the giant carrot; 16: which robots fly; 15: boxes in hands and in robots; 14: emotes and messages of mods; 13: the boss, rafts, bridges, targets, creatures per player; 12: Hello says which connection it is for; 11: looks; 10: the host's gameplay options; 9: wallet total sent as a double (game build 27552034); 8: game update of December 2026, explosion sound flag; 7: events packed several to a datagram; 6: robot beacon; 3: chat, inventory events moved to 30/31; 4: compressed world; 5: box table with places, how each dug carrot left the ground
+    /// <summary>Another number whenever the messages change: only games with the same one play together. This fork counts from 101.
+    /// The original (17 in its 1.0.2) doesn't get that far, so that none of its versions, now or later, is taken for one of ours.</summary>
+    public const byte ProtocolVersion = 101;
     public const int MaxClients = 16;
     /// <summary>Host: how many of them may play at once (max_players, without the host).</summary>
     public static int ClientLimit = MaxClients;
@@ -99,11 +101,11 @@ internal sealed class Net : IDisposable
     public bool Lost { get; private set; }
     /// <summary>Client: the host's mod version (from Welcome).</summary>
     public string HostVersion { get; private set; } = "";
-    public enum Refusal { None, OtherVersion, OtherMods, Password, WrongPassword, Removed }
+    public enum Refusal : byte { None, OtherVersion, OtherMods, Password, WrongPassword, Removed, Full } // sent as numbers
     /// <summary>Client: why the host doesn't let us in, as it last said.</summary>
     public Refusal Refused { get; private set; }
     public bool PasswordWanted => Refused is Refusal.Password or Refusal.WrongPassword;
-    /// <summary>With OtherVersion and OtherMods: the host's version ("" = it didn't say).</summary>
+    /// <summary>With OtherVersion: the host's.</summary>
     public string RejectedBy { get; private set; } = "";
     /// <summary>With OtherMods: how ours differ from the host's.</summary>
     public string ModMismatch { get; private set; } = "";
@@ -134,6 +136,9 @@ internal sealed class Net : IDisposable
 
     /// <summary>Client: what the host says replaces all that it said before.</summary>
     private void TurnedAway(Refusal why, string hostVersion = "", string mods = "") => (Refused, RejectedBy, ModMismatch) = (why, hostVersion, mods);
+
+    /// <summary>Host, main thread: someone couldn't join because of their version of the mod: (name, version).</summary>
+    public Action<string, string>? OnOtherVersion;
 
     /// <summary>Client, main thread: connected again after losing the host. Argument: the host is a new session
     /// (it restarted) rather than the same one we lost.</summary>
@@ -295,8 +300,8 @@ internal sealed class Net : IDisposable
             foreach (var pkt in _hostLink.Flush(NowMs)) Send(_hostEp, pkt);
         }
 
-        // Turned away: ask now and then, as the host can change its mods or its mind.
-        if (!IsHost && MyId == 0 && NowMs - _lastHelloMs > (Refused is Refusal.OtherMods or Refusal.Removed ? 5000 : 1000))
+        // Turned away: ask now and then, as the host can change its mods or its mind, and someone else can leave.
+        if (!IsHost && MyId == 0 && NowMs - _lastHelloMs > (Refused is Refusal.OtherMods or Refusal.Removed or Refusal.Full ? 5000 : 1000))
         {
             _lastHelloMs = NowMs;
             var signed = _password.Length > 0 && _challenge.Length > 0 ? Door.Sign(_password, _challenge) : [];
@@ -394,7 +399,7 @@ internal sealed class Net : IDisposable
     /// <summary>Host: sends a player away for good, until it lets them back in.</summary>
     public void Remove(byte id)
     {
-        if (SendAway(id, "removed by the host", GoAway()) is { } ep) _door.Remove(ep);
+        if (SendAway(id, "removed by the host", RefusalPacket(Refusal.Removed)) is { } ep) _door.Remove(ep);
     }
 
     private ulong? SendAway(byte id, string why, byte[] packet)
@@ -405,15 +410,7 @@ internal sealed class Net : IDisposable
         return ep;
     }
 
-    /// <summary>For 1.0.2 and older this is the host's goodbye, which makes them leave just the same.</summary>
-    private static byte[] GoAway() => Build(MsgType.Bye, w => { w.Write((byte)0); w.Write((byte)1); });
-
-    /// <summary>Our version doesn't fit theirs, or our mods don't.</summary>
-    private static byte[] Reject(bool mods) => Build(MsgType.Reject, w =>
-    {
-        w.Write(ProtocolVersion); w.Write(Mod.Version);
-        if (mods) Mods.WriteHostList(w);
-    });
+    private static byte[] RefusalPacket(Refusal why, Action<BinaryWriter>? more = null) => Build(MsgType.TurnedAway, w => { w.Write((byte)why); more?.Invoke(w); });
 
     /// <summary>Host: whether an address may be told (or the log about it) again, after so many ms: strangers can knock as
     /// often as they like.</summary>
@@ -451,21 +448,39 @@ internal sealed class Net : IDisposable
     internal static string CleanName(string name) => Chat.Trim(Chat.Clean(name), 32);
 
     /// <summary>Host: answers a Hello of someone who may not come in (yet).</summary>
-    private void TurnAway(ulong ep, Door.Answer answer, string name, string version, bool knowsPasswords)
+    private void TurnAway(ulong ep, string who, Refusal why, Action<BinaryWriter>? more = null)
     {
-        if (answer == Door.Answer.Wait) return;
-        bool wrong = answer == Door.Answer.WrongPassword;
-        var why = answer switch
-        {
-            Door.Answer.Removed => "the host removed them",
-            Door.Answer.WrongPassword => "wrong password",
-            _ => "there's a password",
-        };
         // Each reason once in the log, not one for each Hello: they knock every second.
-        if (wrong || Due(ep, why, 60000)) Log.Info($"net: {name} at {_transport.Describe(ep)} (QCMP {version}) turned away: {why}");
-        Send(ep, answer == Door.Answer.Removed ? GoAway()
-            : knowsPasswords ? Build(MsgType.Password, w => { w.Write((byte)(wrong ? 1 : 0)); w.Write(_door.Challenge(ep)); })
-            : Reject(mods: false)); // it can't ask its player for one: it says that it needs our version
+        if (why == Refusal.WrongPassword || Due(ep, why.ToString(), 60000)) Log.Info($"net: {who} turned away: " + why switch
+        {
+            Refusal.OtherMods => "not the same mods",
+            Refusal.Password => "there's a password",
+            Refusal.WrongPassword => "wrong password",
+            Refusal.Removed => "the host removed them",
+            _ => "the game is full",
+        });
+        Send(ep, RefusalPacket(why, more));
+    }
+
+    /// <summary>Host: answers a Hello of another version of this mod, or of the original. Only its first number is sure to mean the
+    /// same there, so no more than that is needed; 1.0.2 and older take anything behind our answer for a list of mods.</summary>
+    private void TurnAwayVersion(ulong ep, byte protocol, BinaryReader hello)
+    {
+        if (!Due(ep, "version", 3000)) return;
+        string name = _transport.Describe(ep), version = "?";
+        try
+        {
+            name = CleanName(hello.ReadString());
+            version = CleanName(hello.ReadString());
+        }
+        catch (Exception) { } // 0.x has no version in it
+        Log.Warn($"net: {name} at {_transport.Describe(ep)} has QCMP {version} (protocol {protocol}), " +
+                 $"we have {Mod.Version} (protocol {ProtocolVersion}): turned away");
+        Send(ep, Build(MsgType.Reject, w => { w.Write(ProtocolVersion); w.Write(Mod.VersionAndHome); }));
+        // This player hears of each of them once, and of no more than one in 10 s: a stranger can make up any number of them.
+        if (_saidMs.ContainsKey((ep, "told")) || !Due(0, "told", 10000)) return;
+        _saidMs[(ep, "told")] = NowMs;
+        OnOtherVersion?.Invoke(name, version);
     }
 
     private long _refused, _lastRefusedMs;
@@ -489,38 +504,30 @@ internal sealed class Net : IDisposable
             case MsgType.Hello when IsHost:
             {
                 var ver = r.ReadByte();
-                var name = CleanName(r.ReadString());
-                var modVersion = r.BaseStream.Position < r.BaseStream.Length ? CleanName(r.ReadString()) : "older than 1.0";
-                if (ver != ProtocolVersion)
-                {
-                    if (!Due(ep, "version", 3000)) return;
-                    Log.Warn($"net: {name} at {_transport.Describe(ep)} has QCMP {modVersion} (protocol {ver}), " +
-                             $"we have {Mod.Version} (protocol {ProtocolVersion}): turned away");
-                    Send(ep, Reject(mods: false));
-                    return;
-                }
+                if (ver != ProtocolVersion) { TurnAwayVersion(ep, ver, r); return; }
+                string name = CleanName(r.ReadString()), modVersion = CleanName(r.ReadString());
                 var mods = r.ReadBytes(32);
                 uint connection = r.ReadUInt32();
-                bool knowsPasswords = r.BaseStream.Position < r.BaseStream.Length;
-                var signed = knowsPasswords ? r.ReadBytes(r.ReadByte()) : [];
+                var signed = r.ReadBytes(r.ReadByte());
                 bool takesBundles = r.BaseStream.Position < r.BaseStream.Length && r.ReadBoolean();
                 var peer = PeerAt(ep);
+                var who = $"{name} at {_transport.Describe(ep)} (QCMP {modVersion})";
                 // Before the mods: strangers needn't know which ones we have.
-                if (peer == null && _door.Ask(ep, signed, NowMs) is var answer and not Door.Answer.In)
+                switch (peer == null ? _door.Ask(ep, signed, NowMs) : Door.Answer.In)
                 {
-                    TurnAway(ep, answer, name, modVersion, knowsPasswords);
-                    return;
+                    case Door.Answer.Wait: return;
+                    case Door.Answer.Removed: TurnAway(ep, who, Refusal.Removed); return;
+                    case Door.Answer.NeedsPassword: TurnAway(ep, who, Refusal.Password, w => w.Write(_door.Challenge(ep))); return;
+                    case Door.Answer.WrongPassword: TurnAway(ep, who, Refusal.WrongPassword, w => w.Write(_door.Challenge(ep))); return;
                 }
                 if (!mods.AsSpan().SequenceEqual(Mods.SetHash()))
                 {
-                    if (!Due(ep, "mods", 3000)) return;
-                    Log.Warn($"net: {name} at {_transport.Describe(ep)} doesn't have the same mods: turned away");
-                    Send(ep, Reject(mods: true));
+                    if (Due(ep, "mods", 3000)) TurnAway(ep, who, Refusal.OtherMods, Mods.WriteHostList);
                     return;
                 }
                 if (peer == null)
                 {
-                    if (FreeId() is not byte id) { Log.Warn($"net: game full, ignoring {name} at {_transport.Describe(ep)}"); return; }
+                    if (FreeId() is not byte id) { TurnAway(ep, who, Refusal.Full); return; }
                     peer = new Peer { Id = id, Name = name, EndPoint = ep, Version = modVersion, Connection = connection };
                     Peers[peer.Id] = peer;
                     _door.LetIn(ep);
@@ -572,38 +579,52 @@ internal sealed class Net : IDisposable
             {
                 if (MyId != 0) return;
                 r.ReadByte();
-                var hostVersion = CleanName(r.ReadString());
-                if (r.BaseStream.Position < r.BaseStream.Length) // the same version, but other mods: this is the host's list
-                {
-                    var why = Mods.ParseMismatch(r);
-                    if (why != ModMismatch) Log.Warn("net: turned away: " + why.Replace("\n", " / "));
-                    TurnedAway(Refusal.OtherMods, hostVersion, why);
-                    break;
-                }
+                var hostVersion = CleanName(r.ReadString()); // what follows in a later version is none of our business
                 if (Refused != Refusal.OtherVersion || RejectedBy != hostVersion)
                     Log.Warn($"net: the host has QCMP {hostVersion}, we have {Mod.Version}: it won't let us in");
                 TurnedAway(Refusal.OtherVersion, hostVersion);
                 break;
             }
-            case MsgType.Password when !IsHost:
+            case MsgType.TurnedAway when !IsHost:
             {
-                if (MyId != 0) return;
-                bool wrong = r.ReadByte() != 0;
-                var challenge = r.ReadBytes(64);
-                // With another number than the one we signed, our answer was for the host before it restarted.
-                wrong &= challenge.AsSpan().SequenceEqual(_challenge);
-                _challenge = challenge;
-                if (wrong)
+                var why = (Refusal)r.ReadByte();
+                if (why == Refusal.Removed) // also in the middle of the game
                 {
-                    _password = "";
-                    Log.Info("net: that's not the host's password");
-                    TurnedAway(Refusal.WrongPassword);
+                    if (Refused != why) LoseHost("the host removed us from its game");
+                    HostLeft = true;
+                    TurnedAway(why);
+                    return;
                 }
-                else if (_password.Length > 0) _lastHelloMs = 0; // now it can be signed
-                else if (!PasswordWanted)
+                if (MyId != 0) return;
+                switch (why)
                 {
-                    Log.Info("net: the host wants a password");
-                    TurnedAway(Refusal.Password);
+                    case Refusal.OtherMods:
+                        var mods = Mods.ParseMismatch(r);
+                        if (mods != ModMismatch) Log.Warn("net: turned away: " + mods.Replace("\n", " / "));
+                        TurnedAway(why, mods: mods);
+                        break;
+                    case Refusal.Password or Refusal.WrongPassword:
+                        var challenge = r.ReadBytes(64);
+                        // With another number than the one we signed, our answer was for the host before it restarted.
+                        bool wrong = why == Refusal.WrongPassword && challenge.AsSpan().SequenceEqual(_challenge);
+                        _challenge = challenge;
+                        if (wrong)
+                        {
+                            _password = "";
+                            Log.Info("net: that's not the host's password");
+                            TurnedAway(Refusal.WrongPassword);
+                        }
+                        else if (_password.Length > 0) _lastHelloMs = 0; // now it can be signed
+                        else if (!PasswordWanted)
+                        {
+                            Log.Info("net: the host wants a password");
+                            TurnedAway(Refusal.Password);
+                        }
+                        break;
+                    case Refusal.Full:
+                        if (Refused != why) Log.Info("net: the host's game is full");
+                        TurnedAway(why);
+                        break;
                 }
                 break;
             }
@@ -731,10 +752,9 @@ internal sealed class Net : IDisposable
                 {
                     if (id == 0)
                     {
-                        bool removed = r.BaseStream.Position < r.BaseStream.Length && r.ReadByte() == 1;
-                        if (!removed || Refused != Refusal.Removed) LoseHost(removed ? "the host removed us from its game" : "the host stopped hosting");
+                        LoseHost("the host stopped hosting");
                         HostLeft = true;
-                        TurnedAway(removed ? Refusal.Removed : Refusal.None);
+                        TurnedAway(Refusal.None);
                     }
                     else if (Peers.Remove(id)) Log.Info($"net: player {id} left");
                 }

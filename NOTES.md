@@ -56,6 +56,14 @@ is game-derived and stays out of the repository.
 - Drones: the game ships no `DroneSwarm` (not in the scene, not in loaded assets; only a `Robot_Drone` CollectorDrone prefab), so there is nothing to sync.
 
 
+## Other versions
+- A game says its protocol number first: in `Hello`, and on Steam in the lobby's `proto`. With another one the host answers
+  `Reject`: its own number and its version in words. All versions so far show that text ("... has multiplayer mod version X ..."),
+  so X also says where the version is from: an original 1.0.2 tells its player to run "the newest QCMP-Setup.exe", and that one
+  brings the original again. 1.0.2 to 1.0.2.3 take anything behind the version for a list of mods.
+- This fork's numbers start at 101, the original had 17 in 1.0.2. Who is in the same version but may not come in (password, other
+  mods, removed, full) gets `TurnedAway` with the reason.
+
 ## Production audit (2026-12-07)
 - Reconnects: Welcome carries a random host session id (protocol 2). A client that lost the host (timeout, host `Reset` for
   unknown senders, or the host's Bye) keeps playing, says Hello every second, and when welcomed again goes back to the main

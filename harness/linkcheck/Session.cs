@@ -86,7 +86,7 @@ internal static class Log
 }
 
 internal struct Vec3(float x, float y, float z) { public float X = x, Y = y, Z = z; }
-internal static class Mod { public const string Version = "linkcheck"; }
+internal static class Mod { public const string Version = "linkcheck", VersionAndHome = "linkcheck (home)"; }
 internal static class Chat { public static string Trim(string text, int most) => text; public static string Clean(string text) => text; }
 internal readonly record struct Look(byte Kind) { public const int Size = 1; }
 
