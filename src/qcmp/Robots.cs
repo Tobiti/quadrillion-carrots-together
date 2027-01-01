@@ -514,7 +514,7 @@ internal static unsafe partial class Sync
     private static readonly HashSet<string> _syncLogged = new(); // kept: each error once is enough
     private static void LogOnceSync(string where, Exception e) { if (_syncLogged.Add(where + e.Message)) Log.Error(where, e); }
 
-    private static bool ApplyRobotEvent(Ev kind, BinaryReader r)
+    private static bool ApplyRobotEvent(byte origin, Ev kind, BinaryReader r)
     {
         if (kind == Ev.RobotCarry || kind == Ev.RobotRelease)
         {
@@ -547,6 +547,8 @@ internal static unsafe partial class Sync
             }
             var pos = r.ReadVec();
             var q = r.ReadQuat();
+            // Put down by someone who was away, after the host let go of it for them: it has been at work since then, or others carry it.
+            if (origin != 0 && p.CarriedBy != origin) return true;
             p.CarriedBy = Nobody;
             var t = Unity.ComponentTransform(bot);
             Unity.SetPosition(t, pos);

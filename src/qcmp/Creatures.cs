@@ -18,7 +18,7 @@ internal static unsafe partial class Sync
 
     private static readonly Dictionary<nint, Puppet> MandraPuppets = new();
     /// <summary>Creatures caught lately, by anyone: when, and whether it was the player here who got it.</summary>
-    private static readonly Dictionary<string, (float At, bool Here)> MandrasCaught = new(); // kept: each only counts for seconds (CaughtLately)
+    private static readonly Dictionary<string, (float At, bool Here)> MandrasCaught = new();
     private static nint _mandraCatchOrig;
     private static int _mandraCatchThisOff, _mandraSaveRemovedOff;
     public static long CatchesAnnounced, CatchesRefused, CatchesGivenBack;
@@ -78,7 +78,7 @@ internal static unsafe partial class Sync
             (nint)(delegate* unmanaged<nint, nint, void>)&MandraCatchHook, "Mandragora caught");
     }
 
-    private static bool CaughtLately(string id) => MandrasCaught.TryGetValue(id, out var c) && Unity.RealTime - c.At < 10f;
+    private static bool CaughtLately(string id) => MandrasCaught.TryGetValue(id, out var c) && Unity.RealTime - c.At < TwiceMs / 1000f;
 
     /// <summary>
     /// The player here catches a creature. Told to the others from here: the game destroys the creature at the end of the
@@ -547,10 +547,9 @@ internal static unsafe partial class Sync
                 if (CaughtLately(id) && MandrasCaught[id].Here)
                 {
                     // Two players caught it at the same moment: the one with the lowest player id keeps it.
-                    if (origin < (_net?.MyId ?? 0) && CaptureInv() is { Mandragoras: > 0 } inv)
+                    if (origin < (_net?.MyId ?? 0))
                     {
-                        inv.Mandragoras--;
-                        ApplyInv(inv);
+                        Owe(_invMandragorasOff, 1);
                         CatchesGivenBack++;
                         MandrasCaught[id] = (Unity.RealTime, false); // given back once, whoever else says they caught it
                         Log.Info($"creature {id}: player {origin} had it first, ours is taken back");

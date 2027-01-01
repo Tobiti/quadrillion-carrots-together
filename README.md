@@ -285,10 +285,14 @@ so replace that file, don't just delete it. Friends' own PCs remember what they 
 
 ## When something goes wrong
 
-- **Lost connection:** after 15 seconds without hearing from each other (`timeout` in `qcmp.ini`), the game
-  keeps running for everyone. A friend whose connection dropped keeps playing and reconnects by itself as soon as
-  the host answers again; then it goes back to the main menu for a moment and reloads the host's world, so both
-  worlds match again (whatever the friend did while cut off is undone).
+- **Lost connection:** the game keeps running for everyone. If the connection is back within two minutes, everyone simply
+  plays on in the same world, and what each side did meanwhile then arrives at the other. If two did the same, like
+  buying a tool, it counts once, and the second gets their money back. Only blows at a boss or a creature don't count. After 15 seconds (`timeout` in `qcmp.ini`) the others
+  are told, the friend's figure disappears, and the host lets go of what the friend was carrying.
+- **After longer than two minutes** (`hold` in `qcmp.ini`, in seconds; 0 turns the above off) the friend still reconnects by itself as
+  soon as the host answers, but goes back to the main menu for a moment and loads the host's world again. Whatever the
+  friend did while cut off is undone then. The same happens if the host loaded another world or restarted the game
+  meanwhile, or if the friend's internet address changed. In a full game, the place of a friend who is cut off goes to whoever joins.
 - **The host quits or crashes:** with Steam, friends are told the host stopped hosting and can keep playing that
   world on their own until they go back to the main menu (then their own save comes back). Over UDP, friends wait
   for the host to come back and then rejoin by themselves. After a crash the world is as it was last saved. You keep

@@ -4,6 +4,10 @@
 
 **Everyone needs this version.** It doesn't play together with older ones.
 
+- A friend whose connection is gone for up to two minutes plays on in the same world when it is back: no main menu, nothing is
+  loaded, and what each side did meanwhile then arrives at the other. Before, after 15 seconds the world was loaded again, and what
+  the friend had done was undone. `hold` in qcmp.ini sets how many seconds, 0 turns it off.
+
 ## 1.0.2.4 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones.

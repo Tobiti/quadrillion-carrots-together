@@ -68,7 +68,7 @@ public static unsafe class Mod
             foreach (var own in new[] { _cfg.Name, _cfg.HostAddress, _cfg.SaveDir }) Log.Private(own);
             Log.Info($"QCMP {Version} starting (protocol {Net.ProtocolVersion}), {_cfg}");
             if (_cfg.Warning.Length > 0) Log.Warn(_cfg.Warning);
-            Net.TimeoutMs = _cfg.TimeoutSec * 1000;
+            (Net.TimeoutMs, Net.HoldMs) = (_cfg.TimeoutSec * 1000, _cfg.HoldSec * 1000);
             if (api->Version < 2) throw new InvalidOperationException("version.dll is older than qcmp.dll: install the mod again");
             Hooks.Api = *api;
             Saves.InitGuard(_cfg);
@@ -605,6 +605,7 @@ public static unsafe class Mod
                     w.WriteNumber("bundles_in", _net.BundlesIn);
                     w.WriteNumber("bundles_out", _net.BundlesOut);
                     w.WriteBoolean("lost", _net.Lost);
+                    w.WriteBoolean("away", _net.Away);
                     w.WriteBoolean("host_left", _net.HostLeft);
                     w.WriteNumber("reconnects", _net.Reconnects);
                     w.WriteNumber("long_breaks", _net.Breaks.Count);
@@ -619,6 +620,7 @@ public static unsafe class Mod
                         w.WriteString("name", peer.Name);
                         if (peer.Version.Length > 0) w.WriteString("version", peer.Version);
                         w.WriteBoolean("has_state", peer.HasState);
+                        w.WriteBoolean("away", peer.Away);
                         if (peer.Look is { } worn) w.WriteString("look", Wardrobe.Text(worn));
                         w.WriteBoolean("in_game", (peer.Last.Flags & 1) != 0);
                         w.WriteVec("pos", peer.Last.Pos);

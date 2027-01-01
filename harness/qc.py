@@ -245,6 +245,7 @@ def launch(role: str, ctrl: int, tag: str, width: int = 960, height: int = 540, 
         "QCMP_NAME": tag,
         "QCMP_LANG": "en",  # the tests look for the English texts, whatever the game's language is
         "QCMP_SKIP_INTRO": "1",  # 20 s of every new game
+        "QCMP_HOLD": "0",  # the tests of a break wait for the world to be loaded again; test hold and holdthree are about the other way
         "QCMP_LOG_DIR": str(run_dir),
         "QCMP_WINDOW": f"{width}x{height}",
         "QCMP_SAVE_DIR": str(run_dir / "saves"),
@@ -523,12 +524,12 @@ SHARED = {
     "two": ["carrotcheck", "takenonce", "alone", "inventory", "boss", "bossloot", "settlebig", "copies", "bossjoin", "soldonce", "lastpickup",
             "presence", "tweaks", "economy", "hatch", "world", "explosion",  # SAME_WORLD
             "paytwice", "emotes", "update", "door", "propeller", "interactables", "worlds", "race", "robotrest", "handover", "robots",
-            "friendhosts", "objectives", "ipjoin", "reconnect", "bigjoin", "robotcollect", "boxonce", "pausemenu", "creaturesfar", "join",
+            "friendhosts", "objectives", "ipjoin", "reconnect", "hold", "bigjoin", "robotcollect", "boxonce", "pausemenu", "creaturesfar", "join",
             "boxjoin", "avatar", "emotepad", "boxes", "robotbox", "tool", "robotcarry", "flight", "drops", "buysellpoint", "fieldsettle",
             "toughness", "creatures", "elevator", "chat", "pad", "beacon", "expansion", "purchases", "carrots", "badnet", "pause",
             "elevatorjoin", "blastpickup", "popup"],
     "one": ["menu", "ownbody", "lang"],  # menu needs a save that is still empty
-    "three": ["looks", "trio", "lever"],  # looks: dressed as they started
+    "three": ["looks", "trio", "lever", "holdthree"],  # looks: dressed as they started
 }
 # One after the other in the same world: they leave nothing that bothers the next of them, and don't mind what was there before. Any other
 # test gets a fresh one, and so does each of these after one that failed.

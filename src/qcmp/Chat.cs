@@ -92,6 +92,7 @@ internal static unsafe class Chat
 
     private static Net? _watched;
     private static readonly Dictionary<byte, string> _known = new();
+    private static readonly HashSet<byte> _away = new(); // of those: no connection just now
     private static bool _wasConnected, _hinted;
 
     /// <summary>Every frame: turns changes in the player list into chat lines.</summary>
@@ -102,12 +103,13 @@ internal static unsafe class Chat
         {
             _watched = net;
             _known.Clear();
+            _away.Clear();
             _wasConnected = false;
             _hinted = false;
             if (net == null) { Close(); return; }
         }
         if (net == null) return;
-        if (!net.Connected)
+        if (!net.InTouch)
         {
             // Keep the list as it was: when we're back, only real changes are news.
             if (_wasConnected && !net.IsHost)
@@ -126,10 +128,14 @@ internal static unsafe class Chat
             _known[p.Id] = p.Name;
             if (isNew && !first) Notice(Trf($"{p.Name} joined the game."));
         }
+        foreach (var (id, name) in _known)
+            if (net.Peers.TryGetValue(id, out var p) && (p.Away ? _away.Add(id) : _away.Remove(id)))
+                Notice(p.Away ? Trf($"{name} has lost the connection. If it comes back soon, they play on.") : Trf($"{name} is back."));
         foreach (var id in _known.Keys.Where(id => !net.Peers.ContainsKey(id)).ToList())
         {
             Notice(Trf($"{_known[id]} left the game."));
             _known.Remove(id);
+            _away.Remove(id);
         }
     }
 

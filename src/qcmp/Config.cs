@@ -68,6 +68,7 @@ internal sealed class Config
     public int WindowWidth, WindowHeight; // force windowed mode at this size (testing), 0 = leave alone
     public bool SkipIntro;                // a new game starts without its intro
     public int TimeoutSec = 15;           // silence after which another player (or the host) counts as gone
+    public int HoldSec = 120;             // how long the place of one who was in the world is kept all the same, 0 = not at all
     public float[] Options = Option.Defaults(); // the panel's Options, in the order of Option.All
     public int EmoteKey = 'B';          // the key that opens the emote wheel, as a virtual-key code
     public int EmoteButton;             // the same on a controller: which of EmoteButtons, -1 = none
@@ -84,7 +85,7 @@ internal sealed class Config
             foreach (var line in File.ReadAllLines(ini))
                 if (ParseLine(line) is var (key, from, to)) values[key] = line[from..to];
         }
-        foreach (var key in new[] { "role", "host", "port", "control_port", "name", "send_rate", "tag", "window", "save_dir", "join", "timeout", "save_all", "emote_key", "emote_button", "look", "skip_intro", "password" }
+        foreach (var key in new[] { "role", "host", "port", "control_port", "name", "send_rate", "tag", "window", "save_dir", "join", "timeout", "hold", "save_all", "emote_key", "emote_button", "look", "skip_intro", "password" }
                      .Concat(Option.All.Select(o => o.Key)))
         {
             var env = Environment.GetEnvironmentVariable("QCMP_" + key.ToUpperInvariant());
@@ -109,6 +110,7 @@ internal sealed class Config
         if (values.TryGetValue("send_rate", out v) && int.TryParse(v, out i) && i > 0) c.SendRateHz = i;
         if (values.TryGetValue("tag", out v)) c.Tag = v;
         if (values.TryGetValue("timeout", out v) && int.TryParse(v, out i) && i >= 2) c.TimeoutSec = i;
+        if (values.TryGetValue("hold", out v) && int.TryParse(v, out i) && i is >= 0 and <= 600) c.HoldSec = i;
         if (values.TryGetValue("save_dir", out v) && v.Length > 0) { c.SaveDir = v; c.SaveDirSet = c.SaveAll = true; }
         // save_all = 0: save_dir only takes the world (as for a client in a friend's world); used by the tests.
         if (values.TryGetValue("save_all", out v) && v is "0" or "off" or "false") c.SaveAll = false;
@@ -200,5 +202,5 @@ internal sealed class Config
     }
 
     public override string ToString() =>
-        $"role={Role} host={HostAddress} port={Port} control_port={ControlPort} name={Name} send_rate={SendRateHz} save_dir={SaveDir} join={AutoJoin} timeout={TimeoutSec}s";
+        $"role={Role} host={HostAddress} port={Port} control_port={ControlPort} name={Name} send_rate={SendRateHz} save_dir={SaveDir} join={AutoJoin} timeout={TimeoutSec}s hold={HoldSec}s";
 }

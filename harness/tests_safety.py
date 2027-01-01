@@ -201,6 +201,164 @@ def _reconnect_shared() -> bool:
     return bool(ok)
 
 
+def _line(up: bool, *ctls) -> None:
+    """Nothing gets out of these games any more, or it does again."""
+    for ctl in ctls:
+        ctl.call("tune", sim_kbps=0 if up else 100_000, sim_loss=0 if up else 1)
+
+
+def test_hold(keep: bool = False) -> bool:
+    """No connection for 20 and 60 s, and both games go on in the same world: no main menu, nothing is loaded. What both did meanwhile is there
+    for both, also what both bought, and the host's save has it. After longer than the place is kept, the world is loaded again."""
+    import tests
+    from tests import _carrots_converge, _inv, _objects, _peer, _reset, _tune, _wait
+    from tests_twice import _changed, _settled, _stuff
+    ok = True
+    hp = cp = h = c = None
+    try:
+        hp, h = tests._start_host(fresh=True)
+        cp, c = tests._start_client()
+        me, mine = h.call("state")["player"]["pos"], _net(c)["my_id"]
+        for ctl in (h, c):
+            _tune(ctl, timeout=4, hold=120)
+            ctl.call("add_key", amount=3)
+        h.call("earn", amount=200_000)
+        ok &= _settled(h, c, "earning")
+        gates = sorted((g for g in h.call("list", kind="gate")["items"] if not g["unlocked"]), key=lambda g: tests._dist(g["pos"], me))
+        slots = [s for s in h.call("slots")["items"] if not s["purchased"]]
+        was = _net(c)["reconnects"]
+        opened = lambda ctl, g: g["id"] in _objects(ctl)["gates_unlocked"]
+        stored = lambda: h.call("players")["players"][_inv(c)["player_id"]]
+
+        def cut() -> float:
+            nonlocal ok
+            t0 = time.time()
+            _line(False, h, c)
+            c.wait_for(lambda s: s["net"]["away"], "the client notices", timeout=30)
+            there = _wait(lambda: (p := _peer(h.call("state"), mine)) and p["away"] and p, 30)
+            ok &= _check(bool(there) and not there["in_game"], "the host keeps its place, and shows nobody there")
+            ok &= _check(_in_gameplay(c.call("state")), "the client plays on")
+            return t0
+
+        def back(t0: float, seconds: float) -> None:
+            nonlocal ok
+            time.sleep(max(0, t0 + seconds - time.time()))
+            _line(True, h, c)
+            seen = []
+            end = time.time() + 15
+            while time.time() < end:
+                seen.append(c.call("state"))
+                if not seen[-1]["net"]["lost"] and (p := _peer(h.call("state"), mine)) and p["in_game"]:
+                    break
+                time.sleep(0.2)
+            ok &= _check(time.time() < end, f"after {seconds} s they have each other again")
+            ok &= _settled(h, c, f"{seconds} s without a connection")
+            ok &= _check(all(_in_gameplay(s) for s in [*seen, c.call("state")]) and _net(c)["reconnects"] == was, "no main menu, and no world was loaded")
+
+        # 1. Each does something of its own, and the host saves.
+        hs, cs, coins, bag = _stuff(h), _stuff(c), _world(h)["coins"], _inv(c)["carrots"]
+        t0 = cut()
+        c.call("earn", amount=7)
+        h.call("earn", amount=11)
+        c.call("collect", field=35, amount=4)
+        c.call("interact", kind="gate", id=gates[0]["id"])
+        h.call("interact", kind="gate", id=gates[1]["id"])
+        time.sleep(1)
+        ok &= _check(opened(c, gates[0]) and not opened(h, gates[0]) and opened(h, gates[1]) and not opened(c, gates[1]), "neither hears of the other")
+        h.call("save")
+        back(t0, 20)
+        ok &= _check(all(opened(ctl, g) for ctl in (h, c) for g in gates[:2]), "both gates are open for both")
+        ok &= _check(abs(_world(h)["coins"] - coins - 18) < 0.01, f"both got their coins once: {coins} -> {_world(h)['coins']}")
+        ok &= _changed("20 s", "the host", hs, _stuff(h), keys=-1)
+        ok &= _changed("20 s", "the client", cs, _stuff(c), keys=-1)
+        ok &= _check(_inv(c)["carrots"] == bag + 4 and bool(_wait(lambda: stored()["carrots"] == bag + 4 and stored()["keys"] == _stuff(c)["keys"])),
+                     f"the client has its 4 carrots, and the host's copy too: {stored()['carrots']}")
+        ok &= _carrots_converge(h, c, "after 20 s")
+
+        # 2. Both open the same gate and buy the same tool.
+        hs, cs, hw, cw = _stuff(h), _stuff(c), _world(h), _world(c)
+        t0 = cut()
+        for ctl in (c, h):  # the client first: the host's counts all the same
+            ctl.call("interact", kind="gate", id=gates[2]["id"])
+            ctl.call("buy_tool", tool=slots[0]["tool"])
+            time.sleep(3)
+        back(t0, 60)
+        price, paid = _world(h)["coins_paid"] - hw["coins_paid"], hw["coins"] - _world(h)["coins"]
+        ok &= _check(all(opened(ctl, gates[2]) and slots[0]["tool"] in _objects(ctl)["tools_unlocked"] for ctl in (h, c)), "both have the gate and the tool")
+        ok &= _check(price > 0 and abs(paid - price) < 0.01, f"the tool was paid once: {paid} coins gone for a price of {price}")
+        ok &= _check(_world(c)["payments_returned"] == cw["payments_returned"] + 2, "the client took back what it paid for both")
+        ok &= _changed("60 s", "the host", hs, _stuff(h), keys=-1)
+        ok &= _changed("60 s", "the client", cs, _stuff(c))
+        ok &= _carrots_converge(h, c, "after 60 s")
+
+        # 3. Longer than the place is kept: the way it was before.
+        for ctl in (h, c):
+            _tune(ctl, hold=8)
+        t0 = cut()
+        ok &= _check(bool(_wait(lambda: not _net(h)["peers"] and not _net(c)["connected"], 30)), "both give it up")
+        _line(True, h, c)
+        tests._comes_back(c, was)
+        ok &= _converge(h, c, lambda w: w.get("coins"), "wallet after the world was loaded again", timeout=10)
+        for tag, proc in (("host", hp), ("client", cp)):
+            winshot.capture_png(winshot.main_window(proc.pid), str(qc.RUNS / tag / "hold.png"))
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e}")
+        ok = False
+    finally:
+        for ctl in (h, c):
+            if ctl is not None and tests.SHARED:
+                _reset(ctl)
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
+
+
+def test_holdthree(keep: bool = False) -> bool:
+    """Two of three have no connection at the same time, for 25 and 35 s. All three play on, and everything is the same afterwards."""
+    from tests import _carrots_converge, _tune, _wait
+    from tests_expansion import _start_three
+    ok = True
+    ctls = []
+    try:
+        h, a, b = ctls = [ctl for _, _, ctl in _start_three()]
+        for ctl in ctls:
+            _tune(ctl, hold=120)
+        was = [_net(ctl)["reconnects"] for ctl in (a, b)]
+        coins = _world(h)["coins"]
+        t0 = time.time()
+        _line(False, a)
+        time.sleep(3)
+        _line(False, b)
+        ok &= _check(bool(_wait(lambda: sum(p["away"] for p in _net(h)["peers"]) == 2, 30)), "the host keeps both places")
+        ok &= _check(bool(_wait(lambda: _net(a)["away"] and _net(b)["away"], 30)), "both play on")
+        for ctl, amount in ((h, 1), (a, 10), (b, 100)):
+            ctl.call("earn", amount=amount)
+        a.call("collect", field=35, amount=3)
+        time.sleep(max(0, t0 + 25 - time.time()))
+        _line(True, a)
+        ok &= _check(bool(_wait(lambda: not _net(a)["lost"] and sum(p["away"] for p in _net(a)["peers"]) == 1, 15)), "the first is back, and knows that the other one isn't")
+        time.sleep(max(0, t0 + 35 - time.time()))
+        _line(True, b)
+        for ctl in ctls:
+            ctl.wait_for(lambda s: sum(p["in_game"] for p in s["net"]["peers"]) == 2, "sees the two others", timeout=30)
+        same = _wait(lambda: len({round(_world(ctl)["coins"], 2) for ctl in ctls}) == 1 and abs(_world(h)["coins"] - coins - 111) < 0.01, 10)
+        ok &= _check(bool(same), f"everyone's coins once, for everyone: {coins} -> {[_world(ctl)['coins'] for ctl in ctls]}")
+        for ctl in (a, b):
+            ok &= _carrots_converge(h, ctl, "after the break")
+        ok &= _check([_net(ctl)["reconnects"] for ctl in (a, b)] == was, "no world was loaded again")
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e}")
+        ok = False
+    finally:
+        for ctl in ctls:
+            _tune(ctl, hold=0, sim_kbps=0, sim_loss=0)
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
+
+
 def _mod_log(tag: str) -> str:
     return "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in (qc.RUNS / tag).glob("qcmp-*.log"))
 

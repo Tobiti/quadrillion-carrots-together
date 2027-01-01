@@ -133,7 +133,7 @@ internal static unsafe partial class Sync
     private static void ShowFieldPropeller(int fid, Vec3 pos)
     {
         var p = FieldPropeller(fid);
-        if (p == 0) { Log.Warn($"propeller of field {fid} not here to put down"); return; }
+        if (p == 0 || *(byte*)(p + _propInstalledOff) != 0) { Log.Warn($"propeller of field {fid} not here to put down"); return; }
         Unity.SetActive(Unity.ComponentGameObject(p), true);
         var t = Unity.ComponentTransform(p);
         Unity.SetParent(t, 0, true);
@@ -373,6 +373,21 @@ internal static unsafe partial class Sync
             {
                 int fid = r.ReadInt32(); byte by = r.ReadByte();
                 var pos = r.ReadVec();
+                if (net.IsHost && _propCarrier.GetValueOrDefault(fid, Nobody) is var has && has != by)
+                {
+                    // Put down by someone who was away, and we have let go of it for them: where it is since then stands, for everyone.
+                    if (has != Nobody) SendFromHost(Ev.PropTaken, w => { w.Write(fid); w.Write(has); });
+                    else if (FieldPropeller(fid) is not 0 and var lies && *(byte*)(lies + _propInstalledOff) == 0)
+                        SendFromHost(Ev.PropPlaced, w => { w.Write(fid); w.Write(MyId); w.WriteVec(Unity.GetPosition(Unity.ComponentTransform(lies))); });
+                    return true;
+                }
+                if (by != MyId && CarriedPropeller() is not 0 and var mine && mine == FieldPropeller(fid))
+                {
+                    if (by != 0) return true; // the host's word on it follows
+                    // We were away, and the host let go of it for us.
+                    *(nint*)(Inventory() + _invCarriedPropOff) = 0;
+                    Il2Cpp.Free(_myPropHandle); _myPropHandle = 0; _myPropField = -1;
+                }
                 _propAway.Remove(fid);
                 if (net.IsHost) _propCarrier.Remove(fid);
                 if (by == MyId) return true;

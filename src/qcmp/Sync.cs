@@ -108,6 +108,7 @@ internal static unsafe partial class Sync
         net.ShouldRelay = p => Messages.Event(p[0]) is { Way: Way.Everyone };
         net.OnStream = OnStream;
         net.OnReconnected = OnHostReconnected;
+        net.InItsWorld = () => Mod.AutoJoin && _join == JoinState.Idle && !_resync && JoinStatus == "joined";
         Emotes.Start(net);
     }
 
@@ -269,7 +270,7 @@ internal static unsafe partial class Sync
         By.Flight => ApplyFlightEvent(kind, r),
         By.Loot => ApplyLootEvent(origin, kind, r),
         By.Boxes => ApplyBoxEvent(origin, kind, r),
-        By.Robots => ApplyRobotEvent(kind, r),
+        By.Robots => ApplyRobotEvent(origin, kind, r),
         By.Elevators => ApplyElevatorEvent(kind, r),
         By.Propellers => ApplyPropellerEvent(kind, r),
         By.Beacons => ApplyBeaconEvent(origin, kind, r),
@@ -438,6 +439,7 @@ internal static unsafe partial class Sync
                     {
                         case "auto_join": Mod.AutoJoin = prop.Value.GetBoolean(); break;
                         case "timeout": Net.TimeoutMs = (int)(prop.Value.GetDouble() * 1000); break;
+                        case "hold": Net.HoldMs = (int)(prop.Value.GetDouble() * 1000); break;
                         case "field_settle": StuckFieldSeconds = prop.Value.GetSingle(); break;
                         case "field_settle_big": BigGapSeconds = prop.Value.GetSingle(); break;
                         case "sim_kbps": UdpTransport.SimKbps = prop.Value.GetDouble(); break;
