@@ -115,11 +115,17 @@ needs a second Steam account, so that part is tested with a friend). `python har
 shared wallet, carrot digging, real mouse pulling, join-in-progress, gates/chests/upgrades, the other world objects (`test interactables`),
 per-player inventories (rejoin, host quitting) and buying tools/upgrades and taking field keys,
 flying carrots (`test flight`), carrot boxes (`test boxes`, `test boxjoin`), robots (`test robots`) and mandragoras (`test creatures`). Logs and screenshots go to `runs/`.
-`python harness/qc.py suite` builds, deploys and runs them all in about an hour. With `--groups 2` two groups of them run side by side
-with two games each, which should take about 35 minutes: the second has its own ports and `runs/group2`, and does without the keys, the mouse and the
-settings. A new test that needs one of those goes into `ONLY_ONE` in harness/qc.py, one with three games into `THREE_GAMES`. To press a
+`python harness/qc.py suite` builds, deploys and runs them all in less than an hour. With `--groups 2` two groups of them run side by side
+with two games each, which should take about half an hour: the second has its own ports and `runs/group2`, and does without the keys, the mouse and the
+settings. A new test that needs one of those goes into `ONLY_ONE` in harness/qc.py. To press a
 button or to walk no test needs them: `harness/pad.py` does so by controller, whatever window is in front. Real keys, clicks and typing are left
-to `chat`, `menu`, `ipjoin`, `door` and, for the tools, `tool`. Two groups take
+to `chat`, `menu`, `pausemenu`, `ipjoin`, `door` and, for the tools, `tool`.
+A game takes long to start, so the tests take turns with those that run (`SHARED` in harness/qc.py): one list for two players, one for a single big
+window, one for three players. A new test goes into one of these, about where its length belongs, as whichever group is free takes the next one. It
+starts with `start_pair()`, `_start_host()`, `two_players()`, `one_game()` or `three_games()` (harness/tests.py), which bring the games into the
+state of a fresh start: the main menu, the session of any role and port (`as_started`), the options and test knobs. Counters go on, so compare with what
+they were before. Only a crash, or something that is read when the game starts, needs `restart_host()` or an own start (`OWN_LAUNCH_TESTS`). Each test gets a
+fresh world, except for those in `SAME_WORLD`, which go on in that of the one before. Two groups take
 16 GB of free memory and may make Windows enlarge the page file; with less, all runs one after the other. A test that failed runs
 once more by itself at the end (not with `--once`, nor if more than five failed). If it gets through then, the summary says `only at the second
 attempt`: it isn't counted as passed, and the run has failed. Logs and pictures of the first attempt are in its `first-attempt`.
@@ -129,8 +135,8 @@ result, and the last line of the summary counts those tests. After a run of all 
 got from another (`NEVER CAME`): every game counts them (`{"cmd":"heard"}`) and is asked before it is closed.
 A run first looks whether what its tests need is there (`_prepare` in harness/qc.py): the example mods are built, without a setup or with
 mods of your own in the game's `QCMP\mods` it stops at once.
-`test reconnect` crashes and restarts the host, freezes the client and stops hosting; `test safety` checks bad
-settings and the mod switched off; `test install` deploys and undeploys into a scratch folder and checks the zip; `test setup` installs, updates and
+`test reconnect` crashes and restarts the host, freezes the client and stops hosting; `test badnet` hosts on a port that is taken and joins a host
+that there isn't; `test safety` checks a bad role and the mod switched off; `test install` deploys and undeploys into a scratch folder and checks the zip; `test setup` installs, updates and
 uninstalls with QCMP-Setup.exe in a scratch folder, `test setupover` does so over other versions of the mod and with releases that are of no use.
 `test setupgame` has the setup started as by the game's **Update now**, and `test update` presses that in the game, with a friend connected.
 `dotnet run -c Release --project harness/updatecheck` checks without the game what it makes of every kind of answer, file and redirect. None of them asks GitHub.

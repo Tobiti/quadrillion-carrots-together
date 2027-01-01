@@ -591,6 +591,7 @@ public static unsafe class Mod
                 w.WriteNumber("frame", Unity.FrameCount);
                 w.WriteNumber("time", Unity.RealTime);
                 w.WriteString("scene", _scene);
+                w.WriteBoolean("busy", _scene != Unity.ActiveSceneName() || Sync.Busy(_scene == "Menu"));
                 WritePlayer(w);
                 if (_net != null)
                 {

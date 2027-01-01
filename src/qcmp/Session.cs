@@ -510,6 +510,15 @@ internal static class Session
             case "mp_leave": Leave(); break;
             case "mp_invite": Invite(); break;
             case "mp_host_ip": HostByIp(); break;
+            case "mp_start":
+                // {"cmd":"mp_start","role":"steam","port":1234,"host":"127.0.0.1"}: as if the game had just started with these in qcmp.ini
+                // and no password, so that the tests needn't start it for that.
+                Leave();
+                (LastError, HostName, _lastAddress) = ("", "", ""); // the last one is read from its file again
+                (_cfg.Role, _cfg.Port) = (req.GetProperty("role").GetString()!, req.GetProperty("port").GetInt32());
+                (_cfg.HostAddress, _cfg.Password) = (req.GetProperty("host").GetString()!, "");
+                Init(_cfg, _modDir);
+                break;
             case "mp_join_ip": JoinByIp(req.GetProperty("address").GetString() ?? ""); break;
             case "mp_type_address":
             case "mp_type_password":

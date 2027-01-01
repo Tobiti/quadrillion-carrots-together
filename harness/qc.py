@@ -417,7 +417,7 @@ class Ctl:
         line, self.buf = self.buf.split(b"\n", 1)
         return json.loads(line)
 
-    def wait_for(self, pred, what: str, timeout: float = 60.0, interval: float = 0.5) -> dict:
+    def wait_for(self, pred, what: str, timeout: float = 60.0, interval: float = 0.2) -> dict:
         deadline = time.time() + timeout
         last = None
         while time.time() < deadline:
@@ -516,33 +516,51 @@ def _common_lock_path() -> str:
 
 # ---------------------------------------------------------------- whole suite
 
-# One host and one client are launched once and every test in SHARED_TESTS runs on them, each from a fresh world
-# (tests.py, QC_SHARED=1). OWN_LAUNCH_TESTS start the game with broken settings, so they launch their own copies
-# afterwards; OFFLINE_TESTS need no game at all.
-SHARED_TESTS = ["presence", "economy", "carrots", "carrotcheck", "tool", "join", "world", "popup", "interactables", "paytwice", "avatar", "inventory",
-                "purchases", "flight", "boxes", "boxjoin", "boxonce", "robots", "robotcarry", "robotcollect", "propeller", "beacon",
-                "elevator", "elevatorjoin", "hatch", "explosion", "blastpickup", "buysellpoint", "drops", "fieldsettle", "settlebig", "pause",
-                "robotbox", "creatures", "creaturesfar", "expansion", "objectives", "boss", "bossloot", "chat", "tweaks", "emotes", "emotepad", "bigjoin", "pad", "reconnect"]  # reconnect stops the hosting: keep it last
-OWN_LAUNCH_TESTS = ["trio", "safety", "ipjoin", "door", "menu", "looks", "toughness", "ownbody", "mods", "modemotes", "content", "worlds", "lever", "race", "handover", "robotrest", "alone", "friendhosts", "soldonce", "takenonce", "lastpickup", "bossjoin", "copies", "update", "lang"]
-OFFLINE_TESTS = ["install", "setup", "setupover", "setupgame"]
-GAME_TESTS = SHARED_TESTS + OWN_LAUNCH_TESTS
+# Tests take turns with the same games, which are started once, and begin in a fresh world. What a game has after a start with other settings
+# they can have without one: as_started in tests.py. "two": a host and a client. "one": one big window. "three": three small ones.
+# The longest first, so that two groups end together (groups.Rest); but those that start a game on the way not at the very beginning.
+SHARED = {
+    "two": ["carrotcheck", "takenonce", "alone", "inventory", "boss", "bossloot", "settlebig", "copies", "bossjoin", "soldonce", "lastpickup",
+            "presence", "tweaks", "economy", "hatch", "world", "explosion",  # SAME_WORLD
+            "paytwice", "emotes", "update", "door", "propeller", "interactables", "worlds", "race", "robotrest", "handover", "robots",
+            "friendhosts", "objectives", "ipjoin", "reconnect", "bigjoin", "robotcollect", "boxonce", "pausemenu", "creaturesfar", "join",
+            "boxjoin", "avatar", "emotepad", "boxes", "robotbox", "tool", "robotcarry", "flight", "drops", "buysellpoint", "fieldsettle",
+            "toughness", "creatures", "elevator", "chat", "pad", "beacon", "expansion", "purchases", "carrots", "badnet", "pause",
+            "elevatorjoin", "blastpickup", "popup"],
+    "one": ["menu", "ownbody", "lang"],  # menu needs a save that is still empty
+    "three": ["looks", "trio", "lever"],  # looks: dressed as they started
+}
+# One after the other in the same world: they leave nothing that bothers the next of them, and don't mind what was there before. Any other
+# test gets a fresh one, and so does each of these after one that failed.
+SAME_WORLD = ["presence", "tweaks", "economy", "hatch", "world", "explosion"]
+# These have their own: a role that there isn't or that turns the mod off, and mods, which are only read when the game starts.
+OWN_LAUNCH_TESTS = ["safety", "mods", "modemotes", "content"]
+OFFLINE_TESTS = ["install", "setup", "setupover", "setupgame"]  # no game at all
+GAME_TESTS = OWN_LAUNCH_TESTS + SHARED["two"] + SHARED["one"] + SHARED["three"]
 
 # For two groups. These use what there is only once: real keys and mouse, the window in front, qcmp.ini, the mods folder or Steam.
 # A new test that does belongs here. Most don't have to: pad.py plays with a controller.
-ONLY_ONE = {"tool", "chat", "ipjoin", "door", "menu", "lang", "ownbody", "mods", "modemotes", "content", "steam", "pad"}
-THREE_GAMES = {"trio", "lever", "looks"}  # with two more beside them the memory wouldn't do
-SECOND_GROUP = {"robotrest"}  # of OWN_LAUNCH_TESTS, so that both groups take about as long
+ONLY_ONE = {"tool", "chat", "ipjoin", "door", "menu", "pausemenu", "looks", "lang", "ownbody", "mods", "modemotes", "content", "steam", "pad"}
 
 
-def in_groups(names: list[str]) -> tuple[list, list, list]:
-    """Who takes which: the first group, the second, and what runs alone after both."""
-    return groups.split(names, SHARED_TESTS, ONLY_ONE, SECOND_GROUP, THREE_GAMES | set(OFFLINE_TESTS))
+def in_groups(names: list[str]) -> list[tuple[list, list, list]]:
+    """Two rounds, each with the tests of the first group, those of the second, and the rest, of which each takes what comes next. The
+    first group has all that is ONLY_ONE, or they would wait for each other. Three games and one are as many as two pairs: more don't fit
+    into the memory. SAME_WORLD is one of the rest."""
+    of = lambda tests: [n for n in names if n in tests]
+    left = [n for n in of(SHARED["two"]) if n not in ONLY_ONE]
+    if same := [n for n in left if n in SAME_WORLD]:
+        left = [" ".join(same) if n == same[0] else n for n in left if n not in same[1:]]
+    two, three, late = of(SHARED["two"]), of(SHARED["three"]), of(OFFLINE_TESTS) + of(SHARED["one"])
+    own = [n for n in names if n not in two + three + late]
+    return [(own + [n for n in two if n in ONLY_ONE], [], left), (late, three, [])]
 
 
-def _run_tests(names: list[str] | None, log: Path, group: int = 0, saves_copy: Path | None = None) -> int:
+def _run_tests(names: list[str], log: Path, group: int = 0, saves_copy: Path | None = None, rest: Path | None = None) -> int:
     """These tests in one python process, which has the test lock from us. Everything goes to the log, what counts to the screen too."""
-    env = dict(os.environ, QC_LOCK_HELD="1", QC_SHARED="1", PYTHONUNBUFFERED="1", QC_GROUP=str(group), QC_SAVES_COPY=str(saves_copy or ""))
-    code = ("import sys, tests; sys.exit(0 if tests.test_all(names=" + repr(names) + ") else 1)")
+    env = dict(os.environ, QC_LOCK_HELD="1", PYTHONUNBUFFERED="1", QC_GROUP=str(group), QC_SAVES_COPY=str(saves_copy or ""))
+    more = f"groups.Rest(groups.Path({str(rest)!r}))" if rest else "()"
+    code = f"import sys, groups, tests; sys.exit(0 if tests.test_all(names={names!r}, more={more}) else 1)"
     with open(log, "w", encoding="utf-8") as f:
         proc = subprocess.Popen([sys.executable, "-c", code], cwd=str(Path(__file__).parent), env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
@@ -556,19 +574,32 @@ def _run_tests(names: list[str] | None, log: Path, group: int = 0, saves_copy: P
 
 
 def _in_groups(names: list[str], out: Path) -> int | None:
-    """Two groups side by side, then the tests that want the PC for themselves. None: not now, or not worth it."""
-    first, second, last = in_groups(names)
-    why = groups.too_little_memory(4) if first and second else "nothing to do side by side"
+    """Two groups side by side. None: not now, or not worth it."""
+    rounds = in_groups(names)
+    at_once = any(bool(first) + bool(second) + len(rest) > 1 for first, second, rest in rounds)
+    why = groups.too_little_memory(4) if at_once else "nothing to do side by side"
     if why:
         print(f"one test after the other: {why}")
         return None
-    print(f"group 1: {' '.join(first)}\ngroup 2: {' '.join(second)}\nafterwards: {' '.join(last) or '-'}", flush=True)
     copy = realsaves.make_copy(RUNS / "real-save-backups")  # one for all: a group that starts later mustn't take a damaged save for the real one
-    logs = [out / f"console-{n}.log" for n in (1, 2, 3)]
-    with ThreadPoolExecutor(2) as pool:
-        codes = list(pool.map(lambda n: _run_tests((first, second)[n - 1], logs[n - 1], n, copy), (1, 2)))
-    if last and not (copy / realsaves.CHANGED).exists():
-        codes.append(_run_tests(last, logs[2], 0, copy))
+    logs, codes = [], []
+    for n, (*own, rest) in enumerate(rounds, 1):
+        if not any(own) and not rest or (copy / realsaves.CHANGED).exists():
+            continue
+        print(f"round {n}, group 1: {' '.join(own[0]) or '-'}\ngroup 2: {' '.join(own[1]) or '-'}\nand then whoever is free: {' '.join(rest) or '-'}", flush=True)
+        left, began = out / f"left-{n}.txt", time.time()
+        left.write_text("\n".join(rest))
+
+        def run(group: int) -> int:
+            if not own[group - 1] and not rest:
+                return 0
+            code = _run_tests(own[group - 1], out / f"console-{n}-{group}.log", group, copy, left)
+            print(f"round {n}: group {group} took {time.time() - began:.0f} s", flush=True)
+            return code
+
+        with ThreadPoolExecutor(2) as pool:
+            codes += pool.map(run, (1, 2))
+        logs += [out / f"console-{n}-{group}.log" for group in (1, 2)]
     # One log of all, for whoever reads console.log: one part after the other, not by the clock.
     (out / "console.log").write_text("".join(p.read_text(encoding="utf-8") for p in logs if p.exists()), encoding="utf-8")
     return max(codes)
@@ -629,15 +660,15 @@ def _once_more(names: list[str], out: Path, began: float) -> dict[str, str]:
 
 
 def suite(names: list[str] | None, build_first: bool, two_groups: bool = False, again: bool = True) -> bool:
-    """Build (optional), deploy once, then every test in one python process (or in two at a time): the game is launched once as
-    host and once as client for all the shared tests. Writes runs/suite-*/console.log and summary.txt. With nothing but
+    """Build (optional), deploy once, then every test in one python process (or in two at a time): most take turns with the same
+    games (SHARED). Writes runs/suite-*/console.log and summary.txt. With nothing but
     OFFLINE_TESTS the game's folder stays as it is. A test that failed runs once more at the end, and if it gets through then the
     summary says so, but the run has failed all the same."""
     began = time.time()
     out = RUNS / ("suite-" + time.strftime("%Y%m%d-%H%M%S"))
     out.mkdir(parents=True, exist_ok=True)
     names = names or GAME_TESTS + OFFLINE_TESTS
-    names = [n for n in GAME_TESTS + OFFLINE_TESTS if n in names] + [n for n in names if n not in GAME_TESTS + OFFLINE_TESTS]  # reconnect is the last of its kind
+    names = [n for n in GAME_TESTS + OFFLINE_TESTS if n in names] + [n for n in names if n not in GAME_TESTS + OFFLINE_TESTS]
     in_game = not set(names) <= set(OFFLINE_TESTS)
     if in_game:
         refuse_if_playing()

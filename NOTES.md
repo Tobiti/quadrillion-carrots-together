@@ -209,3 +209,16 @@ Read in the game's code:
 - After a button of a controller the game locks the mouse pointer in its menus too (`_canShowMouse`): a locked pointer doesn't mean
   that the player walks around. `IsActionMapRequested("Player")` does.
 - The release build lacks code it doesn't use, such as `InputControl.ReadValueAsObject`. `EvaluateMagnitude` of a stick's four sides is there.
+
+## From one world into another (2027-01-01)
+
+Read in the game's code and in logs of the tests, unless it says otherwise:
+- `StateService.IsTransitioning` is true from New Game, Continue or `LoadMenu` until the player can do something, which includes the intro and sitting
+  down on the chair. Meanwhile the game ignores the next such call without a word, and so does the main menu while `MenuScreen._checkingSaves` is set. The control
+  port's `state` has both as `busy`: the tests wait for that and no longer for a time that is long enough.
+- What is made while the scene `Intro` is the active one belongs to it and is gone with it. A host's mandragora that came up on the client in that
+  second stayed away for good, though the host went on sending it. (Concluded from one log, where it was spawned 58 ms after the intro began. Not
+  tried by itself, and why it wasn't made again isn't known.)
+- The boss of a player who leaves while it is stunned fights on, or goes home first if it is far from there (seen at 41 m, not at 18 and 33 m), and
+  waits until somebody comes into the arena.
+- Falling rafts are simulated by each game: the same one can burst in one and fall through the ground in the other.

@@ -328,12 +328,13 @@ def test_bigjoin(keep: bool = False) -> bool:
     try:
         hp, h = _start_host(fresh=True)
         h.call("tune", **SLOW_LINK)  # the host's uplink: what it sends goes through the slow relay
+        sent = h.call("state")["net"]["join"]["worlds_sent"]
         t0 = time.time()
         cp, c = _start_client()
         took = time.time() - t0
         j = h.call("state")["net"]["join"]
         _log(f"client joined in {took:.0f} s (incl. launch); host join stats {j}")
-        ok &= _check(j.get("worlds_sent", 0) >= 1, "the host sent the world once")
+        ok &= _check(j["worlds_sent"] > sent, "the host sent the world")
         ok &= _check(c.call("state")["net"]["join"]["status"] == "joined", "the client finished joining")
         prog = [l for l in _mod_log("host").splitlines() if "transfer" in l.lower() or "sending the world" in l]
         for line in prog[-6:]:

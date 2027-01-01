@@ -9,7 +9,7 @@ import time
 import langcheck
 import qc
 import winshot
-from tests import HOST_CTRL, _log, _new_game, _stand_up
+from tests import _log, _new_game, _stand_up, _tune, one_game
 
 TABS = ["Play", "Character", "Difficulty", "Options", "Mods"]
 
@@ -18,14 +18,12 @@ def test_lang(keep: bool = False) -> bool:
     # QC_LANG_WHEEL=1: only the wheel (a minute less)
     wheel_only = os.environ.get("QC_LANG_WHEEL") == "1"
     ok = langcheck.main() == 0
-    qc.kill_all()
-    time.sleep(1)
     out = qc.RUNS / "lang"
     out.mkdir(parents=True, exist_ok=True)
     first = None
     try:
-        p = qc.launch("host", HOST_CTRL, "lang", width=1280, height=720, extra_env={"QCMP_LANG": "", "QCMP_ROLE": "steam"})
-        h = qc.Ctl(HOST_CTRL).connect(120)
+        p, h = one_game("steam")
+        _tune(h, lang="")  # the game's
         s = h.wait_for(lambda s: (s.get("mp") or {}).get("panel_visible"), "main menu", timeout=120)
         time.sleep(4)
         first = h.call("state")["mp"]["language"]

@@ -1,4 +1,4 @@
-"""Two groups of tests at the same time, each with its own games (qc.py suite --groups 2).
+"""Two groups of tests at the same time, each with its own games (qc.py suite --groups 2; who does what: in_groups there).
 
 Every group is a process of its own. What there would be twice, the second group has under other numbers: control and network
 ports, and runs/group2 for logs and saves. What there is only once on a PC, they take in turns (Turn): starting and counting
@@ -115,12 +115,18 @@ def room_for_a_game(timeout: float = 120) -> None:
         time.sleep(1)
 
 
-def split(names: list[str], shared: list[str], only_one: set[str], second_too: set[str], after: set[str]) -> tuple[list, list, list]:
-    """The tests of the first group, of the second, and those that come when both are done. The second has what needs nothing there
-    is only once; the first begins with what does, so that it's over when the second starts games again."""
-    last = [n for n in names if n in after]
-    second = [n for n in names if n not in after and n not in only_one and (n in shared or n in second_too)]
-    first = [n for n in names if n not in last and n not in second]
-    first.sort(key=lambda n: (n not in shared, n not in only_one))  # the shared games are closed after the last of shared
-    second.sort(key=lambda n: n not in shared)
-    return first, second, last
+class Rest:
+    """Tests that either group can do: each takes the next line whenever it is done with the one before, so both end at about the same
+    time. Tests in one line are for the same group. The file has what nobody took yet."""
+
+    def __init__(self, file: Path):
+        self.file, self.turn = file, Turn("rest")
+
+    def __iter__(self):
+        while True:
+            with self.turn:
+                line, _, left = self.file.read_text().partition("\n")
+                self.file.write_text(left)
+            if not line:
+                return
+            yield from line.split()

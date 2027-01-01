@@ -931,6 +931,8 @@ internal static unsafe partial class Sync
     {
         if (cmd is not ("boss" or "boss_wake" or "boss_hit" or "boss_health" or "boss_stun")) return null;
         var boss = Boss();
+        (string, long)[] soFar = [("waves_felt", BossWavesFelt), ("carrots_out", BossCarrotsOut)]; // also at the main menu
+        foreach (var (name, n) in soFar) w.WriteNumber(name, n);
         if (boss == 0) { w.WriteString("error", "no boss in this world"); return false; }
         if (cmd == "boss_wake") // as when the last sell point holding it is bought
         {
@@ -968,8 +970,6 @@ internal static unsafe partial class Sync
         w.WriteNumber("hits_sent", BossHitsSent);
         w.WriteNumber("hits_taken", BossHitsTaken);
         w.WriteNumber("waves_sent", BossWavesSent);
-        w.WriteNumber("waves_felt", BossWavesFelt);
-        w.WriteNumber("carrots_out", BossCarrotsOut);
         if (*(nint*)(boss + _bossFieldOff) is not 0 and var field)
             w.WriteNumber("field_pulled", Il2Cpp.UnboxValue<int>(Il2Cpp.Invoke(_fieldGetPulled, field)));
         return true;

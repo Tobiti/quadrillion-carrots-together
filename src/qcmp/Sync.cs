@@ -449,6 +449,8 @@ internal static unsafe partial class Sync
                         case "hold_reports": HoldReports = prop.Value.GetBoolean(); break;
                         case "carrots_unreadable": UnreadableForTest = prop.Value.GetBoolean(); break;
                         case "save_slow_ms": Saves.SlowMs = prop.Value.GetInt32(); break;
+                        case "skip_intro": Intro.Skip = prop.Value.GetBoolean(); break;
+                        case "lang": Lang.Fixed = prop.Value.GetString()!; break;
                     }
                 w.WriteBoolean("auto_join", Mod.AutoJoin);
                 w.WriteNumber("timeout_ms", Net.TimeoutMs);

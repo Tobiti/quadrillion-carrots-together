@@ -12,6 +12,8 @@ internal static unsafe class Intro
     private static nint _isBlockedOrig;
     private static int _buttonPressedOff, _skipPressedOff;
     private static bool _told;
+    /// <summary>For the tests ("tune"): one of them wants to see it.</summary>
+    public static bool Skip = true;
 
     public static void Init()
     {
@@ -28,7 +30,7 @@ internal static unsafe class Intro
     {
         try
         {
-            if (Unity.ActiveSceneName() == "Intro")
+            if (Skip && Unity.ActiveSceneName() == "Intro")
             {
                 if (!_told) Log.Info("skipping the intro (skip_intro)");
                 _told = true;

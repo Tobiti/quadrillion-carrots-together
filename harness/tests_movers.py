@@ -569,10 +569,12 @@ def test_creatures(keep: bool = False) -> bool:
             _log("FAIL: no creature the host drives shows up on the client")
             return False
         cid = min(shared, key=lambda i: _dist(hm[i]["pos"], tp))
+        scared = lambda: [x.call("entities", timeout_ms=15000)["screamers_shown"] for x in (h, c)]
+        had = scared()
         r = c.call("creature", id=cid, action="hit", damage=1)
         _log(f"client hits {cid[:8]}: {r}")
         time.sleep(1.5)
-        scares = [x.call("entities", timeout_ms=15000).get("screamers_shown") for x in (h, c)]
+        scares = [b - a for a, b in zip(had, scared())]
         on = c.call("entities", timeout_ms=15000)["screamer_on"]
         _log(f"the scare was shown to host, client: {scares} (the game has it turned {'on' if on else 'off'})")
         if scares != [0, 1 if on else 0]:

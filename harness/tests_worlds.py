@@ -2,14 +2,13 @@
 Control port only: no real keys or mouse."""
 from __future__ import annotations
 
-import shutil
 import time
 
 import qc
 import winshot
 from pad import Pad
-from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _all_landed, _dug, _sell_point, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
-                   _in_gameplay, _inv, _joined, _log, _mp, _new_game, _open_gates, _peer, _repaired, _skip, _sold, _start_client, _start_host, _to_menu, _tune, _wait, _world, start_pair)
+from tests import (_all_landed, _dug, _sell_point, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
+                   _in_gameplay, _inv, _joined, _log, _mp, _new_game, _open_gates, _peer, _repaired, _skip, _shared_reset, _sold, _start_client, _start_host, _to_menu, _tune, _wait, _world, start_pair, two_players)
 from tests_movers import _boxes, _flight, _robots
 from tests_safety import _mod_log
 
@@ -86,18 +85,9 @@ def test_worlds(keep: bool = False) -> bool:
     plays, and one who changes it with the lever for lost carrots: nothing from the wrong world reaches the host's save, and
     both end up in the host's world."""
     ok = True
-    qc.kill_all()
-    time.sleep(1)
-    for tag in ("host", "client"):
-        shutil.rmtree(qc.RUNS / tag, ignore_errors=True)
     try:
-        qc.launch("host", HOST_CTRL, "host", extra_env=SHARED_ENV)
-        time.sleep(2)
-        cp = qc.launch("client", CLIENT_CTRL, "client", extra_env=SHARED_ENV)
-        h, c = qc.Ctl(HOST_CTRL).connect(120), qc.Ctl(CLIENT_CTRL).connect(120)
-        winshot.move_window(winshot.main_window(cp.pid), 980, 40)
-        for name, ctl in (("host", h), ("client", c)):
-            ctl.wait_for(lambda s: s.get("scene") == "Menu", f"{name} main menu", timeout=120)
+        _, _, h, c = _shared_reset()
+        _tune(c, auto_join=True)
         c.wait_for(lambda s: (s.get("net") or {}).get("connected"), "client connected", timeout=30)
 
         # 1. The host is still at its menu; the friend gets bored and starts a game.
@@ -172,12 +162,9 @@ def test_lever(keep: bool = False) -> bool:
     from tests_expansion import _start_three
     from tests_safety import _suspend
     ok = True
-    ini = qc.GAME_DIR / "QCMP" / "qcmp.ini"
-    before = ini.read_bytes()
-    qc.kill_all()
     hung = []
     try:
-        (_, _, h), (_, first, a), (_, _, b) = _start_three("lever")
+        (_, _, h), (_, first, a), (_, _, b) = _start_three()
         ctls, friends = [h, a, b], [a, b]
         x, y, z = h.call("state")["player"]["pos"]
         net = lambda ctl: ctl.call("state")["net"]
@@ -307,13 +294,14 @@ def test_lever(keep: bool = False) -> bool:
             _suspend(pid, False)
         if not keep:
             qc.kill_all()
-        ini.write_bytes(before)
     _log("PASS" if ok else "FAIL")
     return bool(ok)
 
 
 def _sale_goes_on(h, c) -> bool:
     """A friend joins while the host is selling, and a sale takes a while: for them the carrots are sold once, too."""
+    went_on = lambda: _mod_log("client").count("sale(s) go on")
+    had = went_on()
     c.call("tune", auto_join=False)
     _to_menu(c, "client")
     point = next(s for s in h.call("list2", kind="sellpoint")["items"] if s["unlocked"])
@@ -334,7 +322,7 @@ def _sale_goes_on(h, c) -> bool:
     ok = _check(_inv(h)["carrots"] == 0, f"the host sold five carrots {sales} times meanwhile")
     c.wait_for(_joined, "client in the host's world", timeout=90)
     same = _wait(lambda: _sold(h) == now == _sold(c), 15)
-    ok &= _check("sale(s) go on" in _mod_log("client"), "some of the sales weren't done when the world was saved")
+    ok &= _check(went_on() > had, "some of the sales weren't done when the world was saved")
     return ok & _check(bool(same), f"sold: {now}, {_sold(h)} for the host, {_sold(c)} for the friend")
 
 
@@ -545,11 +533,13 @@ def test_alone(keep: bool = False) -> bool:
             for ctl in (h, c):
                 ctl.call("teleport", pos=[s["pos"][0] + 8, s["pos"][1] + 2, s["pos"][2] + 8])
             time.sleep(2)
+            sales = lambda: [{k: _robots(x)[1][k] for k in ("carrot_sales", "carrot_sales_blocked")} for x in (h, c)]
+            was = sales()
             for dx, dz in ((3, 0), (-3, 0), (0, 3), (0, -3)):
                 h.call("dig", pos=[s["pos"][0] + dx, s["pos"][1] - 0.3, s["pos"][2] + dz], radius=2.0, impulse=6)
                 time.sleep(1)
             _all_landed(h, c)
-            a, b = _robots(h)[1], _robots(c)[1]
+            a, b = ({k: now[k] - had[k] for k in now} for now, had in zip(sales(), was))
             _log(f"thrown at the sell point: sold by the host {a['carrot_sales']}, by the client {b['carrot_sales']}, refused there {b['carrot_sales_blocked']}")
             ok &= _check(a["carrot_sales"] > 0 and b["carrot_sales_blocked"] > 0, "carrots landed on it on both sides")
             ok &= _check(b["carrot_sales"] == 0, "the client's copies of the host's carrots aren't sold again")
@@ -608,20 +598,11 @@ def test_friendhosts(keep: bool = False) -> bool:
     knocked out is the new one's to sell now, and the old host can come in as a friend."""
     ok = True
     try:
-        env = {"QCMP_PORT": str(qc.IP_PORT), "QCMP_TIMEOUT": "8"}
-        games = []
-        for n, tag in enumerate(("oldhost", "newhost")):
-            shutil.rmtree(qc.RUNS / tag, ignore_errors=True)
-            proc = qc.launch("steam", HOST_CTRL + n, tag, extra_env=env)
-            games.append(qc.Ctl(HOST_CTRL + n))
-            winshot.move_window(winshot.main_window(proc.pid), 980 * n, 40)
-            time.sleep(2)
-        a, b = games
+        games = a, b = two_players()[2:]
         for ctl in games:
-            ctl.connect(120).wait_for(lambda s: s.get("scene") == "Menu", "main menu", timeout=120)
-        time.sleep(2)
+            _tune(ctl, timeout=8)
         a.call("mp_host_ip")
-        _new_game(a, "oldhost")
+        _new_game(a, "the old host")
         b.call("mp_join_ip", address="127.0.0.1")
         b.wait_for(_joined, "the friend in the host's world", timeout=120)
         time.sleep(3)
@@ -660,16 +641,21 @@ def test_friendhosts(keep: bool = False) -> bool:
         ok &= _check(bool(_wait(lambda: _mp(b).get("phase") == "Hosting", 10)) and _in_gameplay(b.call("state")), "and hosts it from there")
         ids = [i for i, w in zip(later, _where(b, name, later)) if w == "lying"]
         ok &= _check(len(ids) >= 4, f"{len(ids)} of the old host's carrots lie there")
-        was = counts()
-        _where(b, name, ids, at=over(ids))
-        time.sleep(4)
+        was, left = counts(), ids
+        for _ in range(4):
+            _where(b, name, left, at=over(left))
+            time.sleep(4)
+            left = [i for i, w in zip(left, _where(b, name, left)) if w == "lying"]
+            if not left:
+                break
+            _log(f"{len(left)} lie beside it: those again")
         now, gone = counts(), _where(b, name, ids).count("gone")
         diff = {k: round(now[k] - was[k], 3) for k in now}
         ok &= _check(gone == len(ids) and diff["refused"] == 0 and diff["sold here"] == diff["in the fields"] == gone and diff["coins"] > 0,
                      f"{gone} of {len(ids)} were sold: {diff}")
 
         # The old host comes in.
-        _to_menu(a, "oldhost")
+        _to_menu(a, "the old host")
         a.call("mp_join_ip", address="127.0.0.1")
         a.wait_for(_joined, "the old host in the new one's world", timeout=180)
         time.sleep(3)

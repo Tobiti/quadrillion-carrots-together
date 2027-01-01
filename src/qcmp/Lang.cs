@@ -17,8 +17,8 @@ internal static class Lang
     /// <summary>Goes up when the language changes: texts that are written once have to be written again.</summary>
     public static int Revision { get; private set; }
 
-    /// <summary>For the tests: this language, whatever the game's is.</summary>
-    public static readonly string Fixed = Environment.GetEnvironmentVariable("QCMP_LANG") ?? "";
+    /// <summary>For the tests: this language, whatever the game's is ("": the game's). They can change it ("tune").</summary>
+    public static string Fixed = Environment.GetEnvironmentVariable("QCMP_LANG") ?? "";
 
     public static string Tr(string english) => _texts?.GetValueOrDefault(english) ?? english;
 

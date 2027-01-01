@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import itertools
 import json
 import shutil
 import time
@@ -16,19 +17,24 @@ HOST_CTRL, CLIENT_CTRL = qc.CTRL, qc.CTRL + 1
 
 # ---------------------------------------------------------------- one host and one client for every test
 #
-# With QC_SHARED=1 (what `qc.py suite` and `test all` use) the game is launched once as host and once as client, and
-# every test starts from a fresh world: both go back to the main menu and start a new game (or the host starts one and
-# the client joins it). A player "leaving" is the client going back to the menu; a crash or a hung PC is the process
-# frozen for longer than the 4 s timeout. Tests never kill the shared games; only the suite does, at the end.
+# With `qc.py suite` and `test all` the game is launched once as host and once as client, and every test starts from a fresh
+# world: both go back to the main menu and start a new game (or the host starts one and the client joins it). Only those of
+# qc.SAME_WORLD go on in the world of the one before. A player "leaving" is the client going back to the menu; a crash or a hung
+# PC is the process frozen for longer than the 4 s timeout. Tests never kill the shared games. The few that need a game to start
+# anew (a crash, or what is only done at the start) use restart_host. Another role, port or host in qcmp.ini needs no start:
+# see as_started. Tests of what one player sees share one big game (one_game), those with three players three small ones.
 
 import os  # noqa: E402
 
-SHARED = os.environ.get("QC_SHARED") == "1"
-_S: dict = {}
+SHARED = False  # test_all sees to that
+_S: dict = {}  # the running games: hp, cp, h and c for two, which of qc.SHARED they are, and where the players stood at the start of their world
 _real_kill_all, _real_launch = qc.kill_all, qc.launch
 SHARED_ENV = {"QCMP_TIMEOUT": "4"}
 DEFAULT_TUNE = {"timeout": 4, "field_settle": 120, "field_settle_big": 300, "sim_kbps": 0, "sim_delay_ms": 0,
-                "sim_loss": 0, "join_pad_kb": 0, "save_slow_ms": 0, "bundles": True, "hold_reports": False, "carrots_unreadable": False}
+                "sim_loss": 0, "join_pad_kb": 0, "save_slow_ms": 0, "bundles": True, "hold_reports": False, "carrots_unreadable": False,
+                "skip_intro": True, "lang": "en"}
+GAMEPLAY = ("coin_multiplier", "price_multiplier", "tool_damage", "creature_toughness", "player_speed", "robot_speed")  # the host's count for everyone
+DEFAULT_TWEAKS = {**dict.fromkeys(GAMEPLAY, 1), "tweaks": 0, "max_players": 17, "boss_players": 17, "name_tags": 1, "chat": 1, "emotes": 1, "own_body": 1, "update_check": 1}
 
 
 def _shared_kill_all() -> None:
@@ -45,10 +51,11 @@ def _alive(proc) -> bool:
 
 def shared_games():
     """Launch the host and the client once (again only if one of them died). Returns (hp, cp, h, c)."""
-    if _S and _alive(_S["hp"]) and _alive(_S["cp"]):
+    if _alive(_S.get("hp")) and _alive(_S.get("cp")):
         return _S["hp"], _S["cp"], _S["h"], _S["c"]
-    if _S:
+    if "hp" in _S and SHARED:
         _log("a shared game copy died: launching both again")
+    _S.pop("start", None)
     _real_kill_all()
     time.sleep(1)
     for tag in ("host", "client"):
@@ -56,49 +63,136 @@ def shared_games():
     hp = _real_launch("host", HOST_CTRL, "host", extra_env=SHARED_ENV)
     time.sleep(2)
     cp = _real_launch("client", CLIENT_CTRL, "client", extra_env={**SHARED_ENV, "QCMP_JOIN": "0"})
-    h = qc.Ctl(HOST_CTRL).connect(120)
-    c = qc.Ctl(CLIENT_CTRL).connect(120)
-    winshot.move_window(winshot.main_window(hp.pid), 0, 40)
-    winshot.move_window(winshot.main_window(cp.pid), 980, 40)
-    for name, ctl in (("host", h), ("client", c)):
-        ctl.wait_for(lambda s: s.get("scene") == "Menu", f"{name} main menu", timeout=120)
+    h, c = _at_menu(hp, "host"), _at_menu(cp, "client")
     _S.update(hp=hp, cp=cp, h=h, c=c)
     return hp, cp, h, c
+
+
+def _at_menu(proc, tag: str):
+    """The control of a game just launched, once it is at the main menu. Host and client side by side, so that a human (or a screenshot) sees both."""
+    n = tag == "client"
+    ctl = qc.Ctl(HOST_CTRL + n).connect(120)
+    winshot.move_window(winshot.main_window(proc.pid), 980 * n, 40)
+    ctl.wait_for(lambda s: s.get("scene") == "Menu", f"{tag} main menu", timeout=120)
+    return ctl
+
+
+def restart_host(role: str = "host", env: dict | None = None):
+    """The host's game crashes, if it still runs, and starts again. Returns (hp, h)."""
+    if _alive(_S.get("hp")):
+        qc.kill(_S["hp"].pid)
+        _S["hp"].wait(20)
+    hp = _real_launch(role, HOST_CTRL, "host", extra_env={**SHARED_ENV, **(env or {})})
+    _S.update(hp=hp, h=_at_menu(hp, "host"))
+    return hp, _S["h"]
+
+
+def one_game(role: str):
+    """One big window at the main menu, its session as after starting the game with this role: for what the player sees of their own. Returns (p, h)."""
+    if not _alive(_S.get("p")):
+        _real_kill_all()
+        time.sleep(1)
+        shutil.rmtree(qc.RUNS / "one", ignore_errors=True)
+        # The mouse is off the window before the game starts: later the game puts it back to the middle, and the line there is selected.
+        winshot.user32.SetCursorPos(0, 10_000)
+        p = _real_launch("steam", HOST_CTRL, "one", width=1280, height=720)
+        _S.update(p=p, ctl=_at_menu(p, "one"))
+    _clean(_S["ctl"], "one")
+    as_started(_S["ctl"], role)
+    return _S["p"], _S["ctl"]
+
+
+# How the three are dressed when they start, for test_looks.
+THREE = {"host": "1 0 3 0 0 0 0 0 0 0", "first": "2 1 0 0 0 0 0 0 0 0", "second": "5 0 0 0 0 0 0 0 0 0"}
+
+
+def three_games() -> list:
+    """Three small windows at the main menu: (tag, process, control) of each. Nobody hosts or joins on their own yet."""
+    games = _S.get("three")
+    if not games or not all(_alive(p) for _, p, _ in games):
+        _real_kill_all()
+        time.sleep(1)
+        games = []
+        for n, (tag, look) in enumerate(THREE.items()):
+            shutil.rmtree(qc.RUNS / f"three-{tag}", ignore_errors=True)
+            p = _real_launch("steam", HOST_CTRL + n, f"three-{tag}", width=480, height=270, extra_env={"QCMP_LOOK": look})
+            games.append((tag, p, qc.Ctl(HOST_CTRL + n)))
+            time.sleep(2)
+        for tag, _, ctl in games:
+            ctl.connect(120).wait_for(lambda s: s.get("scene") == "Menu", f"{tag} main menu", timeout=120)
+        _S["three"] = games
+    _side_by_side(*(lambda ctl=ctl, tag=tag: _clean(ctl, tag) for tag, _, ctl in games))
+    for _, _, ctl in games:
+        _tune(ctl, auto_join=True, timeout=8)  # three games on one PC stutter
+        as_started(ctl, "steam", qc.IP_PORT)
+    return games
 
 
 def _tune(ctl, **kw) -> dict:
     return ctl.call("tune", **kw)
 
 
+def _not_busy(ctl, name: str, timeout: float = 90) -> dict:
+    """Until the game takes New Game, Continue and the way to the menu: it ignores them while it goes from one to the other, which
+    includes the intro and sitting down, and while the main menu looks for saves."""
+    return ctl.wait_for(lambda s: not s["busy"], f"{name}, which goes from one world to another", timeout=timeout, interval=0.1)
+
+
+def _reset(ctl) -> None:
+    """What tests change in a running game is as it was at its start."""
+    _tune(ctl, **DEFAULT_TUNE)
+    ctl.call("tweaks", set=DEFAULT_TWEAKS)
+    ctl.call("pad", on=False)  # real controllers on again
+
+
+def _clean(ctl, name: str) -> None:
+    """The same, at the main menu."""
+    _reset(ctl)
+    _to_menu(ctl, name)
+    for _ in range(3):  # a test that failed there may have left our screen open
+        if not _mp(ctl)["panel_open"]:
+            break
+        ctl.call("ui_show", id="")
+        time.sleep(0.5)
+
+
 def _to_menu(ctl, name: str) -> None:
-    s = ctl.call("state")
-    if s.get("scene") == "Menu":
-        return
-    for attempt in range(9):  # the game ignores it in the first moments of a world
-        ctl.call("to_menu")
-        try:
-            ctl.wait_for(lambda s: s.get("scene") == "Menu", f"{name} back at the main menu", timeout=20)
-            time.sleep(1.5)  # the menu takes a moment before it accepts New Game / Continue
+    for attempt in range(9):
+        if _not_busy(ctl, name).get("scene") == "Menu":
+            time.sleep(0.3)  # the mod sees it too, and puts the saves back after a friend's world
             return
-        except TimeoutError:
-            _log(f"{name}: to_menu {attempt + 1} didn't reach the menu, retrying")
+        ctl.call("to_menu")
+        if not _wait(lambda: ctl.call("state").get("busy"), 5, 0.1):
+            _log(f"{name}: to_menu {attempt + 1} did nothing, retrying")
     raise TimeoutError(f"{name} never got back to the main menu")
 
 
+def as_started(ctl, role: str, port: int = 0, host: str = "127.0.0.1") -> None:
+    """The session that a game has after starting it with these in qcmp.ini, in one that runs."""
+    ctl.call("mp_start", role=role, port=port or qc.PORT, host=host)
+
+
 def _shared_reset():
-    """Both copies at the main menu, test knobs back to their defaults, real controllers on again, the client not joining on its own."""
+    """Both copies at the main menu as if just started, one hosting and the other its client, which doesn't join on its own: whatever
+    the test before did with the session."""
     hp, cp, h, c = shared_games()
-    for ctl in (h, c):
-        _tune(ctl, **DEFAULT_TUNE)
-        ctl.call("pad", on=False)
     _tune(c, auto_join=False)
-    _both(lambda: _to_menu(h, "host"), lambda: _to_menu(c, "client"))
+    _side_by_side(lambda: _clean(h, "host"), lambda: _clean(c, "client"))
+    for ctl, role in ((h, "host"), (c, "client")):
+        s = ctl.call("state")
+        if s["mp"]["steam_mode"] or s["mp"]["ip_session"] or s["mp"]["error"] or (s.get("net") or {}).get("role") != role:
+            as_started(ctl, role)
     return hp, cp, h, c
 
 
-if SHARED:
-    qc.kill_all = _shared_kill_all
-    qc.launch = _shared_launch
+def two_players():
+    """Both copies at the main menu as most players have it (role = steam): nobody hosts or joins yet. By IP address they do on qc.IP_PORT."""
+    hp, cp, h, c = _shared_reset()
+    _tune(c, auto_join=True)
+    for tag, ctl in (("host", h), ("client", c)):
+        (qc.RUNS / tag / "saves" / "last-address.txt").unlink(missing_ok=True)
+        as_started(ctl, "steam", qc.IP_PORT)
+    return hp, cp, h, c
 
 
 def _log(msg: str) -> None:
@@ -142,24 +236,34 @@ def _peer(state: dict, pid: int) -> dict | None:
     return None
 
 
-def _both(host, client) -> None:
-    """Runs the same step for the host and the client side by side; what goes wrong in either is raised here."""
-    with ThreadPoolExecutor(2) as pool:
-        for step in [pool.submit(host), pool.submit(client)]:
+def _side_by_side(*steps) -> None:
+    """Runs the same step for the host and the client (or more) side by side; what goes wrong in any is raised here."""
+    with ThreadPoolExecutor(len(steps)) as pool:
+        for step in [pool.submit(s) for s in steps]:
             step.result()
 
 
 def _new_games(hp, cp, h, c) -> None:
     """A new game in both copies. It starts seated on a chair; E stands up (input is ignored until the intro finishes)."""
-    _both(lambda: (_new_game(h, "host"), _stand_up("host", hp, h)), lambda: (_new_game(c, "client"), _stand_up("client", cp, c)))
+    _side_by_side(lambda: (_new_game(h, "host"), _stand_up("host", hp, h)), lambda: (_new_game(c, "client"), _stand_up("client", cp, c)))
 
 
 def start_pair(fresh: bool = True):
     """Launch host + client, get both into gameplay. Returns (host_proc, client_proc, host_ctl, client_ctl).
     In a shared run: both copies back to the menu and into a new game each (the same fresh world)."""
     if SHARED:
+        if start := _S.get("start"):
+            hp, cp, h, c = shared_games()
+            _log("in the world of the test before")
+            for ctl, pos in zip((h, c), start):
+                _reset(ctl)
+                ctl.call("teleport", pos=[pos[0], pos[1] + 0.3, pos[2]])
+            _tune(c, auto_join=False)
+            time.sleep(1.5)  # the fall, and the others hear of it
+            return hp, cp, h, c
         hp, cp, h, c = _shared_reset()
         _new_games(hp, cp, h, c)
+        _S["start"] = [ctl.call("state")["player"]["pos"] for ctl in (h, c)]
         return hp, cp, h, c
     qc.kill_all()
     time.sleep(1)
@@ -170,14 +274,7 @@ def start_pair(fresh: bool = True):
     hp = qc.launch("host", HOST_CTRL, "host")
     time.sleep(2)
     cp = qc.launch("client", CLIENT_CTRL, "client", extra_env={"QCMP_JOIN": "0"})
-    h = qc.Ctl(HOST_CTRL).connect(120)
-    c = qc.Ctl(CLIENT_CTRL).connect(120)
-    # Side by side so a human (or a screenshot) can see both.
-    winshot.move_window(winshot.main_window(hp.pid), 0, 40)
-    winshot.move_window(winshot.main_window(cp.pid), 980, 40)
-    for name, ctl in (("host", h), ("client", c)):
-        ctl.wait_for(lambda s: s.get("scene") == "Menu", f"{name} main menu", timeout=120)
-        _log(f"{name}: at main menu")
+    h, c = _at_menu(hp, "host"), _at_menu(cp, "client")
     _new_games(hp, cp, h, c)
     return hp, cp, h, c
 
@@ -312,9 +409,10 @@ def test_economy(keep: bool = False) -> bool:
         ok &= _converge(h, c, field, f"field {fid} after concurrent updates")
         ok &= _converge(h, c, coins, "coins after concurrent updates")
         # A copy whose wallet drifted (float rounding, a lost delta) is put right by the host's total.
+        fixes = _world(c)["wallet_fixes"]
         c.call("wallet_poke", coins=_world(c)["coins"] + 1234)
         ok &= _converge(h, c, coins, "coins after the client's wallet drifted", timeout=8)
-        ok &= _check(_world(c)["wallet_fixes"] > 0, f"client took the host's total ({_world(c)['wallet_fixes']} fixes)")
+        ok &= _check(_world(c)["wallet_fixes"] > fixes, f"client took the host's total ({_world(c)['wallet_fixes'] - fixes} fixes)")
         _log(f"host world: { {k: v for k, v in _world(h).items() if k != 'fields'} }")
         _log(f"client world: { {k: v for k, v in _world(c).items() if k != 'fields'} }")
     except Exception as e:  # noqa: BLE001
@@ -482,25 +580,15 @@ def test_tool(keep: bool = False) -> bool:
     return bool(ok)
 
 
-def _wait_intro(name, ctl) -> None:
-    """Since December 2026 a new game shows the world, then plays an intro (about 20 s, its own scene) that ignores input
-    and ends with the player back on the chair. A continued or joined world has none."""
-    deadline = time.time() + 2
-    while time.time() < deadline and ctl.call("state").get("scene") != "Intro":
-        time.sleep(0.1)
-    if ctl.call("state").get("scene") == "Intro":
-        ctl.wait_for(lambda s: s.get("scene") != "Intro", f"{name} after the intro", timeout=90)
-        time.sleep(1.5)
-        _log(f"{name}: intro over")
-
-
 def _stand_up(name, proc, ctl) -> None:
-    _wait_intro(name, ctl)
+    """Since December 2026 a new game shows the world, then plays an intro (its own scene) that ignores input and ends with the
+    player back on the chair. A continued or joined world has none."""
+    _not_busy(ctl, name)
     for attempt in range(20):
         if not ctl.call("state")["player"]["sitting"]:
             break
         ctl.call("stand")  # without the real key, so the PC stays free
-        time.sleep(1.5)
+        time.sleep(1.5)  # not seated from now on, but still on the way off the chair
     _log(f"{name}: {'STILL SEATED' if ctl.call('state')['player']['sitting'] else 'standing'}")
 
 
@@ -523,15 +611,15 @@ def _open_gates(h, n: int = 6) -> None:
 
 
 def _new_game(ctl, name: str) -> None:
-    """Press New Game; the menu can ignore a press that comes too early, so retry until the load starts."""
+    """Press New Game, until the load starts."""
     for attempt in range(6):
-        time.sleep(2)
+        _not_busy(ctl, name)
         # new_game skips the "overwrite save?" popup that appears when a world save exists; older builds lack it.
         r = ctl.call("new_game")
         if not r.get("ok") and "unknown cmd" in str(r.get("error", "")):
             ctl.call("call", **{"class": "QuadrillionCarrots.UI.MenuScreen", "method": "OnNewGameButton"})
         try:
-            ctl.wait_for(lambda s: s.get("scene") != "Menu", f"{name} leaving the menu", timeout=20)
+            ctl.wait_for(lambda s: s.get("scene") != "Menu", f"{name} leaving the menu", timeout=20, interval=0.1)
             break
         except Exception:  # noqa: BLE001
             _log(f"{name}: New Game press {attempt + 1} ignored, retrying")
@@ -689,46 +777,47 @@ def test_world(keep: bool = False) -> bool:
     return bool(ok)
 
 
-def end_shared() -> None:
-    """Close the shared copies; after this, tests launch their own (only test_safety needs to)."""
+def _run_on(games: str) -> None:
+    """The next tests take turns with these games (qc.SHARED: "two", "one" or "three"), which the first of them starts. "": each has its own."""
     global SHARED
-    qc.kill_all, qc.launch = _real_kill_all, _real_launch
+    if _S.get("games", "") == games:
+        return
     _real_kill_all()
     _S.clear()
-    SHARED = False
+    _S["games"], SHARED = games, bool(games)
+    qc.kill_all, qc.launch = (_shared_kill_all, _shared_launch) if SHARED else (_real_kill_all, _real_launch)
 
 
-def test_all(keep: bool = False, names: list[str] | None = None) -> bool:
-    """Every test in one go: the shared host and client (launched once) for all of qc.SHARED_TESTS, then the tests
-    that need their own launches (bad settings), then the ones that need no game. A test that found nothing at all to test
-    returns None: that is no pass. What one left out (_skip) stands behind its result."""
-    global SHARED
-    names = names or qc.SHARED_TESTS + qc.OWN_LAUNCH_TESTS + qc.OFFLINE_TESTS
-    os.environ["QC_SHARED"] = "1"
-    if not SHARED:
-        SHARED = True
-        qc.kill_all, qc.launch = _shared_kill_all, _shared_launch
-    results = {}
+def test_all(keep: bool = False, names: list[str] | None = None, more=()) -> bool:
+    """Every test in one go, and then those from more, which may be shared out between two groups while they run (groups.Rest). Those
+    of qc.SHARED take turns with the same games. A test that found nothing at all to test returns None: that is no pass. What one left out
+    (_skip) stands behind its result."""
+    os.environ["QC_SHARED"] = "1"  # qc.say_heard
+    results, before = {}, ""
     try:
-        if groups.GROUP and names[0] in qc.SHARED_TESTS:
-            shared_games()  # before the first test, which may keep the other group from starting its own
-        for name in names:
-            if name not in qc.SHARED_TESTS and SHARED:
-                end_shared()
+        for name in itertools.chain(qc.GAME_TESTS + qc.OFFLINE_TESTS if names is None else names, more):
+            _run_on(next((games for games, tests in qc.SHARED.items() if name in tests), ""))
+            if not {name, before} <= set(qc.SAME_WORLD):
+                _S.pop("start", None)
+            before = name
             _log(f"===== {name}")
             SKIPPED.clear()
             t0 = time.time()
             try:
+                if name in qc.SHARED["two"]:
+                    shared_games()  # before this test takes the hands: the other group needs them for a moment to start its own
                 with groups.HANDS if name in qc.ONLY_ONE else contextlib.nullcontext():
                     passed = globals()["test_" + name](keep=False)
             except Exception as e:  # noqa: BLE001
                 _log(f"FAIL: {name} raised {e!r}")
                 passed = False
             results[name] = "SKIP" if passed is None else "PASS" if passed else "FAIL"
+            if not passed:
+                _S.pop("start", None)
             _log(f"RESULT {name} {results[name]} {time.time() - t0:.0f}s" + (f" (skipped: {'; '.join(SKIPPED)})" if SKIPPED else ""))
     finally:
         if not keep:
-            end_shared() if SHARED else qc.kill_all()
+            _real_kill_all()
     _log("SUMMARY: " + ", ".join(f"{k}={v}" for k, v in results.items()))
     return "FAIL" not in results.values()
 
@@ -778,6 +867,13 @@ def test_popup(keep: bool = False) -> bool:
 
 def _mp(ctl) -> dict:
     return ctl.call("state").get("mp") or {}
+
+
+def first_click(proc) -> None:
+    """Unity swallows the first click on a window after its game was started: where there is nothing to press."""
+    win = winshot.main_window(proc.pid)
+    winshot.focus(win)
+    winshot.click(win, 480, 470)
 
 
 def _real_click(proc, ctl, label: str) -> None:
@@ -900,10 +996,8 @@ def test_steam(keep: bool = False) -> bool:
 def test_ipjoin(keep: bool = False) -> bool:
     """1.0.11: in the normal (Steam) setup, "Host a game" offers hosting by IP address, and a friend joins by typing
     the host's address in the panel's box (real clicks and keys). They play together, and the friend hears it when
-    the host stops. Works without Steam too. Launches its own two copies."""
+    the host stops. Works without Steam too."""
     ok = True
-    port = str(qc.IP_PORT)
-    procs = []
 
     def check(cond: bool, what: str) -> None:
         nonlocal ok
@@ -923,20 +1017,10 @@ def test_ipjoin(keep: bool = False) -> bool:
             return False
 
     try:
-        for tag in ("iphost", "ipclient"):
-            shutil.rmtree(qc.RUNS / tag, ignore_errors=True)
-        env = {"QCMP_PORT": port, "QCMP_TIMEOUT": "4"}
-        hp = qc.launch("steam", HOST_CTRL, "iphost", extra_env=env)
-        procs.append(hp)
-        cp = qc.launch("steam", CLIENT_CTRL, "ipclient", extra_env=env)
-        procs.append(cp)
-        h, c = qc.Ctl(HOST_CTRL).connect(120), qc.Ctl(CLIENT_CTRL).connect(120)
-        for ctl, proc, tag in ((h, hp, "iphost"), (c, cp, "ipclient")):
+        hp, cp, h, c = two_players()
+        for ctl, proc, tag in ((h, hp, "host"), (c, cp, "client")):
             ctl.wait_for(lambda s: s.get("scene") == "Menu" and (s.get("mp") or {}).get("panel_visible"), f"{tag} menu panel", timeout=120)
-            win = winshot.main_window(proc.pid)
-            winshot.move_window(win, 0 if tag == "iphost" else 960, 40)
-            winshot.focus(win)
-            winshot.click(win, 480, 470)  # Unity swallows the first click after launch
+            first_click(proc)
             time.sleep(1)
 
         # Host: Host a game -> Host by IP address.
@@ -951,10 +1035,10 @@ def test_ipjoin(keep: bool = False) -> bool:
         m = mp(h)
         _log(f"hosting: {m['panel_status']!r} buttons {m['panel_buttons']}")
         check(m.get("ip_session") and m.get("lobby") == "0", "hosting over UDP, no Steam lobby")
-        check(f"port {port}" in m["panel_status"] and "type:" in m["panel_status"], "the panel shows the port and this PC's addresses")
-        winshot.capture_png(winshot.main_window(hp.pid), str(qc.RUNS / "iphost" / "hosting.png"))
-        _new_game(h, "iphost")
-        _stand_up("iphost", hp, h)
+        check(f"port {qc.IP_PORT}" in m["panel_status"] and "type:" in m["panel_status"], "the panel shows the port and this PC's addresses")
+        winshot.capture_png(winshot.main_window(hp.pid), str(qc.RUNS / "host" / "hosting.png"))
+        _new_game(h, "host")
+        _stand_up("host", hp, h)
         h.call("earn", amount=321)
 
         # Client: Join by IP address -> click the box -> type 127.0.0.1 -> Enter.
@@ -971,7 +1055,7 @@ def test_ipjoin(keep: bool = False) -> bool:
             _log(f"typed with the keyboard: {draft!r}")
             typed_real = draft == "127.0.0.1"
             check(typed_real, "typing in the address box with the real keyboard")
-            winshot.capture_png(cw, str(qc.RUNS / "ipclient" / "typing.png"))
+            winshot.capture_png(cw, str(qc.RUNS / "client" / "typing.png"))
             winshot.key(cw, 0x0D)
         else:
             _skip("typing the address with the real keyboard")
@@ -985,10 +1069,10 @@ def test_ipjoin(keep: bool = False) -> bool:
         check(bool(_wait(lambda: abs(_world(h)["coins"] - _world(c)["coins"]) < 0.5, 20)), "wallet in sync")
         check(bool(_wait(lambda: (p := _peer(h.call("state"), 1)) and p["in_game"], 20)), "the host sees the client in its world")
         time.sleep(1)
-        winshot.capture_png(winshot.main_window(hp.pid), str(qc.RUNS / "iphost" / "together.png"))
+        winshot.capture_png(winshot.main_window(hp.pid), str(qc.RUNS / "host" / "together.png"))
 
         # The client goes to the main menu: it leaves and stays there, and can join again.
-        _to_menu(c, "ipclient")
+        _to_menu(c, "client")
         c.wait_for(lambda s: (s.get("mp") or {}).get("phase") == "Idle", "client left by going to the menu", timeout=10)
         time.sleep(8)
         s = c.call("state")
@@ -1007,8 +1091,7 @@ def test_ipjoin(keep: bool = False) -> bool:
         ok = False
     finally:
         if not keep:
-            for p in procs:
-                qc.kill(p.pid)
+            qc.kill_all()
     _log("PASS" if ok else "FAIL")
     return bool(ok)
 
@@ -1058,9 +1141,7 @@ def _start_host(fresh: bool):
         hp, _, h, _ = _shared_reset()
     else:
         hp = qc.launch("host", HOST_CTRL, "host")
-        h = qc.Ctl(HOST_CTRL).connect(120)
-        winshot.move_window(winshot.main_window(hp.pid), 0, 40)
-        h.wait_for(lambda s: s.get("scene") == "Menu", "host main menu", timeout=120)
+        h = _at_menu(hp, "host")
     if fresh:
         _new_game(h, "host")
         _stand_up("host", hp, h)
@@ -1072,10 +1153,10 @@ def _start_host(fresh: bool):
 def _continue_game(h) -> None:
     """The host presses Continue at the main menu, until it is in its saved world."""
     for attempt in range(6):
-        time.sleep(2)
+        _not_busy(h, "host")
         h.call("call", **{"class": "QuadrillionCarrots.UI.MenuScreen", "method": "OnContinueButton"})
         try:
-            h.wait_for(lambda s: s.get("scene") != "Menu", "host leaving the menu", timeout=20)
+            h.wait_for(lambda s: s.get("scene") != "Menu", "host leaving the menu", timeout=20, interval=0.1)
             break
         except Exception:  # noqa: BLE001
             _log(f"host: Continue press {attempt + 1} ignored, retrying")
@@ -1089,6 +1170,8 @@ def _begin_client():
         hp, cp, h, c = shared_games()
         _to_menu(c, "client")
         _tune(c, auto_join=True)
+        if not (c.call("state").get("net") or {}).get("connected"):  # it has left the game, or the host's game is another one
+            as_started(c, "client")
         return cp, c
     cp = qc.launch("client", CLIENT_CTRL, "client")
     c = qc.Ctl(CLIENT_CTRL).connect(120)

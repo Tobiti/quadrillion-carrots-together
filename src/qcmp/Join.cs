@@ -156,7 +156,8 @@ internal static unsafe partial class Sync
     }
 
     private static bool _resync;
-    private static nint _gameGetState, _stateLoadMenu;
+    private static nint _gameGetState, _stateLoadMenu, _stateIsTransitioning;
+    private static int _checkingSavesOff;
 
     /// <summary>
     /// Client: connected to the host again after losing it. Events from the gap are lost both ways (and a restarted
@@ -190,16 +191,36 @@ internal static unsafe partial class Sync
         WorldBytesReceived = 0;
     }
 
+    private static nint StateClass => Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "StateService");
+
+    /// <summary>What brings the game from the main menu into a world and back (0: it isn't there yet).</summary>
+    private static nint GameState()
+    {
+        if (_gameGetState == 0) _gameGetState = Il2Cpp.Method(Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "Game"), "get_State", 0);
+        return Il2Cpp.Invoke(_gameGetState, 0);
+    }
+
     private static void LoadMenu()
     {
-        if (_gameGetState == 0)
-        {
-            _gameGetState = Il2Cpp.Method(Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "Game"), "get_State", 0);
-            _stateLoadMenu = Il2Cpp.Method(Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "StateService"), "LoadMenu", 1);
-        }
-        var state = Il2Cpp.Invoke(_gameGetState, 0);
+        if (_stateLoadMenu == 0) _stateLoadMenu = Il2Cpp.Method(StateClass, "LoadMenu", 1);
         byte fadeImmediate = 0;
-        if (state != 0) Il2Cpp.Invoke(_stateLoadMenu, state, (nint)(&fadeImmediate));
+        if (GameState() is not 0 and var state) Il2Cpp.Invoke(_stateLoadMenu, state, (nint)(&fadeImmediate));
+    }
+
+    private static void InitBusy()
+    {
+        _checkingSavesOff = Il2Cpp.FieldOffset(_menuScreenClass, "_checkingSaves");
+        _stateIsTransitioning = Il2Cpp.Method(StateClass, "get_IsTransitioning", 0);
+    }
+
+    /// <summary>For the tests: the game would ignore New Game, Continue and LoadMenu now. It is on its way into a world, which ends with the
+    /// intro and the player on the chair, or back to the main menu, or that one still looks for saves.</summary>
+    internal static bool Busy(bool atMenu)
+    {
+        if (_stateIsTransitioning == 0) InitBusy();
+        var state = GameState();
+        if (state == 0 || Il2Cpp.Flag(_stateIsTransitioning, state)) return true;
+        return atMenu && (Unity.FindAny(_menuScreenClass) is var menu && (menu == 0 || *(byte*)(menu + _checkingSavesOff) != 0));
     }
 
     /// <summary>As the game's autosave does: if a save is being written, this one starts once that is done.</summary>

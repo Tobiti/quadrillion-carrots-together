@@ -7,7 +7,7 @@ import time
 import qc
 import winshot
 from pad import Pad
-from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _in_gameplay, _kill_proc, _log, _mp, _new_game, _real_click, _skip, _stand_up, _to_menu, _wait, _wait_for_field
+from tests import _check, _continue_game, _in_gameplay, _log, _mp, _new_game, _real_click, _skip, _stand_up, _to_menu, _wait, _wait_for_field, first_click, restart_host, two_players
 from tests_chat import PROTOCOL, other_versions_turned_away
 from tests_safety import _joined, _mod_log
 
@@ -102,20 +102,14 @@ def test_door(keep: bool = False) -> bool:
     ok = True
     status = lambda ctl: _mp(ctl).get("panel_status") or ""
     buttons = lambda ctl: _mp(ctl).get("panel_buttons") or []
-    env = {"QCMP_PORT": str(PORT), "QCMP_TIMEOUT": "4"}
 
-    def at_menu(proc, port: int, x: int):
-        ctl = qc.Ctl(port).connect(120)
+    def ready(proc, ctl) -> None:
         ctl.wait_for(lambda s: s.get("scene") == "Menu" and (s.get("mp") or {}).get("panel_visible"), "menu", timeout=120)
-        win = winshot.main_window(proc.pid)
-        winshot.move_window(win, x, 40)
-        winshot.focus(win)
-        winshot.click(win, 480, 470)  # Unity swallows the first click after launch
-        return ctl
+        first_click(proc)
 
     try:
-        hp, cp = qc.launch("steam", HOST_CTRL, "host", extra_env=env), qc.launch("steam", CLIENT_CTRL, "client", extra_env=env)
-        h, c = at_menu(hp, HOST_CTRL, 0), at_menu(cp, CLIENT_CTRL, 960)
+        hp, cp, h, c = two_players()
+        ready(hp, h), ready(cp, c)
         time.sleep(1)
 
         # A controller doesn't get at the menu while an address is typed. B closes the box like Esc, and then the menu has it back.
@@ -178,10 +172,10 @@ def test_door(keep: bool = False) -> bool:
         # The host's game crashes and comes back, with the password from qcmp.ini.
         h.call("save")
         time.sleep(1)
-        _kill_proc(hp)
+        qc.kill(hp.pid)
         c.wait_for(lambda s: s["net"]["lost"], "the client misses the host", timeout=20)
-        hp = qc.launch("steam", HOST_CTRL, "host", extra_env=env)
-        h = at_menu(hp, HOST_CTRL, 0)
+        hp, h = restart_host("steam", {"QCMP_PORT": str(PORT)})
+        ready(hp, h)
         h.call("mp_host_ip")
         _continue_game(h)
         shown = set()

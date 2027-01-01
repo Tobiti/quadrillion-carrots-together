@@ -135,7 +135,7 @@ def test_reconnect(keep: bool = False) -> bool:
 
 def _reconnect_shared() -> bool:
     """test_reconnect with the shared copies: the host hangs (instead of crashing), the client's PC hangs, the host
-    stops hosting. Ends the shared session's hosting, so it runs last."""
+    stops hosting."""
     import tests
     ok = True
     hp = cp = None
@@ -205,34 +205,43 @@ def _mod_log(tag: str) -> str:
     return "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in (qc.RUNS / tag).glob("qcmp-*.log"))
 
 
-def test_safety(keep: bool = False) -> bool:
-    """Bad settings and broken networks never take the game down: it starts, says what's wrong and plays alone."""
+def test_badnet(keep: bool = False) -> bool:
+    """Hosting on a UDP port that something else holds, and a client whose host name doesn't resolve: the game says what's wrong and goes on alone."""
+    import tests
     ok = True
-    qc.kill_all()
-    time.sleep(1)
-    tags = ("safe_port", "safe_badhost", "safe_badrole", "safe_off", "safe_disabled")
-    for tag in tags:
-        shutil.rmtree(qc.RUNS / tag, ignore_errors=True)
     busy = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     busy.bind(("0.0.0.0", 0))
-    port = busy.getsockname()[1]
     try:
-        # 1. Hosting on a UDP port something else holds, and a client whose host name doesn't resolve.
-        a = qc.launch("host", HOST_CTRL, "safe_port", extra_env={"QCMP_PORT": str(port)})
-        b = qc.launch("client", CLIENT_CTRL, "safe_badhost", extra_env={"QCMP_HOST": "no-such-host.invalid"})
-        ha, hb = qc.Ctl(HOST_CTRL).connect(120), qc.Ctl(CLIENT_CTRL).connect(120)
-        sa = ha.wait_for(lambda s: s.get("scene") == "Menu" and (s.get("mp") or {}).get("panel_visible"), "port: menu", 120)
-        sb = hb.wait_for(lambda s: s.get("scene") == "Menu" and (s.get("mp") or {}).get("panel_visible"), "badhost: menu", 120)
+        _, _, ha, hb = tests._shared_reset()
+        tests.as_started(ha, "host", busy.getsockname()[1])
+        tests.as_started(hb, "client", host="no-such-host.invalid")
+        sa, sb = (x.wait_for(lambda s: (s.get("mp") or {}).get("panel_visible") and "Can't" in s["mp"]["panel_status"], "the panel says what's wrong", 20) for x in (ha, hb))
         ok &= _check("Can't host on UDP port" in sa["mp"]["error"] and "net" not in sa,
                      f"busy port: no session, panel says {sa['mp']['panel_status']!r}")
         ok &= _check("Can't find the host" in sb["mp"]["error"] and "net" not in sb,
                      f"bad host: no session, panel says {sb['mp']['panel_status']!r}")
-        _new_game(ha, "safe_port")
+        _new_game(ha, "host")
         ok &= _check(_in_gameplay(ha.call("state")), "busy port: single player still works")
-        qc.kill_all()
-        time.sleep(2)
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e}")
+        ok = False
+    finally:
+        busy.close()
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
 
-        # 2. A typo in the role, and multiplayer switched off.
+
+def test_safety(keep: bool = False) -> bool:
+    """A wrong role, multiplayer switched off, the mod switched off: the game starts and plays alone."""
+    ok = True
+    qc.kill_all()
+    time.sleep(1)
+    for tag in ("safe_badrole", "safe_off", "safe_disabled"):
+        shutil.rmtree(qc.RUNS / tag, ignore_errors=True)
+    try:
+        # 1. A typo in the role, and multiplayer switched off.
         a = qc.launch("off", HOST_CTRL, "safe_badrole", extra_env={"QCMP_ROLE": "hots"})
         b = qc.launch("off", CLIENT_CTRL, "safe_off")
         ha, hb = qc.Ctl(HOST_CTRL).connect(120), qc.Ctl(CLIENT_CTRL).connect(120)
@@ -252,7 +261,7 @@ def test_safety(keep: bool = False) -> bool:
         qc.kill_all()
         time.sleep(2)
 
-        # 3. QCMP_DISABLE: the loader doesn't load the mod at all, the game runs untouched.
+        # 2. QCMP_DISABLE: the loader doesn't load the mod at all, the game runs untouched.
         boot = qc.GAME_DIR / "QCMP" / "boot.log"
         p = qc.launch("off", HOST_CTRL, "safe_disabled", extra_env={"QCMP_DISABLE": "1"})
         winshot.main_window(p.pid, timeout=90)
@@ -272,7 +281,6 @@ def test_safety(keep: bool = False) -> bool:
         _log(f"FAIL: {e}")
         ok = False
     finally:
-        busy.close()
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")
@@ -288,8 +296,7 @@ def test_tweaks(keep: bool = False) -> bool:
     once, and with tweaks = 0 everything is as without the mod's options."""
     import tests
     ok = True
-    gameplay = ["coin_multiplier", "price_multiplier", "tool_damage", "creature_toughness", "player_speed", "robot_speed"]  # the host's count for everyone
-    defaults = {**dict.fromkeys(gameplay, 1), "tweaks": 0, "max_players": 17, "boss_players": 17, "name_tags": 1, "chat": 1, "emotes": 1, "own_body": 1, "update_check": 1}
+    gameplay, defaults = tests.GAMEPLAY, tests.DEFAULT_TWEAKS
     h = c = None
 
     def active(ctl) -> dict:

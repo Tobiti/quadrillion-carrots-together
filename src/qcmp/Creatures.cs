@@ -445,6 +445,7 @@ internal static unsafe partial class Sync
         int n = r.ReadUInt16();
         Dictionary<string, nint>? live = null;
         HashSet<string>? known = null;
+        bool? inIntro = null;
         for (int i = 0; i < n; i++)
         {
             var (key, named, pos, q, h, nt, flags) = CreaturePose.Read(r);
@@ -454,6 +455,9 @@ internal static unsafe partial class Sync
             live ??= LiveMandragoras().ToDictionary(kv => kv.Key, kv => kv.Value);
             if (!live.TryGetValue(id, out var m))
             {
+                // What comes up now would belong to the intro's scene: gone with it, and not made again.
+                inIntro ??= Unity.ActiveSceneName() == "Intro";
+                if (inIntro.Value) continue;
                 known ??= KnownMandragoraIds();
                 if (known.Contains(id))
                 {
