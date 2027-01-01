@@ -130,6 +130,93 @@ internal static unsafe class Il2Cpp
         throw new InvalidOperationException($"nested class not found: {ClassName(klass)}/{name}");
     }
 
+    // ---------------------------------------------------------------- what is in the game's arrays, texts and lists
+
+    // Where an object has it: written down only here. CheckLayout, and ListField, TableField and NativeListField for the field that
+    // holds one, make sure at the start that it is so, or the mod doesn't start: a wrong number would read something else unnoticed.
+    private const int HeaderSize = 0x10, TextLengthAt = 0x10, TextAt = 0x14, ArrayLengthAt = 0x18, ArrayItemsAt = 0x20, ListItemsAt = 0x10, ListCountAt = 0x18,
+        TableEntriesAt = 0x18, TableCountAt = 0x20, NativeItemsAt = 0, NativeCountAt = 8;
+
+    /// <summary>Makes sure that the game's objects, arrays and texts are laid out as they are read here.</summary>
+    public static void CheckLayout()
+    {
+        static void Check(string what, int actual, int expected) { if (actual != expected) throw Unlike(what, actual, expected); }
+        static int Tells(string export) => ((delegate* unmanaged<int>)Proc(export))();
+        Check("an object's first field", Tells("il2cpp_object_header_size"), HeaderSize);
+        Check("an array's length", Tells("il2cpp_offset_of_array_length_in_array_object_header"), ArrayLengthAt);
+        Check("an array's first element", Tells("il2cpp_array_object_header_size"), ArrayItemsAt);
+        var text = NewString("carrot");
+        Check("a text's first letter", (int)(((delegate* unmanaged<nint, nint>)Proc("il2cpp_string_chars"))(text) - text), TextAt);
+        Check("a text's length", Chars(text).Length, "carrot".Length);
+    }
+
+    private static InvalidOperationException Unlike(string what, int actual, int expected) =>
+        new($"the game keeps its data in another way than this version of the mod reads it: {what} is {actual}, not {expected}");
+
+    /// <summary>FieldOffset of a List: for ListSpan, ListItems, ListData and EmptyList.</summary>
+    public static int ListField(nint klass, string name)
+    {
+        var list = Held(klass, name);
+        Expect(list, "_items", ListItemsAt);
+        Expect(list, "_size", ListCountAt);
+        return FieldOffset(klass, name);
+    }
+
+    /// <summary>FieldOffset of a Dictionary: for Table with the same types.</summary>
+    public static int TableField<K, V>(nint klass, string name) where K : unmanaged where V : unmanaged
+    {
+        var table = Held(klass, name);
+        Expect(table, "_entries", TableEntriesAt);
+        Expect(table, "_count", TableCountAt);
+        var entry = ElementClass(Held(table, "_entries"));
+        Entry<K, V> e;
+        Expect<int>(entry, "hashCode", (int)((byte*)&e.Hash - (byte*)&e)); // not an uint: that way has another mark for the free ones
+        Expect<K>(entry, "key", (int)((byte*)&e.Key - (byte*)&e));
+        Expect<V>(entry, "value", (int)((byte*)&e.Value - (byte*)&e));
+        if (StructField(entry, "key").size is var size && size != sizeof(Entry<K, V>)) throw Unlike($"an entry of {ClassName(klass)}.{name}", size, sizeof(Entry<K, V>));
+        return FieldOffset(klass, name);
+    }
+
+    /// <summary>FieldOffset of a NativeList of Unity's: for NativeList with the same type.</summary>
+    public static int NativeListField<T>(nint klass, string name) where T : unmanaged
+    {
+        var list = Held(klass, name);
+        Expect(list, "m_ListData", HeaderSize); // a struct with only a pointer in it
+        var data = ElementClass(Held(list, "m_ListData"));
+        Expect(data, "Ptr", HeaderSize + NativeItemsAt);
+        Expect(data, "m_length", HeaderSize + NativeCountAt);
+        ExpectType<T>(ElementClass(Held(data, "Ptr")), $"{ClassName(klass)}.{name}");
+        return FieldOffset(klass, name);
+    }
+
+    /// <summary>The class of what a field holds.</summary>
+    private static nint Held(nint klass, string field) => ((delegate* unmanaged<nint, nint>)Proc("il2cpp_class_from_type"))(
+        ((delegate* unmanaged<nint, nint>)Proc("il2cpp_field_get_type"))(Field(klass, field)));
+
+    /// <summary>Of an array's class or a pointer's.</summary>
+    private static nint ElementClass(nint klass) => ((delegate* unmanaged<nint, nint>)Proc("il2cpp_class_get_element_class"))(klass);
+
+    private static void Expect(nint klass, string field, int offset)
+    {
+        if (FieldOffset(klass, field) is var actual && actual != offset) throw Unlike($"{ClassName(klass)}.{field}", actual, offset);
+    }
+
+    private static void Expect<T>(nint entry, string field, int offset) where T : unmanaged
+    {
+        Expect(entry, field, HeaderSize + offset);
+        ExpectType<T>(Held(entry, field), $"{ClassName(entry)}.{field}");
+    }
+
+    /// <summary>A nint stands for an object, a number for the same kind of number, and a struct of ours for one of the same size.</summary>
+    private static void ExpectType<T>(nint klass, string what) where T : unmanaged
+    {
+        bool isValue = ((delegate* unmanaged<nint, byte>)Proc("il2cpp_class_is_valuetype"))(klass) != 0;
+        var type = isValue ? FullName(klass) : "an object";
+        int size = ((delegate* unmanaged<nint, uint*, int>)Proc("il2cpp_class_value_size"))(klass, null);
+        if (typeof(T) == typeof(nint) ? isValue : !isValue || size != sizeof(T) || typeof(T).IsPrimitive && type != typeof(T).FullName)
+            throw new InvalidOperationException($"{what} is {type}, and the mod reads {typeof(T).Name}");
+    }
+
     /// <summary>Elements of a System.Collections.Generic.List of reference types.</summary>
     public static List<nint> ListItems(nint list) => [.. ListSpan(list)];
 
@@ -137,26 +224,55 @@ internal static unsafe class Il2Cpp
     public static ReadOnlySpan<nint> ListSpan(nint list) { var (items, count) = ListData(list); return new((void*)items, count); }
 
     /// <summary>Where a List has its elements, and how many: for structs, whose size StructField tells.</summary>
-    public static (nint items, int count) ListData(nint list) => list == 0 ? default : (*(nint*)(list + 0x10) + 0x20, *(int*)(list + 0x18));
+    public static (nint items, int count) ListData(nint list) => list == 0 ? default : (*(nint*)(list + ListItemsAt) + ArrayItemsAt, *(int*)(list + ListCountAt));
 
     /// <summary>Empties a List. Returns how many were in it.</summary>
     public static int EmptyList(nint list)
     {
         if (list == 0) return 0;
-        int n = *(int*)(list + 0x18);
-        *(int*)(list + 0x18) = 0;
+        int n = *(int*)(list + ListCountAt);
+        *(int*)(list + ListCountAt) = 0;
         return n;
     }
 
-    /// <summary>Elements of a reference-type array.</summary>
-    public static List<nint> ArrayItems(nint arr)
+    /// <summary>A place in a Dictionary. Used: no other has anything in it, as what was there was removed.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Entry<K, V> where K : unmanaged where V : unmanaged
     {
-        if (arr == 0) return [];
-        long n = *(long*)(arr + 0x18);
-        var list = new List<nint>((int)n);
-        for (long i = 0; i < n; i++) list.Add(*(nint*)(arr + 0x20 + i * 8));
-        return list;
+        internal int Hash;
+        private int _next;
+        public K Key;
+        public V Value;
+        public readonly bool Used => Hash >= 0;
     }
+
+    /// <summary>A Dictionary in place, without a copy: only while nothing changes it. An object as key or value is a nint.</summary>
+    public static ReadOnlySpan<Entry<K, V>> Table<K, V>(nint dict) where K : unmanaged where V : unmanaged
+    {
+        if (dict == 0) return default;
+        var entries = ArraySpan<Entry<K, V>>(*(nint*)(dict + TableEntriesAt)); // none before the first is added
+        int count = *(int*)(dict + TableCountAt);
+        return (uint)count <= (uint)entries.Length ? entries[..count] : default;
+    }
+
+    /// <summary>A NativeList of Unity's in place, which an object has at this offset.</summary>
+    public static Span<T> NativeList<T>(nint owner, int offset) where T : unmanaged
+    {
+        var list = *(nint*)(owner + offset);
+        return list == 0 ? default : new((void*)*(nint*)(list + NativeItemsAt), *(int*)(list + NativeCountAt));
+    }
+
+    /// <summary>Elements of a reference-type array.</summary>
+    public static List<nint> ArrayItems(nint arr) => [.. ArraySpan<nint>(arr)];
+
+    /// <summary>The same in place, of any type. To put an object into one: SetItem.</summary>
+    public static Span<T> ArraySpan<T>(nint arr) where T : unmanaged { var (items, count) = ArrayData(arr); return new((void*)items, count); }
+
+    /// <summary>Where an array has its elements, and how many.</summary>
+    public static (nint items, int count) ArrayData(nint arr) => arr == 0 ? default : (arr + ArrayItemsAt, (int)*(long*)(arr + ArrayLengthAt));
+
+    /// <summary>Makes an array that nobody else has shorter.</summary>
+    public static void CutArray(nint arr, int most) { if (ArrayData(arr).count > most) *(long*)(arr + ArrayLengthAt) = most; }
 
     /// <summary>
     /// Elements of an array that nothing but us has, such as what a search of Unity's found. The garbage collector doesn't
@@ -174,14 +290,7 @@ internal static unsafe class Il2Cpp
     }
 
     /// <summary>Elements of an int[] (null array → null).</summary>
-    public static int[]? IntArray(nint arr)
-    {
-        if (arr == 0) return null;
-        long n = *(long*)(arr + 0x18);
-        var result = new int[n];
-        for (long i = 0; i < n; i++) result[i] = *(int*)(arr + 0x20 + i * 4);
-        return result;
-    }
+    public static int[]? IntArray(nint arr) => arr == 0 ? null : ArraySpan<int>(arr).ToArray();
 
     private static nint _int32Class;
 
@@ -190,7 +299,7 @@ internal static unsafe class Il2Cpp
     {
         if (_int32Class == 0) _int32Class = Class("mscorlib", "System", "Int32");
         var arr = ((delegate* unmanaged<nint, nuint, nint>)Proc("il2cpp_array_new"))(_int32Class, (nuint)values.Length);
-        for (int i = 0; i < values.Length; i++) *(int*)(arr + 0x20 + i * 4) = values[i];
+        values.CopyTo(ArraySpan<int>(arr));
         return arr;
     }
 
@@ -306,7 +415,7 @@ internal static unsafe class Il2Cpp
 
     /// <summary>Where a struct's field is inside it (FieldOffset counts the header it has as an object), and the struct's size.</summary>
     public static (int offset, int size) StructField(nint klass, string name) =>
-        (FieldOffset(klass, name) - 0x10, ((delegate* unmanaged<nint, uint*, int>)Proc("il2cpp_class_value_size"))(klass, null));
+        (FieldOffset(klass, name) - HeaderSize, ((delegate* unmanaged<nint, uint*, int>)Proc("il2cpp_class_value_size"))(klass, null));
 
     public static nint StaticFieldObject(nint klass, string name)
     {
@@ -361,16 +470,11 @@ internal static unsafe class Il2Cpp
         fixed (byte* p = b) return _string_new(p);
     }
 
-    /// <summary>Reads a System.String object: header(0x10), int length(0x10), chars(0x14).</summary>
-    public static string? ReadString(nint str)
-    {
-        if (str == 0) return null;
-        int len = *(int*)(str + 0x10);
-        return new string((char*)(str + 0x14), 0, len);
-    }
+    /// <summary>Reads a System.String object.</summary>
+    public static string? ReadString(nint str) => str == 0 ? null : new string(Chars(str));
 
     /// <summary>The characters of a System.String object, read in place: only while the game keeps the string alive.</summary>
-    public static ReadOnlySpan<char> Chars(nint str) => new((char*)(str + 0x14), *(int*)(str + 0x10));
+    public static ReadOnlySpan<char> Chars(nint str) => new((char*)(str + TextAt), *(int*)(str + TextLengthAt));
 
     // Unity 6 IL2CPP: GC handles are pointer-sized (Il2CppGCHandle).
     /// <summary>
@@ -379,6 +483,9 @@ internal static unsafe class Il2Cpp
     /// </summary>
     public static void SetRef(nint obj, int offset, nint value) =>
         ((delegate* unmanaged<nint, nint, nint, void>)Proc("il2cpp_gc_wbarrier_set_field"))(obj, obj + offset, value);
+
+    /// <summary>The same for an element of an array.</summary>
+    public static void SetItem(nint arr, int index, nint value) => SetRef(arr, ArrayItemsAt + index * 8, value);
 
     public static nint Pin(nint obj) => _gchandle_new(obj, 0);
     public static nint Target(nint handle) => handle == 0 ? 0 : _gchandle_get_target(handle);

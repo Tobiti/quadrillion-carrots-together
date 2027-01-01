@@ -168,11 +168,11 @@ internal static unsafe partial class Sync
         _isUltimateOff = Il2Cpp.FieldOffset(isave, "UltimatePoints");
         _isKeysOff = Il2Cpp.FieldOffset(isave, "Keys");
         _isMoneyOff = Il2Cpp.FieldOffset(isave, "Money");
-        _wsSalesOff = Il2Cpp.FieldOffset(_worldServiceClass, "_pendingSales");
-        _wsFieldsOff = Il2Cpp.FieldOffset(_worldServiceClass, "<Fields>k__BackingField");
+        _wsSalesOff = Il2Cpp.TableField<nint, nint>(_worldServiceClass, "_pendingSales");
+        _wsFieldsOff = Il2Cpp.ListField(_worldServiceClass, "<Fields>k__BackingField");
         var sale = Il2Cpp.Class(asm, ns, "PendingSaleSave");
         _saleAmountOff = Il2Cpp.FieldOffset(sale, "Amount");
-        _saleFieldsOff = Il2Cpp.FieldOffset(sale, "Fields");
+        _saleFieldsOff = Il2Cpp.TableField<nint, int>(sale, "Fields");
         _worldSaveClass = Il2Cpp.Class(asm, ns, "WorldSave");
         _runIdOff = Il2Cpp.FieldOffset(_worldSaveClass, "RunId");
         _statisticsOff = Il2Cpp.FieldOffset(_worldSaveClass, "Statistics");
@@ -220,8 +220,8 @@ internal static unsafe partial class Sync
         foreach (var (_, sale) in sales)
         {
             selling.Carrots += *(int*)(sale + _saleAmountOff);
-            foreach (var (id, n) in DictEntries(*(nint*)(sale + _saleFieldsOff))) // string -> int: the lower half of n
-                if (fields.IndexOf(Il2Cpp.ReadString(id) ?? "") is >= 0 and var f) selling.ByField[f] += (int)n;
+            foreach (ref readonly var e in Il2Cpp.Table<nint, int>(*(nint*)(sale + _saleFieldsOff)))
+                if (e.Used && fields.IndexOf(Il2Cpp.ReadString(e.Key) ?? "") is >= 0 and var f) selling.ByField[f] += e.Value;
         }
         return p.WithAllOf(selling);
     }

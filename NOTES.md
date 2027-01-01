@@ -126,6 +126,11 @@ is game-derived and stays out of the repository.
   carrot is only launched. The mod follows such carrots (`FollowCarrot`) and tells the others once it's clear.
 - `CarrotBitSet._chunks` is now `Dictionary<int, Chunk>` with `Chunk { ulong[] Words; bool Shared }` (was `ulong[]`).
   `ReadBitSet` compares what it reads with the set's count and turns the check off when they differ.
+- Where the game's arrays, texts, Lists and Dictionaries and Unity's NativeLists have what is in them is written down in Il2Cpp.cs only. Look up
+  a field that holds one with `ListField`, `TableField` or `NativeListField`: they compare its layout and types at the start, and the mod
+  doesn't start if they are others. `initcheck` lets the game's own code fill some and reads them.
+- A place in a Dictionary that was freed by a removal has the hashCode -1 in this game, and its `next` is the next free place (newer .NET marks
+  `next` instead). A number that was its value is still there.
 - Each game simulates the rolling and flying itself, so a carrot can get into a sell point in one game only, or in several.
   One game may sell it, whoever dug it up or touched it last (the others have it in `FlungElsewhere`), and it tells the
   others at once (`CarrotSold`, CarrotSales.cs): the check would put it back, to be sold again.

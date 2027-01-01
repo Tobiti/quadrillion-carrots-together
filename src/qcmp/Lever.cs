@@ -60,9 +60,10 @@ internal static unsafe partial class Sync
     private static nint CargoByFieldHook(nint self, nint method)
     {
         var counts = ((delegate* unmanaged<nint, nint, nint>)_cargoByFieldOrig)(self, method);
-        if (_carriedByOthers != null && counts != 0)
-            foreach (var (field, n) in _carriedByOthers)
-                if (field < *(long*)(counts + 0x18)) ((int*)(counts + 0x20))[field] += n;
+        if (_carriedByOthers == null) return counts;
+        var of = Il2Cpp.ArraySpan<int>(counts);
+        foreach (var (field, n) in _carriedByOthers)
+            if ((uint)field < (uint)of.Length) of[field] += n;
         return counts;
     }
 

@@ -242,7 +242,7 @@ internal static unsafe partial class Sync
             if (p == 0) continue;
             var pos = Unity.GetPosition(Unity.ComponentTransform(p));
             ShowFieldPropeller(fid, pos);
-            Send(EvPropPlaced, w => { w.Write(fid); w.Write(MyId); w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z); });
+            Send(EvPropPlaced, w => { w.Write(fid); w.Write(MyId); w.WriteVec(pos); });
             Log.Info($"propeller of field {fid}: its carrier left");
         }
     }
@@ -297,7 +297,7 @@ internal static unsafe partial class Sync
         if (p != 0 && Unity.Alive(p) && *(byte*)(p + _propCarriedOff) == 0 && *(byte*)(p + _propInstalledOff) == 0)
         {
             var pos = Unity.GetPosition(Unity.ComponentTransform(p));
-            Send(EvPropPlaced, w => { w.Write(f); w.Write(MyId); w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z); });
+            Send(EvPropPlaced, w => { w.Write(f); w.Write(MyId); w.WriteVec(pos); });
             PropPlacesSent++;
             Log.Info($"propeller of field {f}: put down here");
         }
@@ -361,7 +361,7 @@ internal static unsafe partial class Sync
                     {
                         // Hands full meanwhile: put it back where it was, for everyone.
                         var pos = p != 0 ? Unity.GetPosition(Unity.ComponentTransform(p)) : default;
-                        SendFromHost(EvPropPlaced, w => { w.Write(fid); w.Write(MyId); w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z); });
+                        SendFromHost(EvPropPlaced, w => { w.Write(fid); w.Write(MyId); w.WriteVec(pos); });
                     }
                     Log.Info($"propeller of field {fid}: the host gave it to us ({(ok ? "picked up" : "hands full")})");
                     return true;
@@ -375,7 +375,7 @@ internal static unsafe partial class Sync
             case EvPropPlaced:
             {
                 int fid = r.ReadInt32(); byte by = r.ReadByte();
-                var pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                var pos = r.ReadVec();
                 _propAway.Remove(fid);
                 if (net.IsHost) _propCarrier.Remove(fid);
                 if (by == MyId) return true;

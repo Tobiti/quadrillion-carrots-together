@@ -24,14 +24,14 @@ internal static unsafe partial class Sync
         _cmbClass = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "CarrotManagerBurst");
         _chunkClass = Il2Cpp.Nested(_cmbClass, "Chunk");
         var bitset = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "CarrotBitSet");
-        _cmbChunkListOff = Il2Cpp.FieldOffset(_cmbClass, "_chunkList");
+        _cmbChunkListOff = Il2Cpp.ListField(_cmbClass, "_chunkList");
         _cmbCollectedOff = Il2Cpp.FieldOffset(_cmbClass, "_collectedCarrots");
-        _chunkPersistentIdOff = Il2Cpp.FieldOffset(_chunkClass, "PersistentId");
+        _chunkPersistentIdOff = Il2Cpp.NativeListField<int>(_chunkClass, "PersistentId");
         _chunkRenderDirtyOff = Il2Cpp.FieldOffset(_chunkClass, "RenderCacheDirty");
         _chunkSaveDirtyOff = Il2Cpp.FieldOffset(_chunkClass, "SaveDirty");
         _chunkLooseOnlyOff = Il2Cpp.FieldOffset(_chunkClass, "LooseOnly");
         _chunkLooseOff = Il2Cpp.FieldOffset(_chunkClass, "<LooseCount>k__BackingField");
-        _chunkQueryPosOff = Il2Cpp.FieldOffset(_chunkClass, "QueryPositions"); // NativeList<float3>
+        _chunkQueryPosOff = Il2Cpp.NativeListField<Vec3>(_chunkClass, "QueryPositions");
         _chunkBoundsOff = Il2Cpp.FieldOffset(_chunkClass, "Bounds"); // Bounds { Vector3 center; Vector3 extents; }
         _removeAt = Il2Cpp.Method(_chunkClass, "RemoveAt", 1);
         _bitsetContains = Il2Cpp.Method(bitset, "Contains", 1);
@@ -174,8 +174,7 @@ internal static unsafe partial class Sync
         {
             int c = (_lastChunkFound + n) % chunks.Length;
             var chunk = chunks[c];
-            var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-            int index = new ReadOnlySpan<int>((void*)ptr, len).IndexOf(pid);
+            int index = ChunkIds(chunk).IndexOf(pid);
             if (index < 0) continue;
             _lastChunkFound = c;
             return (chunk, index);
@@ -191,13 +190,8 @@ internal static unsafe partial class Sync
         *(byte*)(chunk + _chunkSaveDirtyOff) = 1;
     }
 
-    /// <summary>NativeList&lt;int&gt; field: pointer to UnsafeList&lt;int&gt; { int* Ptr; int Length; ... }.</summary>
-    private static (nint ptr, int len) NativeIntList(nint chunk, int offset)
-    {
-        var listData = *(nint*)(chunk + offset);
-        if (listData == 0) return (0, 0);
-        return (*(nint*)listData, *(int*)(listData + 8));
-    }
+    /// <summary>The ids of the carrots in a chunk, in place: to be asked for again after anything that adds or removes some.</summary>
+    private static Span<int> ChunkIds(nint chunk) => Il2Cpp.NativeList<int>(chunk, _chunkPersistentIdOff);
 
     // Inside the game's RemoveCarrotAt on this side: the carrots it digs up, sent when it returns.
     private static bool _pulling;
@@ -286,7 +280,7 @@ internal static unsafe partial class Sync
         var (chunk, index) = FindCarrot(manager, pid);
         if (chunk != 0)
         {
-            if (fieldId < 0) fieldId = ((int*)NativeIntList(chunk, _chunkFieldIdOff).ptr)[index];
+            if (fieldId < 0) fieldId = Il2Cpp.NativeList<int>(chunk, _chunkFieldIdOff)[index];
             if (dropped)
             {
                 // The game's own knock-out: the carrot flies, lands and lies here too. RemoveCarrotAt needs a
@@ -337,16 +331,14 @@ internal static unsafe partial class Sync
             foreach (var chunk in Il2Cpp.ListItems(*(nint*)(m + _cmbChunkListOff)))
             {
                 if (*(byte*)(chunk + _chunkLooseOnlyOff) != 0) continue;
-                var (ids, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-                var qp = *(nint*)(chunk + _chunkQueryPosOff);
-                if (qp == 0) continue;
-                var pts = (float*)*(nint*)qp;
-                for (int i = 0; i < len; i++)
+                var ids = ChunkIds(chunk);
+                var places = Il2Cpp.NativeList<Vec3>(chunk, _chunkQueryPosOff);
+                for (int i = 0; i < Math.Min(ids.Length, places.Length); i++)
                 {
-                    float dx = pts[i * 3] - at.X, dz = pts[i * 3 + 2] - at.Z;
+                    float dx = places[i].X - at.X, dz = places[i].Z - at.Z;
                     float d = MathF.Sqrt(dx * dx + dz * dz);
                     // Distance first: IsCollected is a managed call, too slow for every carrot in the world.
-                    if (d < reach && !IsCollected(m, ((int*)ids)[i])) { reach = d; best = (m, chunk, i); }
+                    if (d < reach && !IsCollected(m, ids[i])) { reach = d; best = (m, chunk, i); }
                 }
             }
         return best;
@@ -365,10 +357,8 @@ internal static unsafe partial class Sync
             var center = *(Vec3*)(chunk + _chunkBoundsOff);
             var ext = *(Vec3*)(chunk + _chunkBoundsOff + 12);
             if (MathF.Abs(center.X - pos.X) > radius + ext.X || MathF.Abs(center.Z - pos.Z) > radius + ext.Z) continue;
-            var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-            for (int i = 0; i < len; i++)
+            foreach (int id in ChunkIds(chunk))
             {
-                int id = ((int*)ptr)[i];
                 if (IsCollected(manager, id)) continue;
                 count++;
                 hash += (long)id * 2654435761L % 1000000007L;
@@ -385,10 +375,10 @@ internal static unsafe partial class Sync
             long planted = 0, loose = 0, idSum = 0, idMix = 0;
             foreach (var chunk in Il2Cpp.ListItems(*(nint*)(m + _cmbChunkListOff)))
             {
-                var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-                if (*(byte*)(chunk + _chunkLooseOnlyOff) != 0) { loose += len; continue; }
-                planted += len;
-                for (int i = 0; i < len; i++) { int id = ((int*)ptr)[i]; idSum += id; idMix ^= (long)id * 2654435761L; }
+                var ids = ChunkIds(chunk);
+                if (*(byte*)(chunk + _chunkLooseOnlyOff) != 0) { loose += ids.Length; continue; }
+                planted += ids.Length;
+                foreach (int id in ids) { idSum += id; idMix ^= (long)id * 2654435761L; }
             }
             var bits = *(nint*)(m + _cmbCollectedOff);
             w.WriteStartObject();

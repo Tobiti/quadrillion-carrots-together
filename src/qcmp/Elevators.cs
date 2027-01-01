@@ -50,8 +50,8 @@ internal static unsafe partial class Sync
         _leverClass = Il2Cpp.Class(asm, ns, "ElevatorLever");
         _buttonClass = Il2Cpp.Class(asm, ns, "ElevatorButton");
         _nextLeverClass = Il2Cpp.Class(asm, ns, "ElevatorNextLever");
-        _wsElevatorsOff = Il2Cpp.FieldOffset(_worldServiceClass, "_elevators");
-        _wsHatchesOff = Il2Cpp.FieldOffset(_worldServiceClass, "_elevatorHatches");
+        _wsElevatorsOff = Il2Cpp.TableField<nint, nint>(_worldServiceClass, "_elevators");
+        _wsHatchesOff = Il2Cpp.TableField<nint, nint>(_worldServiceClass, "_elevatorHatches");
         _elTargetsOff = Il2Cpp.FieldOffset(_elevatorClass, "_targets");
         _elRigidbodyOff = Il2Cpp.FieldOffset(_elevatorClass, "_rigidbody");
         _elTargetIndexOff = Il2Cpp.FieldOffset(_elevatorClass, "_targetIndex");
@@ -166,8 +166,8 @@ internal static unsafe partial class Sync
                 w.Write(key);
                 w.Write((byte)Floor(el));
                 w.Write(LiftEnabled(el));
-                w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z);
-                w.Write(vel.X); w.Write(vel.Y); w.Write(vel.Z);
+                w.WriteVec(pos);
+                w.WriteVec(vel);
             }
         }
         net.SendStream(ms.ToArray());
@@ -218,8 +218,8 @@ internal static unsafe partial class Sync
             uint key = r.ReadUInt32();
             int index = r.ReadByte();
             bool enabled = r.ReadBoolean();
-            var pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
-            var vel = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+            var pos = r.ReadVec();
+            var vel = r.ReadVec();
             if (!Lifts.TryGetValue(key, out var s)) Lifts[key] = s = new Lift();
             s.HostIndex = index; s.HostEnabled = enabled; s.HostPos = pos; s.HostVel = vel; s.HostSeenAt = now;
             ElevatorStatesApplied++;

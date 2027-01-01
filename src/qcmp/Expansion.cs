@@ -48,7 +48,7 @@ internal static unsafe partial class Sync
         _wildHealthOff = Il2Cpp.FieldOffset(_wildClass, "_health");
         _wildByBossOff = Il2Cpp.FieldOffset(_wildClass, "_spawnedByBoss");
         _wildSaveRemovedOff = Il2Cpp.FieldOffset(Il2Cpp.Class(asm, ns, "ExplosiveCarrotSave"), "Removed");
-        _wsWildSpawnsOff = Il2Cpp.FieldOffset(_worldServiceClass, "_explosiveCarrotSpawns");
+        _wsWildSpawnsOff = Il2Cpp.TableField<nint, nint>(_worldServiceClass, "_explosiveCarrotSpawns");
         _wildArmedOff = Il2Cpp.FieldOffset(_wildClass, "_isArmed");
         _wildArmedTimeOff = Il2Cpp.FieldOffset(_wildClass, "_armedTime");
         _wildMaxChaseOff = Il2Cpp.FieldOffset(_wildClass, "_maxChaseDuration");
@@ -108,7 +108,7 @@ internal static unsafe partial class Sync
             var robot = *(nint*)(self + _wildRobotOff);
             byte me = _net.MyId;
             var at = Pos(self);
-            SendWorld(EvWildCarrotWoke, w => { w.Write(id); w.Write(me); WriteVec(w, at); w.Write(robot == 0 ? "" : RobotId(robot)); });
+            SendWorld(EvWildCarrotWoke, w => { w.Write(id); w.Write(me); w.WriteVec(at); w.Write(robot == 0 ? "" : RobotId(robot)); });
         }
         catch (Exception e) { Log.Error("ExplosiveCarrot woken hook", e); }
     }
@@ -206,7 +206,7 @@ internal static unsafe partial class Sync
             {
                 var id = r.ReadString();
                 byte target = r.ReadByte();
-                var at = ReadVec(r);
+                var at = r.ReadVec();
                 var robotId = r.ReadString();
                 var world = Il2Cpp.Invoke(_gameGetWorld, 0);
                 if (world == 0) return true;

@@ -50,10 +50,10 @@ internal static unsafe partial class Sync
         _cmbReadyOff = Il2Cpp.FieldOffset(_cmbClass, "_isReady");
         _dynVelocityOff = Il2Cpp.FieldOffset(_dynCarrotClass, "Velocity");
         _dynSpinOff = Il2Cpp.FieldOffset(_dynCarrotClass, "AngularVelocity");
-        _wsaveManagersOff = Il2Cpp.FieldOffset(_worldSaveClass, "CarrotManagers");
+        _wsaveManagersOff = Il2Cpp.TableField<nint, nint>(_worldSaveClass, "CarrotManagers");
         var save = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "CarrotManagerSave");
-        _msaveDroppedOff = Il2Cpp.FieldOffset(save, "DroppedCarrots");
-        _msavePendingOff = Il2Cpp.FieldOffset(save, "PendingDrops");
+        _msaveDroppedOff = Il2Cpp.ListField(save, "DroppedCarrots");
+        _msavePendingOff = Il2Cpp.ListField(save, "PendingDrops");
     }
 
     /// <summary>Another world: its carrots have none of these ids.</summary>
@@ -116,9 +116,9 @@ internal static unsafe partial class Sync
             if (!alsoLying) continue;
             foreach (var chunk in LooseChunks(m))
             {
-                var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-                for (int i = 0; i < len; i++)
-                    if (((int*)ptr)[i] is <= Guard.FirstLoot and var pid) lying[pid] = (chunk, i);
+                var ids = ChunkIds(chunk);
+                for (int i = 0; i < ids.Length; i++)
+                    if (ids[i] is <= Guard.FirstLoot and var pid) lying[pid] = (chunk, i);
             }
         }
         return (ready, waiting, flying, lying);
@@ -133,21 +133,21 @@ internal static unsafe partial class Sync
             if (*(byte*)(m + _cmbReadyOff) == 0) continue;
             bool all = LootNumbered.Add(m);
 
-            void Number(int* pid, int field, bool moving)
+            void Number(ref int pid, int field, bool moving)
             {
-                if (*pid >= 0 || !all && *pid != -1 || Loot.ContainsKey(*pid)) return;
+                if (pid >= 0 || !all && pid != -1 || Loot.ContainsKey(pid)) return;
                 while (Loot.ContainsKey(_nextLoot)) _nextLoot--;
-                *pid = _nextLoot--;
-                Loot[*pid] = new LootCarrot { Manager = name, Field = field, Moving = moving };
-                (added ??= []).Add(*pid);
+                pid = _nextLoot--;
+                Loot[pid] = new LootCarrot { Manager = name, Field = field, Moving = moving };
+                (added ??= []).Add(pid);
             }
 
-            foreach (var c in MovingCarrots(m)) if (Moves(c)) Number((int*)(c + _dynPidOff), *(int*)(c + _dynFieldOff), true);
+            foreach (var c in MovingCarrots(m)) if (Moves(c)) Number(ref *(int*)(c + _dynPidOff), *(int*)(c + _dynFieldOff), true);
             if (!all) continue;
             foreach (var chunk in LooseChunks(m))
             {
-                var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-                for (int i = 0; i < len; i++) Number((int*)ptr + i, PoseAt(chunk, i).Field, false);
+                var ids = ChunkIds(chunk);
+                for (int i = 0; i < ids.Length; i++) Number(ref ids[i], PoseAt(chunk, i).Field, false);
             }
         }
         if (added != null) ShareLoot(added, LootSharers());
@@ -185,8 +185,8 @@ internal static unsafe partial class Sync
                 WritePose(w, flies ? PoseOf(c) : PoseAt(lying[pid].chunk, lying[pid].index));
                 w.Write(flies);
                 if (!flies) return;
-                WriteVec(w, *(Vec3*)(c + _dynVelocityOff));
-                WriteVec(w, *(Vec3*)(c + _dynSpinOff));
+                w.WriteVec(*(Vec3*)(c + _dynVelocityOff));
+                w.WriteVec(*(Vec3*)(c + _dynSpinOff));
             }, w => w.Write(group.Key));
     }
 
@@ -323,7 +323,7 @@ internal static unsafe partial class Sync
                     int pid = r.ReadInt32();
                     var pose = ReadPose(r);
                     bool flies = r.ReadBoolean();
-                    AddLoot(name, pid, pose, flies, flies ? ReadVec(r) : default, flies ? ReadVec(r) : default);
+                    AddLoot(name, pid, pose, flies, flies ? r.ReadVec() : default, flies ? r.ReadVec() : default);
                 }
                 break;
             }
@@ -399,10 +399,7 @@ internal static unsafe partial class Sync
         {
             foreach (var c in MovingCarrots(m)) if (Moves(c) && *(int*)(c + _dynPidOff) is < 0 and > Guard.FirstLoot) own++;
             foreach (var chunk in LooseChunks(m))
-            {
-                var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-                for (int i = 0; i < len; i++) if (((int*)ptr)[i] is < 0 and > Guard.FirstLoot) own++;
-            }
+                foreach (int pid in ChunkIds(chunk)) if (pid is < 0 and > Guard.FirstLoot) own++;
         }
         w.WriteNumber("own", own);
         w.WriteNumber("known", Loot.Count);

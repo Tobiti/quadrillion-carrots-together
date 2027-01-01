@@ -375,7 +375,7 @@ internal static unsafe partial class Menu
     {
         var settings = Il2Cpp.Class("Unity.Localization", "UnityEngine.Localization.Settings", "LocalizationSettings");
         var locales = Il2Cpp.Invoke(Il2Cpp.Method(settings, "get_AvailableLocales", 0), 0);
-        var locale = Il2Cpp.ListItems(Call(locales, "get_Locales")).First(l => Il2Cpp.ReadString(Call(l, "get_Identifier") + 0x10 is var id ? *(nint*)id : 0) == code);
+        var locale = Il2Cpp.ListItems(Call(locales, "get_Locales")).First(l => Il2Cpp.ReadString(Il2Cpp.UnboxValue<nint>(Call(l, "get_Identifier"))) == code);
         Il2Cpp.Invoke(Il2Cpp.Method(settings, "set_SelectedLocale", 1), 0, locale);
         LanguageTick(); // also in a game, without the menu
     }
@@ -481,7 +481,7 @@ internal static unsafe partial class Menu
             // The bar at the bottom: select, move and back, but not Settings' apply and reset.
             var prompts = Component(panelGo, "ScreenInputPrompts");
             var actions = *(nint*)(prompts + Il2Cpp.FieldOffset(Il2Cpp.ObjectClass(prompts), "_actions"));
-            if (actions != 0 && *(nuint*)(actions + 0x18) > 3) *(nuint*)(actions + 0x18) = 3; // the copy's own array
+            Il2Cpp.CutArray(actions, 3); // the copy's own
             Replace(ref _panels[tab], panelGo);
             Replace(ref _contents[tab], content);
             var status = Text("Status", content, 36, false, 513 /* Left */);

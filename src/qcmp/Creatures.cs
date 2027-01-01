@@ -40,8 +40,8 @@ internal static unsafe partial class Sync
 
     private static void InitCreatures()
     {
-        _wsMandragorasOff = Il2Cpp.FieldOffset(_worldServiceClass, "_mandragoras");
-        _wsMandragoraSpawnsOff = Il2Cpp.FieldOffset(_worldServiceClass, "_mandragoraSpawns");
+        _wsMandragorasOff = Il2Cpp.TableField<nint, nint>(_worldServiceClass, "_mandragoras");
+        _wsMandragoraSpawnsOff = Il2Cpp.TableField<nint, nint>(_worldServiceClass, "_mandragoraSpawns");
         _mandraAnimatorOff = Il2Cpp.FieldOffset(_mandragoraClass, "Animator");
         _mandraAgentOff = Il2Cpp.FieldOffset(_mandragoraClass, "Agent");
         _mandraCollectedOff = Il2Cpp.FieldOffset(_mandragoraClass, "_collected");
@@ -365,21 +365,13 @@ internal static unsafe partial class Sync
         catch (Exception e) { LogOnceSync("spawn host creature", e); return 0; }
     }
 
-    /// <summary>The (key, value) pairs of an IL2CPP Dictionary with reference keys and values.</summary>
+    /// <summary>The (key, value) pairs of a Dictionary with objects as keys and values. A copy: what is done with them may change it.</summary>
     private static List<(nint, nint)> DictEntries(nint dict)
     {
-        if (dict == 0) return [];
-        var entries = *(nint*)(dict + 0x18);
-        int count = *(int*)(dict + 0x20);
-        if (entries == 0) return [];
-        var res = new List<(nint, nint)>(count);
-        for (int i = 0; i < count; i++)
-        {
-            var e = entries + 0x20 + i * 24;
-            if (*(int*)(e + 4) < -1) continue; // free slot
-            nint key = *(nint*)(e + 8), value = *(nint*)(e + 16);
-            if (key != 0 && value != 0) res.Add((key, value));
-        }
+        var entries = Il2Cpp.Table<nint, nint>(dict);
+        var res = new List<(nint, nint)>(entries.Length);
+        foreach (ref readonly var e in entries)
+            if (e.Used && e.Value != 0) res.Add((e.Key, e.Value));
         return res;
     }
 

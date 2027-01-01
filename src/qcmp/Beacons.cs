@@ -33,7 +33,7 @@ internal static unsafe partial class Sync
         _beaconFeedback = Il2Cpp.Method(_beaconClass, "PlayPlacementFeedback", 0);
         _beaconGetIsPlaced = Il2Cpp.Method(_beaconClass, "get_IsPlaced", 0);
         _beaconGetPosition = Il2Cpp.Method(_beaconClass, "get_Position", 0);
-        _beaconRobotsOff = Il2Cpp.FieldOffset(_beaconClass, "_robots");
+        _beaconRobotsOff = Il2Cpp.ListField(_beaconClass, "_robots");
         _placeMethod = Il2Cpp.Method(_beaconClass, "Place", 3);
         _beaconPlaceOrig = Hooks.Install(_placeMethod,
             (nint)(delegate* unmanaged<nint, Vec3*, nint, byte, nint, void>)&BeaconPlaceHook, "Beacon.Place");
@@ -71,7 +71,7 @@ internal static unsafe partial class Sync
             if (_net != null && !_applyingRemote)
             {
                 var p = *pos;
-                Send(EvBeaconPlaced, w => WriteVec(w, p));
+                Send(EvBeaconPlaced, w => w.WriteVec(p));
                 if (client && InHostsWorld) BeaconUnheard.Enqueue(p);
                 BeaconsSent++;
                 Log.Info($"beacon: placed at {p.X:0.0},{p.Y:0.0},{p.Z:0.0}");
@@ -83,8 +83,8 @@ internal static unsafe partial class Sync
     private static bool ApplyBeaconEvent(byte origin, Ev kind, BinaryReader r)
     {
         if (kind != EvBeaconPlaced) return false;
-        var place = ReadVec(r);
-        if (_net!.IsHost) _net.SendEventTo(origin, Packet(EvBeaconPlaced, w => WriteVec(w, place)));
+        var place = r.ReadVec();
+        if (_net!.IsHost) _net.SendEventTo(origin, Packet(EvBeaconPlaced, w => w.WriteVec(place)));
         else if (BeaconUnheard.TryPeek(out var own))
         {
             if (own.DistanceTo(place) == 0) BeaconUnheard.Dequeue();
@@ -120,8 +120,7 @@ internal static unsafe partial class Sync
             var at = BeaconAt(b);
             w.WriteBoolean("placed", at != null);
             if (at is { } p) w.WriteVec("pos", p);
-            var robots = *(nint*)(b + _beaconRobotsOff);
-            w.WriteNumber("robots", robots == 0 ? 0 : *(int*)(robots + 0x18)); // List<T>._size
+            w.WriteNumber("robots", Il2Cpp.ListData(*(nint*)(b + _beaconRobotsOff)).count);
         }
         int lamps = 0;
         var lampClass = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "BeaconLamp");

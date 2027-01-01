@@ -254,7 +254,7 @@ internal static unsafe class Unity
     public static nint NewArray<T>(nint elementClass, int length, T[] data) where T : unmanaged
     {
         var arr = ((delegate* unmanaged<nint, nuint, nint>)Il2Cpp.Export("il2cpp_array_new"))(elementClass, (nuint)length);
-        data.CopyTo(new Span<T>((void*)(arr + 0x20), data.Length));
+        data.CopyTo(new Span<T>((void*)Il2Cpp.ArrayData(arr).items, data.Length));
         return arr;
     }
 

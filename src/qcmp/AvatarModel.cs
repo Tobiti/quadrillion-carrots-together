@@ -55,7 +55,7 @@ internal sealed unsafe class AvatarModel(int layer)
         if (_material == 0) MakeMaterial();
         if (_pixels == 0) _pixels = Il2Cpp.Pin(Unity.NewArray<byte>(Il2Cpp.Class("mscorlib", "System", "Byte"), AvatarPaint.Bytes(_data!.Atlas), []));
         var pixels = Il2Cpp.Target(_pixels);
-        AvatarPaint.Paint(_data!, look, player, (byte*)(pixels + 0x20)); // where an array's elements start
+        AvatarPaint.Paint(_data!, look, player, (byte*)Il2Cpp.ArrayData(pixels).items);
         byte no = 0;
         var texture = Il2Cpp.Target(_texture);
         Il2Cpp.Invoke(_loadPixels, texture, pixels);

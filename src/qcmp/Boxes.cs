@@ -50,7 +50,7 @@ internal static unsafe partial class Sync
     {
         const string asm = "Assembly-CSharp", ns = "QuadrillionCarrots";
         _boxRigidbodyOff = Il2Cpp.FieldOffset(_boxClass, "Rigidbody");
-        _wsCarrotBoxesOff = Il2Cpp.FieldOffset(_worldServiceClass, "<CarrotBoxes>k__BackingField");
+        _wsCarrotBoxesOff = Il2Cpp.ListField(_worldServiceClass, "<CarrotBoxes>k__BackingField");
         _rbSetKinematic = Il2Cpp.Method(Il2Cpp.Class("UnityEngine.PhysicsModule", "UnityEngine", "Rigidbody"), "set_isKinematic", 1);
         _boxGetByField = Il2Cpp.Method(_boxClass, "get_CarrotsByField", 0);
         _boxSetCarrots = Il2Cpp.Method(_boxClass, "SetCarrots", 2);
@@ -132,7 +132,7 @@ internal static unsafe partial class Sync
             var fields = ByField(box);
             Send(EvBoxSpawn, w =>
             {
-                w.Write(id); w.Write(p.X); w.Write(p.Y); w.Write(p.Z); w.Write(q.X); w.Write(q.Y); w.Write(q.Z); w.Write(q.W);
+                w.Write(id); w.WriteVec(p); w.WriteQuat(q);
                 w.Write(amount); WriteInts(w, fields);
             });
         }
@@ -332,7 +332,7 @@ internal static unsafe partial class Sync
                 if (!BoxByPtr.TryGetValue(b, out var nb)) nb = Register(b, (MyId << 24) | (++_boxCounter & 0xFFFFFF), MyId);
                 w.Write(nb.Id); w.Write(nb.Owner);
                 var p = Pos(b);
-                w.Write(p.X); w.Write(p.Y); w.Write(p.Z);
+                w.WriteVec(p);
             }
         });
     }
@@ -344,8 +344,8 @@ internal static unsafe partial class Sync
             case EvBoxSpawn:
             {
                 int id = r.ReadInt32();
-                var p = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
-                var q = new Quat(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                var p = r.ReadVec();
+                var q = r.ReadQuat();
                 int amount = r.ReadInt32();
                 var fields = ReadInts(r);
                 var world = Il2Cpp.Invoke(_gameGetWorld, 0);
@@ -423,7 +423,7 @@ internal static unsafe partial class Sync
                 // Match by place (the save's order needn't be the host's list order), else by order.
                 var free = new List<nint>(boxes);
                 var entries = new List<(int id, byte owner, Vec3 pos)>();
-                for (int i = 0; i < n; i++) entries.Add((r.ReadInt32(), r.ReadByte(), new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle())));
+                for (int i = 0; i < n; i++) entries.Add((r.ReadInt32(), r.ReadByte(), r.ReadVec()));
                 var unmatched = new List<(int id, byte owner, Vec3 pos)>();
                 foreach (var e in entries)
                 {

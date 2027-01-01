@@ -26,8 +26,8 @@ internal static unsafe partial class Sync
 
     private static void InitFlight()
     {
-        _cmbInteractableOff = Il2Cpp.FieldOffset(_cmbClass, "_interactableCarrots");
-        _cmbPendingExplOff = Il2Cpp.FieldOffset(_cmbClass, "_pendingExplosionCarrots");
+        _cmbInteractableOff = Il2Cpp.ListField(_cmbClass, "_interactableCarrots");
+        _cmbPendingExplOff = Il2Cpp.ListField(_cmbClass, "_pendingExplosionCarrots");
         _cmbNextPendingOff = Il2Cpp.FieldOffset(_cmbClass, "_nextPendingExplosionCarrot");
         (_pendingPidOff, _pendingSize) = Il2Cpp.StructField(Il2Cpp.Nested(_cmbClass, "PendingExplosionCarrot"), "PersistentId");
         _removeCarrotAt = Il2Cpp.Method(_cmbClass, "RemoveCarrotAt", 5);
@@ -189,7 +189,7 @@ internal static unsafe partial class Sync
         {
             if (_net == null || _applyingRemote || _loadingDepth > 0) return;
             Vec3 p = *pos, n = *normal;
-            Send(EvExplosion, w => { w.Write(p.X); w.Write(p.Y); w.Write(p.Z); w.Write(n.X); w.Write(n.Y); w.Write(n.Z); w.Write(radius); w.Write(sound); });
+            Send(EvExplosion, w => { w.WriteVec(p); w.WriteVec(n); w.Write(radius); w.Write(sound); });
             ExplosionsSent++;
         }
         catch (Exception e) { Log.Error("PlayExplosionVfx hook", e); }
@@ -207,7 +207,7 @@ internal static unsafe partial class Sync
                 var p = *pos;
                 Send(EvCarrotBlast, w =>
                 {
-                    w.Write(name); w.Write(p.X); w.Write(p.Y); w.Write(p.Z);
+                    w.Write(name); w.WriteVec(p);
                     w.Write(radius); w.Write(impulse); w.Write(up); w.Write(torque); w.Write(damage);
                 });
             }
@@ -241,7 +241,7 @@ internal static unsafe partial class Sync
         {
             pid = ChunkPid(chunk, index);
             lying = pid >= 0 && IsCollected(self, pid);
-            if (lying) field = ((int*)NativeIntList(chunk, _chunkFieldIdOff).ptr)[index];
+            if (lying) field = Il2Cpp.NativeList<int>(chunk, _chunkFieldIdOff)[index];
             if (!lying && pid >= 0 && !_pulling && _net != null && !_applyingRemote && _loadingDepth == 0)
             {
                 pull = true;
@@ -271,8 +271,8 @@ internal static unsafe partial class Sync
 
     private static int ChunkPid(nint chunk, int index)
     {
-        var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-        return index >= 0 && index < len ? ((int*)ptr)[index] : -1;
+        var ids = ChunkIds(chunk);
+        return index >= 0 && index < ids.Length ? ids[index] : -1;
     }
 
     /// <summary>A new world: pickups still waiting, blasts being watched and what was in the air belong to the old one
@@ -314,7 +314,7 @@ internal static unsafe partial class Sync
             case EvCarrotBlast:
             {
                 var name = r.ReadString();
-                var pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                var pos = r.ReadVec();
                 float radius = r.ReadSingle(), impulse = r.ReadSingle(), up = r.ReadSingle(), torque = r.ReadSingle(), damage = r.ReadSingle();
                 var m = ManagerByName(name);
                 if (m == 0) { Log.Warn($"blast: no manager '{name}'"); return true; }
@@ -325,8 +325,8 @@ internal static unsafe partial class Sync
             }
             case EvExplosion:
             {
-                var p = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
-                var n = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                var p = r.ReadVec();
+                var n = r.ReadVec();
                 float radius = r.ReadSingle();
                 byte sound = r.ReadByte();
                 var world = Il2Cpp.Invoke(_gameGetWorld, 0);
@@ -369,15 +369,15 @@ internal static unsafe partial class Sync
         foreach (var chunk in LooseChunks(manager, everywhere))
         {
             if (wanted.Count == 0) break;
-            var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-            if (!AnyBetween(ptr, len, lo, hi)) continue;
-            for (int i = 0; i < len;)
+            var ids = ChunkIds(chunk);
+            if (!AnyBetween(ids, lo, hi)) continue;
+            for (int i = 0; i < ids.Length;)
             {
-                int pid = ((int*)ptr)[i];
+                int pid = ids[i];
                 if (!wanted.Remove(pid) || pid >= 0 && !IsCollected(manager, pid)) { i++; continue; } // still planted here: not a lying one
                 TakeLying(manager, chunk, i, pid);
                 taken.Add(pid);
-                (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff); // another carrot may sit at this index now
+                ids = ChunkIds(chunk); // another carrot may sit at this index now
             }
         }
         return taken;
@@ -395,10 +395,8 @@ internal static unsafe partial class Sync
             var center = *(Vec3*)(chunk + _chunkBoundsOff);
             var ext = *(Vec3*)(chunk + _chunkBoundsOff + 12);
             if (MathF.Abs(center.X - pos.X) > radius + ext.X || MathF.Abs(center.Z - pos.Z) > radius + ext.Z) continue;
-            var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-            for (int i = 0; i < len; i++)
+            foreach (int id in ChunkIds(chunk))
             {
-                int id = ((int*)ptr)[i];
                 if (!IsCollected(manager, id)) continue;
                 count++;
                 hash += (long)id * 2654435761L % 1000000007L;
