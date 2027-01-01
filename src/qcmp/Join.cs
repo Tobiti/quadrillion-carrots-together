@@ -58,7 +58,7 @@ internal static unsafe partial class Sync
             (nint)(delegate* unmanaged<nint, nint, int, nint, nint, nint, nint>)&LoadWorldHook, "WorldService.LoadAsync");
         _recoverSalesOrig = Hooks.Install(Il2Cpp.Method(world, "RecoverPendingSales", 1),
             (nint)(delegate* unmanaged<nint, nint, nint>)&RecoverPendingSalesHook, "WorldService.RecoverPendingSales");
-        _wsaveSalesOff = Il2Cpp.FieldOffset(Il2Cpp.Class(asm, "QuadrillionCarrots", "WorldSave"), "PendingSales");
+        _wsaveSalesOff = Il2Cpp.ListField(Il2Cpp.Class(asm, "QuadrillionCarrots", "WorldSave"), "PendingSales");
     }
 
     private static nint _recoverSalesOrig;

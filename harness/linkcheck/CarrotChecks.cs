@@ -37,11 +37,8 @@ static class CarrotChecks
         var rnd = new Random(1);
         CarrotView a = new(), b = new();
         for (int i = 0; i < 3000; i++) foreach (var v in new[] { a, b }) v.AddDug(i * 7 % 900, 1UL << (i % 64));
-        unsafe
-        {
-            int[] ids = [.. Enumerable.Range(0, 2000).Select(_ => rnd.Next(60_000)), -1000, 5_000_000];
-            fixed (int* p = ids) foreach (var v in new[] { a, b }) v.AddLying(p, ids.Length);
-        }
+        int[] ids = [.. Enumerable.Range(0, 2000).Select(_ => rnd.Next(60_000)), -1000, 5_000_000];
+        foreach (var v in new[] { a, b }) v.AddLying(ids);
         b.AddBusy(77);
         bool same = true, small = true;
         for (int key = 0; key < a.End; key++)
@@ -125,7 +122,7 @@ static class CarrotChecks
                 if (State[i] == Is.Lying) lying.Add(i);
                 if (State[i] == Is.Flying) v.AddBusy(i);
             }
-            unsafe { fixed (int* p = lying.ToArray()) v.AddLying(p, lying.Count); }
+            v.AddLying(lying.ToArray());
             foreach (int pid in Tell.Keys) v.AddBusy(pid);
             foreach (int pid in Followed) v.AddBusy(pid);
             foreach (var (pid, until) in NotLaunched) if (now < until) v.AddBusy(pid);

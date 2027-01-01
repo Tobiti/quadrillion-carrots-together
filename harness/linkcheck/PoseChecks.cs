@@ -72,6 +72,15 @@ internal static class PoseChecks
         int ids = Sent(3, creatures.ConvertAll(c => c with { Id = "runtime/0123456789abcdef0123456789abcdef" }), 16, (c, w) => c.Write(w), CreaturePose.Read, out bytes, out _).Count;
         check(ids == 16 && bytes < 1300, $"and all ids in one packet, for someone who just came: {bytes} bytes");
 
+        // A point and a whole rotation, as they are in many messages: one number of 4 bytes after the other.
+        var told = new MemoryStream();
+        using (var w = new BinaryWriter(told)) { w.WriteVec(new(1, -2.5f, float.MaxValue)); w.WriteQuat(new(0.25f, -0.0f, 3, 4)); }
+        float[] numbers = [1, -2.5f, float.MaxValue, 0.25f, -0.0f, 3, 4];
+        var back = new BinaryReader(new MemoryStream(told.ToArray()));
+        var (point, whole) = (back.ReadVec(), back.ReadQuat());
+        check(told.ToArray().SequenceEqual(numbers.SelectMany(BitConverter.GetBytes)) && Same(point, new(1, -2.5f, float.MaxValue))
+              && (whole.X, whole.Y, whole.Z, whole.W) == (0.25f, -0.0f, 3, 4), "a point and a whole rotation are told number by number: 12 and 16 bytes");
+
         // Where a player is and looks, through a host.
         var s = new Session(2);
         s.Run(1000);

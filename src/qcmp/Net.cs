@@ -822,7 +822,7 @@ internal sealed class Net : IDisposable
     private static void WriteState(BinaryWriter w, PlayerState s)
     {
         w.Write(s.Id); w.Write(s.Seq);
-        w.Write(s.Pos.X); w.Write(s.Pos.Y); w.Write(s.Pos.Z);
+        w.WriteVec(s.Pos);
         w.Write((short)(int)MathF.Round(s.Yaw / AngleStep)); w.Write((short)(int)MathF.Round(s.Pitch / AngleStep)); // -180 to 180
         w.Write(s.Flags); w.Write(s.Tool);
     }
@@ -830,7 +830,7 @@ internal sealed class Net : IDisposable
     private static PlayerState ReadState(BinaryReader r) => new()
     {
         Id = r.ReadByte(), Seq = r.ReadUInt16(),
-        Pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle()),
+        Pos = r.ReadVec(),
         Yaw = r.ReadInt16() * AngleStep, Pitch = r.ReadInt16() * AngleStep, Flags = r.ReadByte(), Tool = r.ReadByte(),
     };
 

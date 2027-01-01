@@ -188,6 +188,7 @@ public static unsafe class Mod
             Log.Info($"{Il2Cpp.ImageNames.Count()} assemblies loaded");
 
             Compat.Run();
+            Il2Cpp.CheckLayout();
             Unity.Init();
 
             var player = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "PlayerCharacter");

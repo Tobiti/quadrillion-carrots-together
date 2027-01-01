@@ -289,16 +289,7 @@ internal static unsafe partial class Sync
         return FieldHandles.TryGetValue(id, out h) ? Il2Cpp.Target(h) : 0;
     }
 
-    private static List<nint> AllFields()
-    {
-        int includeInactive = 1;
-        var arr = Il2Cpp.Invoke(_findObjectsByType, 0, Il2Cpp.TypeObject(_fieldClass), (nint)(&includeInactive));
-        var list = new List<nint>();
-        if (arr == 0) return list;
-        long n = *(long*)(arr + 0x18);           // Il2CppArray: klass, monitor, bounds, max_length
-        for (long i = 0; i < n; i++) list.Add(*(nint*)(arr + 0x20 + i * 8));
-        return list;
-    }
+    private static List<nint> AllFields() => FindAll(_fieldClass);
 
     // ---------------------------------------------------------------- control-port reporting / test hooks
 
@@ -524,7 +515,7 @@ internal static unsafe partial class Sync
                 {
                     var (bestM, bestC, bestI) = NearestPlanted(at, reach);
                     if (bestI < 0) break;
-                    if (first == null) { var q = (float*)*(nint*)*(nint*)(bestC + _chunkQueryPosOff); first = new Vec3(q[bestI * 3], q[bestI * 3 + 1], q[bestI * 3 + 2]); }
+                    first ??= Il2Cpp.NativeList<Vec3>(bestC, _chunkQueryPosOff)[bestI];
                     ids.Add((ManagerName(bestM), ChunkPid(bestC, bestI)));
                     if (req.TryGetProperty("look", out var look) && look.GetBoolean()) break;
                     byte force = 1;
@@ -554,7 +545,7 @@ internal static unsafe partial class Sync
                 {
                     var (m, chunk, index) = NearestPlanted(at, 8f);
                     if (index < 0) break;
-                    int pid = ((int*)NativeIntList(chunk, _chunkPersistentIdOff).ptr)[index];
+                    int pid = ChunkIds(chunk)[index];
                     if (dug) DigHereOnly(ManagerName(m), pid);
                     else RemoveFromChunk(chunk, index);
                     w.WriteNumberValue(pid);

@@ -40,7 +40,7 @@ internal static unsafe partial class Sync
         _stepIdOff = Il2Cpp.FieldOffset(step, "Id");
         _stepConditionOff = Il2Cpp.FieldOffset(step, "Condition");
         _stepTargetOff = Il2Cpp.FieldOffset(step, "TargetCount");
-        _countsOff = Il2Cpp.FieldOffset(progress, "Counts");
+        _countsOff = Il2Cpp.TableField<nint, int>(progress, "Counts");
         _gateIdsOff = Il2Cpp.FieldOffset(progress, "UnlockedGateIds");
         _currentStep = Il2Cpp.Method(_tutorialRunClass, "get_CurrentStep", 0);
         _keyReport = Il2Cpp.Method(service, "ckp", 1);  // a key was taken from this pillar
@@ -83,18 +83,12 @@ internal static unsafe partial class Sync
         return world == 0 ? 0 : *(nint*)(world + _worldTutorialOff);
     }
 
-    /// <summary>How far each step is, as the game keeps it: a Dictionary&lt;string, int&gt; whose entries are only ever added,
-    /// laid out as in DictEntries.</summary>
-    private static ReadOnlySpan<StepCount> StepCounts(nint run)
+    /// <summary>How far each step is, as the game keeps it: by its id, and entries are only ever added.</summary>
+    private static ReadOnlySpan<Il2Cpp.Entry<nint, int>> StepCounts(nint run)
     {
         var progress = *(nint*)(run + _runProgressOff);
-        var dict = progress == 0 ? 0 : *(nint*)(progress + _countsOff);
-        var entries = dict == 0 ? 0 : *(nint*)(dict + 0x18);
-        return entries == 0 ? default : new((void*)(entries + 0x20), *(int*)(dict + 0x20));
+        return progress == 0 ? default : Il2Cpp.Table<nint, int>(*(nint*)(progress + _countsOff));
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private readonly struct StepCount { private readonly int _hash, _next; private readonly nint _id; public readonly int Count; public string Id => Il2Cpp.ReadString(_id) ?? ""; }
 
     /// <summary>Adds what another player did, never past what the step asks for.</summary>
     private static void AddToSteps(nint run, List<(string Id, int Add)> added, string gate)
@@ -102,7 +96,7 @@ internal static unsafe partial class Sync
         nint progress = *(nint*)(run + _runProgressOff), config = *(nint*)(run + _runConfigOff);
         if (progress == 0 || config == 0) return;
         var counts = new Dictionary<string, int>();
-        foreach (var c in StepCounts(run)) counts[c.Id] = c.Count;
+        foreach (ref readonly var c in StepCounts(run)) counts[Il2Cpp.ReadString(c.Key) ?? ""] = c.Value;
         nint dict = *(nint*)(progress + _countsOff), gates = *(nint*)(progress + _gateIdsOff);
         foreach (var step in Il2Cpp.ArrayItems(*(nint*)(config + _configStepsOff)))
         {
@@ -125,7 +119,7 @@ internal static unsafe partial class Sync
         Span<int> before = stackalloc int[32];
         var steps = _net == null || condition == StoodUp ? default : StepCounts(self);
         int known = Math.Min(steps.Length, before.Length);
-        for (int i = 0; i < known; i++) before[i] = steps[i].Count;
+        for (int i = 0; i < known; i++) before[i] = steps[i].Value;
         ((delegate* unmanaged<nint, int, int, nint, nint, nint, void>)_reportOrig)(self, condition, amount, location, gate, method);
         if (_net == null || condition == StoodUp) return;
         try
@@ -134,7 +128,7 @@ internal static unsafe partial class Sync
             List<(string Id, int Add)>? added = null;
             steps = StepCounts(self);
             for (int i = 0; i < Math.Min(steps.Length, before.Length); i++)
-                if (steps[i].Count - (i < known ? before[i] : 0) is > 0 and var more) (added ??= []).Add((steps[i].Id, more));
+                if (steps[i].Value - (i < known ? before[i] : 0) is > 0 and var more) (added ??= []).Add((Il2Cpp.ReadString(steps[i].Key) ?? "", more));
             if (added == null) return;
             _applyingRemote = false;
             SendWorld(EvObjective, w =>
@@ -320,7 +314,7 @@ internal static unsafe partial class Sync
                 var step = run == 0 ? 0 : Il2Cpp.Invoke(_currentStep, run);
                 w.WriteString("current", step == 0 ? "" : Il2Cpp.ReadString(*(nint*)(step + _stepIdOff)));
                 w.WriteStartObject("steps");
-                if (run != 0) foreach (var c in StepCounts(run)) w.WriteNumber(c.Id, c.Count);
+                if (run != 0) foreach (ref readonly var c in StepCounts(run)) w.WriteNumber(Il2Cpp.ReadString(c.Key) ?? "", c.Value);
                 w.WriteEndObject();
                 foreach (var (kind, klass) in OnceKinds)
                 {

@@ -499,7 +499,7 @@ internal static unsafe partial class Sync
         var id = RobotId(robot);
         var t = Unity.ComponentTransform(robot);
         var pos = Unity.GetPosition(t); var q = Unity.GetRotation(t);
-        Send(EvRobotRelease, w => { w.Write(id); w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z); w.Write(q.X); w.Write(q.Y); w.Write(q.Z); w.Write(q.W); });
+        Send(EvRobotRelease, w => { w.Write(id); w.WriteVec(pos); w.WriteQuat(q); });
     }
 
     /// <summary>Another player had this robot first: out of our hands.</summary>
@@ -547,8 +547,8 @@ internal static unsafe partial class Sync
                 Log.Info($"robot {rid}: carried by player {p.CarriedBy}");
                 return true;
             }
-            var pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
-            var q = new Quat(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+            var pos = r.ReadVec();
+            var q = r.ReadQuat();
             p.CarriedBy = Nobody;
             var t = Unity.ComponentTransform(bot);
             Unity.SetPosition(t, pos);

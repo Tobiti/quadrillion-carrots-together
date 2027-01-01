@@ -151,7 +151,7 @@ internal static unsafe partial class Sync
         {
             var id = SaveId(s);
             var q = *(Quat*)(s + _doorTargetOff);
-            SendWorld(Ev.DoorState, w => { w.Write(id); w.Write(open); w.Write(q.X); w.Write(q.Y); w.Write(q.Z); w.Write(q.W); });
+            SendWorld(Ev.DoorState, w => { w.Write(id); w.Write(open); w.WriteQuat(q); });
         });
 
     [UnmanagedCallersOnly]
@@ -280,7 +280,7 @@ internal static unsafe partial class Sync
             {
                 var id = r.ReadString();
                 bool open = r.ReadBoolean();
-                var q = new Quat(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                var q = r.ReadQuat();
                 var door = Find(_doorClass, id, "door");
                 if (door == 0) break;
                 bool was = *(byte*)(door + _doorIsOpenOff) != 0;

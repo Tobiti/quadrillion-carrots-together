@@ -28,11 +28,11 @@ internal static unsafe partial class Sync
         _dynRotOff = Il2Cpp.FieldOffset(_dynCarrotClass, "Rotation");
         _dynScaleOff = Il2Cpp.FieldOffset(_dynCarrotClass, "Scale");
         _dynFieldOff = Il2Cpp.FieldOffset(_dynCarrotClass, "FieldId");
-        _chunkRotationOff = Il2Cpp.FieldOffset(_chunkClass, "Rotation");
-        _chunkScaleOff = Il2Cpp.FieldOffset(_chunkClass, "Scale");
-        _chunkFieldIdOff = Il2Cpp.FieldOffset(_chunkClass, "FieldId");
+        _chunkRotationOff = Il2Cpp.NativeListField<Quat>(_chunkClass, "Rotation");
+        _chunkScaleOff = Il2Cpp.NativeListField<float>(_chunkClass, "Scale");
+        _chunkFieldIdOff = Il2Cpp.NativeListField<int>(_chunkClass, "FieldId");
         var bitset = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "CarrotBitSet");
-        _bitsetChunksOff = Il2Cpp.FieldOffset(bitset, "_chunks");
+        _bitsetChunksOff = Il2Cpp.TableField<int, nint>(bitset, "_chunks");
         _bitsetCountOff = Il2Cpp.FieldOffset(bitset, "_count");
         _bitsetWordsOff = Il2Cpp.FieldOffset(Il2Cpp.Nested(bitset, "Chunk"), "Words");
         _dugSaveClass = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "DugUpCarrotSave");
@@ -109,7 +109,7 @@ internal static unsafe partial class Sync
     }
 
     /// <summary>What is looked for is mostly close together, as the ids in a chunk are: this leaves out nearly all chunks, quickly.</summary>
-    private static bool AnyBetween(nint ids, int len, int lo, int hi) => new ReadOnlySpan<int>((void*)ids, len).ContainsAnyInRange(lo, hi);
+    private static bool AnyBetween(ReadOnlySpan<int> ids, int lo, int hi) => ids.ContainsAnyInRange(lo, hi);
 
     /// <summary>Where the wanted carrots lie, in one walk over the chunks. everywhere: for when the check puts something right, which
     /// must not depend on the game's count.</summary>
@@ -121,10 +121,10 @@ internal static unsafe partial class Sync
         foreach (var chunk in LooseChunks(manager, everywhere))
         {
             if (res.Count == wanted.Count) break;
-            var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-            if (!AnyBetween(ptr, len, lo, hi)) continue;
-            for (int i = 0; i < len; i++)
-                if (wanted.Contains(((int*)ptr)[i])) res[((int*)ptr)[i]] = (chunk, i);
+            var ids = ChunkIds(chunk);
+            if (!AnyBetween(ids, lo, hi)) continue;
+            for (int i = 0; i < ids.Length; i++)
+                if (wanted.Contains(ids[i])) res[ids[i]] = (chunk, i);
         }
         return res;
     }
@@ -140,27 +140,27 @@ internal static unsafe partial class Sync
 
     private static Pose PoseAt(nint chunk, int index)
     {
-        var mat = (float*)(*(nint*)*(nint*)(chunk + _chunkMatricesOff)) + index * 16; // column-major: translation at 12..14
+        ref var mat = ref Il2Cpp.NativeList<System.Numerics.Matrix4x4>(chunk, _chunkMatricesOff)[index]; // by columns in the game, by rows in .NET
         return new Pose
         {
-            Pos = new Vec3(mat[12], mat[13], mat[14]),
-            Rot = ((Quat*)*(nint*)*(nint*)(chunk + _chunkRotationOff))[index],
-            Scale = ((float*)*(nint*)*(nint*)(chunk + _chunkScaleOff))[index],
-            Field = ((int*)*(nint*)*(nint*)(chunk + _chunkFieldIdOff))[index],
+            Pos = new Vec3(mat.M41, mat.M42, mat.M43),
+            Rot = Il2Cpp.NativeList<Quat>(chunk, _chunkRotationOff)[index],
+            Scale = Il2Cpp.NativeList<float>(chunk, _chunkScaleOff)[index],
+            Field = Il2Cpp.NativeList<int>(chunk, _chunkFieldIdOff)[index],
         };
     }
 
     private static void WritePose(BinaryWriter w, Pose p)
     {
-        w.Write(p.Pos.X); w.Write(p.Pos.Y); w.Write(p.Pos.Z);
-        w.Write(p.Rot.X); w.Write(p.Rot.Y); w.Write(p.Rot.Z); w.Write(p.Rot.W);
+        w.WriteVec(p.Pos);
+        w.WriteQuat(p.Rot);
         w.Write(p.Scale); w.Write(p.Field);
     }
 
     private static Pose ReadPose(BinaryReader r) => new()
     {
-        Pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle()),
-        Rot = new Quat(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()),
+        Pos = r.ReadVec(),
+        Rot = r.ReadQuat(),
         Scale = r.ReadSingle(), Field = r.ReadInt32(),
     };
 
@@ -302,32 +302,21 @@ internal static unsafe partial class Sync
 
     private static ManagerCheck CheckOf(string name) => Checks.TryGetValue(name, out var c) ? c : Checks[name] = new();
 
-    /// <summary>The game's CarrotBitSet, read straight from its Dictionary&lt;int, Chunk&gt; (a
-    /// Chunk holds a ulong[64]) (asking it carrot by
-    /// carrot takes far too long for a whole world). False if it doesn't add up to the set's own count.</summary>
+    /// <summary>The game's CarrotBitSet, read straight from its Dictionary&lt;int, Chunk&gt; (a Chunk holds a ulong[64]): asking it
+    /// carrot by carrot takes far too long for a whole world. False if it doesn't add up to the set's own count.</summary>
     private static bool ReadBitSet(nint bits, CarrotView view)
     {
         if (bits == 0) return true;
-        var dict = *(nint*)(bits + _bitsetChunksOff);
-        if (dict == 0) return false;
-        var entries = *(nint*)(dict + 0x18); // Dictionary: buckets 0x10, entries 0x18, count 0x20
-        int n = *(int*)(dict + 0x20);
-        if (entries == 0) return *(int*)(bits + _bitsetCountOff) == 0;
-        if (n < 0 || n > *(long*)(entries + 0x18)) return false;
         long total = 0;
-        for (int i = 0; i < n; i++)
+        foreach (ref readonly var e in Il2Cpp.Table<int, nint>(*(nint*)(bits + _bitsetChunksOff)))
         {
-            var e = entries + 0x20 + i * 24; // Entry: hashCode 0, next 4, key 8, value 16
-            if (*(int*)(e + 4) < -1) continue; // a free slot
-            int key = *(int*)(e + 8);
-            var chunk = *(nint*)(e + 16);
-            var words = chunk == 0 ? 0 : *(nint*)(chunk + _bitsetWordsOff);
-            if (words == 0 || key < 0 || *(long*)(words + 0x18) != 64) return false;
-            for (int w = 0; w < 64; w++)
+            if (!e.Used) continue;
+            var words = e.Value == 0 ? default : Il2Cpp.ArraySpan<ulong>(*(nint*)(e.Value + _bitsetWordsOff));
+            if (e.Key < 0 || words.Length != 64) return false;
+            for (int w = 0; w < words.Length; w++)
             {
-                ulong v = ((ulong*)(words + 0x20))[w];
-                total += System.Numerics.BitOperations.PopCount(v);
-                view.AddDug(key * 64 + w, v);
+                total += System.Numerics.BitOperations.PopCount(words[w]);
+                view.AddDug(e.Key * 64 + w, words[w]);
             }
         }
         return total == *(int*)(bits + _bitsetCountOff);
@@ -355,8 +344,7 @@ internal static unsafe partial class Sync
             var chunk = chunks[i];
             bool counted = *(int*)(chunk + _chunkLooseOff) > 0 || c.Uncounted.Count > 0 && c.Uncounted.Contains(chunk);
             if (!counted && (i < from || i >= to)) continue;
-            var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-            if (!view.AddLying((int*)ptr, len) || counted) continue;
+            if (!view.AddLying(ChunkIds(chunk)) || counted) continue;
             if (c.Uncounted.Count == 0) Log.Warn($"carrot check: carrots lie in a chunk of '{name}' where the game counts none");
             c.Uncounted.Add(chunk);
         }

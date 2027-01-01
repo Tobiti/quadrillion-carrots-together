@@ -299,7 +299,7 @@ internal static unsafe class Content
         Il2Cpp.Invoke(Il2Cpp.Method(target, "ReleaseTemporary", 1), 0, rt);
         Il2Cpp.Free(hold);
         var colours = Il2Cpp.Invoke(Il2Cpp.Method(_texture, "GetPixels32", 1), into, (nint)(&zero));
-        return new ReadOnlySpan<byte>((void*)(colours + 0x20), width * height * 4).ToArray();
+        return System.Runtime.InteropServices.MemoryMarshal.AsBytes(Il2Cpp.ArraySpan<uint>(colours)).ToArray();
     }
 
     private static void Destroy(nint o) => Il2Cpp.Invoke(Il2Cpp.Method(Il2Cpp.Class(Core, "UnityEngine", "Object"), "Destroy", 1), 0, o);
@@ -342,7 +342,7 @@ internal static unsafe class Content
 
     private static void Reshape(nint mesh, nint[] arrays)
     {
-        int first = Channels.Length + 1, parts = arrays.Length - first, wide = *(int*)(Il2Cpp.Target(arrays[0]) + 0x18) > 65535 ? 1 : 0;
+        int first = Channels.Length + 1, parts = arrays.Length - first, wide = Il2Cpp.ArrayData(Il2Cpp.Target(arrays[0])).count > 65535 ? 1 : 0;
         Il2Cpp.Invoke(Il2Cpp.Method(_mesh, "Clear", 0), mesh);
         Il2Cpp.Invoke(Il2Cpp.Method(_mesh, "set_indexFormat", 1), mesh, (nint)(&wide));
         for (int i = 0; i < Channels.Length; i++) Il2Cpp.Invoke(Il2Cpp.Method(_mesh, "set_" + Channels[i], 1), mesh, Il2Cpp.Target(arrays[i]));
@@ -511,14 +511,14 @@ internal static unsafe class Content
         {
             nint value = *(nint*)(o + slot.Offset);
             if (value == 0) continue;
-            int length = slot.Array ? *(int*)(value + 0x18) : 1;
-            for (int i = 0; i < length; i++)
+            var items = slot.Array ? Il2Cpp.ArraySpan<nint>(value) : new(ref value);
+            for (int i = 0; i < items.Length; i++)
             {
-                var (holder, at) = slot.Array ? (value, 0x20 + i * 8) : (o, slot.Offset);
-                nint item = *(nint*)(holder + at);
-                if (item == 0) continue;
-                if (slot.Inner != null) n += Swap(item, slot.Inner, swaps);
-                else if (swaps.TryGetValue(item, out var other)) { Il2Cpp.SetRef(holder, at, other); n++; }
+                if (items[i] == 0) continue;
+                if (slot.Inner != null) { n += Swap(items[i], slot.Inner, swaps); continue; }
+                if (!swaps.TryGetValue(items[i], out var other)) continue;
+                if (slot.Array) Il2Cpp.SetItem(value, i, other); else Il2Cpp.SetRef(o, slot.Offset, other);
+                n++;
             }
         }
         return n;

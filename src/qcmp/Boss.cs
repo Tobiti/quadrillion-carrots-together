@@ -414,7 +414,7 @@ internal static unsafe partial class Sync
         _nextBossHit = now + 0.1f;
         var (sum, p, d) = ((float)_hitSum, _hitPoint, _hitDir);
         _hitSum = 0;
-        Send(EvBossHit, w => { w.Write(sum); w.Write(p != null); WriteVec(w, p ?? default); WriteVec(w, d); });
+        Send(EvBossHit, w => { w.Write(sum); w.Write(p != null); w.WriteVec(p ?? default); w.WriteVec(d); });
         BossHitsSent++;
     }
 
@@ -486,7 +486,7 @@ internal static unsafe partial class Sync
 
     private static void SendEffect(BossEffect kind, Vec3 at, float a, float b)
     {
-        try { if (TellsBoss) Send(EvBossEffect, w => { w.Write((byte)kind); WriteVec(w, at); w.Write(a); w.Write(b); }); }
+        try { if (TellsBoss) Send(EvBossEffect, w => { w.Write((byte)kind); w.WriteVec(at); w.Write(a); w.Write(b); }); }
         catch (Exception e) { LogOnceSync("boss effect", e); }
     }
 
@@ -536,7 +536,7 @@ internal static unsafe partial class Sync
         {
             if (!TellsBoss) return;
             var (c, f) = (*center, *forward);
-            Send(EvBossWave, w => { WriteVec(w, c); WriteVec(w, f); w.Write(radius); w.Write(height); w.Write(mask); w.Write(push); w.Write(up); w.Write(loss); });
+            Send(EvBossWave, w => { w.WriteVec(c); w.WriteVec(f); w.Write(radius); w.Write(height); w.Write(mask); w.Write(push); w.Write(up); w.Write(loss); });
             BossWavesSent++;
         }
         catch (Exception e) { LogOnceSync("boss shock wave", e); }
@@ -588,7 +588,7 @@ internal static unsafe partial class Sync
         {
             if (!TellsBoss) return;
             int id = TrackBossCarrot(++_nextBossCarrot, self, _net!.MyId);
-            Send(EvBossCarrotOut, w => { w.Write(id); w.Write(true); WriteVec(w, a); WriteVec(w, b); w.Write(radius); w.Write(seconds); w.Write(mask); });
+            Send(EvBossCarrotOut, w => { w.Write(id); w.Write(true); w.WriteVec(a); w.WriteVec(b); w.Write(radius); w.Write(seconds); w.Write(mask); });
         }
         catch (Exception e) { LogOnceSync("boss throws", e); }
     }
@@ -606,7 +606,7 @@ internal static unsafe partial class Sync
             int id = TrackBossCarrot(++_nextBossCarrot, self, target);
             var robot = *(nint*)(self + _wildRobotOff);
             Vec3 at = Pos(self);
-            Send(EvBossCarrotOut, w => { w.Write(id); w.Write(false); WriteVec(w, at); WriteVec(w, default); w.Write(radius); w.Write(target); w.Write(robot == 0 ? "" : RobotId(robot)); });
+            Send(EvBossCarrotOut, w => { w.Write(id); w.Write(false); w.WriteVec(at); w.WriteVec(default); w.Write(radius); w.Write(target); w.Write(robot == 0 ? "" : RobotId(robot)); });
         }
         catch (Exception e) { LogOnceSync("boss summons", e); }
     }
@@ -650,7 +650,7 @@ internal static unsafe partial class Sync
     {
         int id = r.ReadInt32();
         bool thrown = r.ReadBoolean();
-        Vec3 at = ReadVec(r), to = ReadVec(r);
+        Vec3 at = r.ReadVec(), to = r.ReadVec();
         float radius = r.ReadSingle();
         var boss = Boss();
         if (boss == 0) return;
@@ -684,8 +684,6 @@ internal static unsafe partial class Sync
 
     // ---------------------------------------------------------------- once a frame
 
-    private static void WriteVec(BinaryWriter w, Vec3 v) { w.Write(v.X); w.Write(v.Y); w.Write(v.Z); }
-    private static Vec3 ReadVec(BinaryReader r) => new(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
 
     private static void BossTick(float dt)
     {
@@ -769,9 +767,9 @@ internal static unsafe partial class Sync
             w.Write((byte)BossPlayers(OtherPlayers().Count));
             w.Write(*(int*)(boss + _bossHealthOff));
             w.Write((byte)((*(byte*)(*(nint*)(boss + _bossJumpOff) + _jumpFlyingOff) != 0 ? 1 : 0) | (*(byte*)(boss + _bossRewardedOff) != 0 ? 2 : 0) | (look.Get() != null ? 4 : 0)));
-            WriteVec(w, Unity.GetPosition(t));
-            w.Write(q.X); w.Write(q.Y); w.Write(q.Z); w.Write(q.W);
-            WriteVec(w, look.Value);
+            w.WriteVec(Unity.GetPosition(t));
+            w.WriteQuat(q);
+            w.WriteVec(look.Value);
             w.Write(*(float*)(boss + _bossStepOff));
             w.Write(_bossAnim);
             w.Write((byte)Math.Min(BossParams.Count, 32));
@@ -787,9 +785,9 @@ internal static unsafe partial class Sync
         _bossPlayers = r.ReadByte();
         int health = r.ReadInt32();
         byte flags = r.ReadByte();
-        _bossPos = ReadVec(r);
-        _bossRot = new Quat(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
-        var look = ReadVec(r);
+        _bossPos = r.ReadVec();
+        _bossRot = r.ReadQuat();
+        var look = r.ReadVec();
         _bossLook = (flags & 4) != 0 ? look : null;
         float step = r.ReadSingle();
         int anim = r.ReadInt32();
@@ -873,7 +871,7 @@ internal static unsafe partial class Sync
         {
             float size = r.ReadSingle();
             bool has = r.ReadBoolean();
-            Vec3 p = ReadVec(r), d = ReadVec(r);
+            Vec3 p = r.ReadVec(), d = r.ReadVec();
             if (_net is { IsHost: true }) BossHitFrom(origin, size, has ? p : null, d);
             return true;
         }
@@ -885,7 +883,7 @@ internal static unsafe partial class Sync
         {
             case EvBossWave:
             {
-                Vec3 c = ReadVec(r), f = ReadVec(r);
+                Vec3 c = r.ReadVec(), f = r.ReadVec();
                 float radius = r.ReadSingle(), height = r.ReadSingle();
                 int mask = r.ReadInt32();
                 float push = r.ReadSingle(), up = r.ReadSingle(), loss = r.ReadSingle();
@@ -898,7 +896,7 @@ internal static unsafe partial class Sync
             case EvBossEffect:
             {
                 var fx = (BossEffect)r.ReadByte();
-                var at = ReadVec(r);
+                var at = r.ReadVec();
                 float a = r.ReadSingle(), b = r.ReadSingle();
                 if (boss == 0) break;
                 switch (fx)

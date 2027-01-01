@@ -34,7 +34,7 @@ internal static unsafe partial class Sync
         _boxAmountOff = Il2Cpp.FieldOffset(_boxClass, "Amount");
         _boxCarriedOff = Il2Cpp.FieldOffset(_boxClass, "<IsCarried>k__BackingField");
         _dynCarrotClass = Il2Cpp.Nested(_cmbClass, "DynamicCarrot");
-        _chunkMatricesOff = Il2Cpp.FieldOffset(_chunkClass, "Matrices");
+        _chunkMatricesOff = Il2Cpp.NativeListField<System.Numerics.Matrix4x4>(_chunkClass, "Matrices");
         _dynPidOff = Il2Cpp.FieldOffset(_dynCarrotClass, "PersistentId");
         InitFlight();
         InitCarrotSales();
@@ -193,9 +193,9 @@ internal static unsafe partial class Sync
                     var pick = new HashSet<int>();
                     foreach (var chunk in LooseChunks(m))
                     {
-                        var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-                        for (int i = 0; i < len && lost + pick.Count < max; i++)
-                            if (PoseAt(chunk, i).Pos.DistanceTo(pos) <= radius && IsCollected(m, ((int*)ptr)[i])) pick.Add(((int*)ptr)[i]);
+                        var ids = ChunkIds(chunk);
+                        for (int i = 0; i < ids.Length && lost + pick.Count < max; i++)
+                            if (PoseAt(chunk, i).Pos.DistanceTo(pos) <= radius && IsCollected(m, ids[i])) pick.Add(ids[i]);
                     }
                     lost += RemoveFromChunks(m, pick).Count;
                 }
@@ -214,15 +214,15 @@ internal static unsafe partial class Sync
                 foreach (var m in Managers())
                     foreach (var chunk in LooseChunks(m))
                     {
-                        var (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
-                        for (int i = len - 1; i >= 0 && taken < max; i--)
+                        var ids = ChunkIds(chunk);
+                        for (int i = ids.Length - 1; i >= 0 && taken < max; i--)
                         {
                             var at = PoseAt(chunk, i).Pos;
-                            if (MathF.Abs(at.X - pos.X) > radius || MathF.Abs(at.Z - pos.Z) > radius || !IsCollected(m, ((int*)ptr)[i])) continue;
+                            if (MathF.Abs(at.X - pos.X) > radius || MathF.Abs(at.Z - pos.Z) > radius || !IsCollected(m, ids[i])) continue;
                             if (look) { if (nearest is not { } n || at.DistanceTo(pos) < n.DistanceTo(pos)) nearest = at; continue; }
                             int index = i; byte no = 0;
                             Il2Cpp.Invoke(_removeCarrotAt, m, chunk, (nint)(&index), (nint)(&no), DropTool(), 0); // null throws
-                            (ptr, len) = NativeIntList(chunk, _chunkPersistentIdOff);
+                            ids = ChunkIds(chunk);
                             taken++;
                         }
                     }

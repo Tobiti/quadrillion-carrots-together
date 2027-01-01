@@ -145,7 +145,7 @@ internal static unsafe partial class Sync
         try
         {
             if (!before && *(byte*)(self + _keyCollectedOff) != 0)
-                SendWorld(Ev.LooseKeyTaken, w => { w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z); });
+                SendWorld(Ev.LooseKeyTaken, w => w.WriteVec(pos));
         }
         catch (Exception e) { Log.Error("Key hook", e); }
     }
@@ -239,7 +239,7 @@ internal static unsafe partial class Sync
             }
             case Ev.LooseKeyTaken:
             {
-                var pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                var pos = r.ReadVec();
                 nint best = 0; float bestD = 3f;
                 foreach (var k in FindAll(_keyClass))
                 {

@@ -8,7 +8,7 @@ namespace Qcmp;
 /// Two games compare a hash per block, then the bits of the blocks that differ. Larger blocks would mean fewer hashes, but where
 /// someone digs more to send each time, and more often something else going on in the same one. No game calls in here.
 /// </summary>
-internal sealed unsafe class CarrotView
+internal sealed class CarrotView
 {
     public const int BlockBits = Guard.CarrotBlockBits, Words = 1 << (BlockBits - 6);
 
@@ -41,14 +41,13 @@ internal sealed unsafe class CarrotView
     }
 
     /// <summary>The ids in a chunk: those of them that are dug up lie there. False if none does.</summary>
-    public bool AddLying(int* ids, int len)
+    public bool AddLying(ReadOnlySpan<int> ids)
     {
         bool any = false;
         int last = -1;
         Block? b = null;
-        for (int i = 0; i < len; i++)
+        foreach (int id in ids)
         {
-            int id = ids[i];
             if (id < 0) continue;
             if (id >> BlockBits != last) b = this[last = id >> BlockBits];
             if (b == null) continue;
