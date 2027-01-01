@@ -72,10 +72,18 @@ per-player inventories (rejoin, host quitting) and buying tools/upgrades and tak
 flying carrots (`test flight`), carrot boxes (`test boxes`, `test boxjoin`), robots (`test robots`) and mandragoras (`test creatures`). Logs and screenshots go to `runs/`.
 `python harness/qc.py suite` builds, deploys and runs them all in about an hour. With `--groups 2` two groups of them run side by side
 with two games each, which should take about 35 minutes: the second has its own ports and `runs/group2`, and does without the keys, the mouse and the
-settings. A new test that needs one of those goes into `ONLY_ONE` in harness/qc.py, one with three games into `THREE_GAMES`. It takes
-16 GB of free memory and may make Windows enlarge the page file; with less, all runs one after the other. A test that fails there and measures
-time deserves a second look on its own. `python harness/groupcheck.py` checks the groups without the game: run it after a change to
-harness/qc.py, groups.py, realsaves.py or screenprefs.py.
+settings. A new test that needs one of those goes into `ONLY_ONE` in harness/qc.py, one with three games into `THREE_GAMES`. To press a
+button or to walk no test needs them: `harness/pad.py` does so by controller, whatever window is in front. Real keys, clicks and typing are left
+to `chat`, `menu`, `ipjoin`, `door` and, for the tools, `tool`. Two groups take
+16 GB of free memory and may make Windows enlarge the page file; with less, all runs one after the other. A test that failed runs
+once more by itself at the end (not with `--once`, nor if more than five failed). If it gets through then, the summary says `only at the second
+attempt`: it isn't counted as passed, and the run has failed. Logs and pictures of the first attempt are in its `first-attempt`.
+`python harness/groupcheck.py` checks the groups without the game: run it after a change to
+harness/qc.py, groups.py, realsaves.py or screenprefs.py. What a test left out because there was nothing to test it with (`_skip`) stands behind its
+result, and the last line of the summary counts those tests. After a run of all tests the summary names the events and streams that no game
+got from another (`NEVER CAME`): every game counts them (`{"cmd":"heard"}`) and is asked before it is closed.
+A run first looks whether what its tests need is there (`_prepare` in harness/qc.py): the example mods are built, without a setup or with
+mods of your own in the game's `QCMP\mods` it stops at once.
 `test reconnect` crashes and restarts the host, freezes the client and stops hosting; `test safety` checks bad
 settings and the mod switched off; `test install` deploys and undeploys into a scratch folder and checks the zip; `test setup` installs, updates and
 uninstalls with QCMP-Setup.exe in a scratch folder, `test setupover` does so over other versions of the mod and with releases that are of no use.

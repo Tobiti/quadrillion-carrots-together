@@ -45,8 +45,24 @@ class Pad:
         self.c.call("pad", on=False)
 
     def press(self, button: str, ms: int = 80) -> None:
-        self.hold(ms, [button])
+        self.hold(ms, [button]) if button != "rt" else self.hold(ms, rt=1)
         time.sleep(ms / 1000 + 0.08)  # the game has to see that it is let go, too
+
+    def pause_menu(self, want: bool) -> bool:
+        """Opens the pause menu or closes it."""
+        shown = lambda: self.c.call("state")["mp"]["panel_visible"]
+        if shown() == want:
+            return True
+        self.let_go()
+        time.sleep(0.1)  # the game may have to get to know the controller first
+        for button in ("start", "start") if want else ("b", "start"):
+            self.press(button)
+            end = time.time() + 4
+            while time.time() < end:
+                if shown() == want:
+                    return True
+                time.sleep(0.1)
+        return False
 
     def _aim(self, p: dict, to: list) -> tuple:
         x, y, z = (b - a for a, b in zip(p["pos"], to))
@@ -110,7 +126,7 @@ class Pad:
         return self.hold(300, buttons, left=(math.sin(ahead), math.cos(ahead)),
                          right=(max(-1.0, min(1.0, yaw / self.speed[0] * 4)), 0))["player"]
 
-    def dig(self, done, timeout: float) -> bool:
+    def dig(self, done, timeout: float = 25) -> bool:
         """Uses the tool until done(): bare hands pull with every press, other tools while RT is held, so both in turns."""
         end = time.time() + timeout
         while time.time() < end:
@@ -124,3 +140,12 @@ class Pad:
             if done():
                 return True
         return False
+
+
+def all_off(*ctls) -> None:
+    """At the end of a test: the next ones have the keyboard and real controllers. It doesn't matter if a game is gone by then."""
+    for ctl in ctls:
+        try:
+            Pad(ctl).off()
+        except OSError:
+            pass

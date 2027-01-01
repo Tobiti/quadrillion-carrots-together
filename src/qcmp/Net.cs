@@ -84,6 +84,8 @@ internal sealed class Net : IDisposable
     public bool Connected => IsHost || MyId != 0;
     public readonly Dictionary<byte, Peer> Peers = new();
     public long PacketsIn, PacketsOut;
+    /// <summary>For the tests: how many events and streams of each kind came from others since the game started.</summary>
+    public static readonly int[] EventsHeard = new int[256], StreamsHeard = new int[256];
     private ReliableLink _hostLink = new(); // client side: reliable channel to the host
     private Bundle _toHost = new();         // client side: what goes to the host at the end of this frame
 
@@ -696,6 +698,7 @@ internal sealed class Net : IDisposable
                 {
                     if (from != null && o != from.Id) continue; // a client speaks for itself only, never for the host or another player
                     if (!Guard.Event(o, pl)) { Refuse(o, pl.Length > 0 ? $"event {pl[0]}" : "an empty event"); continue; }
+                    EventsHeard[pl[0]]++;
                     if (IsHost && (ShouldRelay == null || ShouldRelay(pl)))
                     {
                         // Relay to every other client, keeping the original author.
@@ -721,6 +724,7 @@ internal sealed class Net : IDisposable
                 }
                 else if (origin == MyId) return;
                 if (!Guard.Stream(origin, payload)) { Refuse(origin, "a stream packet"); return; }
+                StreamsHeard[payload[0]]++;
                 if (IsHost) Broadcast(data, except: from);
                 try { OnStream?.Invoke(origin, payload); }
                 catch (Exception e) { Log.Error("stream handler", e); }

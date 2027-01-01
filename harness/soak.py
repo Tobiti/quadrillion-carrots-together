@@ -2,7 +2,8 @@
 
     python harness/soak.py [minutes] [seed]
 
-For what the other tests don't think of. Plays with the build that is there (qc.py build). What stays different is in
+For what the other tests don't think of. Between the rounds a field is finished, a friend leaves and comes back, the host pulls
+the lever; within some of them a friend has no connection for a while, or all have a bad one. Plays with the build that is there (qc.py build). What stays different is in
 runs/soak-*/, with what each player did before; with QCMP_PROBE=1 every carrot that leaves the ground is in the mod's logs."""
 from __future__ import annotations
 
@@ -16,11 +17,12 @@ import time
 from ctypes import wintypes
 
 import qc
-from tests import _dist, _joined, _open_gates, _to_menu, _tune, _world, _world_table
+from tests import _comes_back, _dist, _inv, _joined, _open_gates, _to_menu, _tune, _wait, _world, _world_table
 from tests_emotes import GIVE
 from tests_expansion import _loot, _pids, _start_three, _things
 from tests_interactables import _ic
 from tests_movers import _boxes, _creatures, _lifts, _robots
+from tests_release import _pf, _props
 from tests_safety import _mod_log
 from tests_worlds import _pull_lever
 
@@ -33,7 +35,8 @@ class Player(threading.Thread):
 
     # What they do, and how often of a hundred.
     WEIGHTS = dict(walk=10, pull=11, blast=13, lying=10, new_box=4, carry_box=9, buy_robot=1, carry_robot=5, gate=3, chest=1, upgrade=1, tool=1,
-                   earn=3, emote=3, give=3, chat=1, beacon=1, creature=6, elevator=2, equip=3, once=3, expansion=3, use=3, sell=4, boss=3, boss_carrots=3)
+                   earn=3, emote=3, give=3, chat=1, beacon=1, creature=6, elevator=2, equip=3, once=3, expansion=3, use=5, sell=4, boss=3, boss_carrots=3,
+                   propeller=4, hatch=1, field_key=1)
 
     def __init__(self, tag: str, ctl, places: list, seed: float):
         super().__init__(daemon=True)
@@ -179,6 +182,29 @@ class Player(threading.Thread):
         ids = list(_lifts(self.c))
         return ids and self.c.call("elevator_call", id=self.r.choice(ids), floor=self.r.randint(0, 1)).get("ok")
 
+    def propeller(self):
+        """Takes one of a finished field, or puts the one in its hands down, sometimes on a robot."""
+        p = _props(self.c)
+        if p["carrying_field"] < 0:
+            f = self.nearest([f for f in p["fields"] if _lies(f)])
+            return f and ("takes", f["field"], self.c.call("prop_take", field=f["field"]).get("ok"))
+        fit = [r for r in _robots(self.c)[0].values() if r["purchased"] and r["type"] == 2 and r["id"] not in p["robots_with_prop"]]
+        if fit and self.r.random() < 0.3:
+            r = self.nearest(fit)
+            self.go(r["pos"])
+            return "fits", r["id"], self.c.call("prop_install", id=r["id"]).get("result")
+        return "puts down", p["carrying_field"], self.c.call("prop_place", pos=self.near(3, 0)).get("result")
+
+    def hatch(self):
+        shut = [x["id"] for x in self.c.call("elevators", timeout_ms=15000)["hatches"] if not x["open"]]
+        return shut and self.c.call("hatch_open", id=shut[0]).get("open")
+
+    def field_key(self):
+        """The key that a finished field gives once."""
+        done = {f["id"] for f in _world(self.c)["fields"] if f["complete"]}
+        p = self.nearest([p for p in self.c.call("pillars")["items"] if p["field"] in done and not p["collected"]])
+        return p and (p["field"], self.c.call("claim_pillar", field=p["field"]).get("ok"))
+
     def equip(self):
         return self.c.call("equip", tool=self.r.randint(0, 6)).get("ok")
 
@@ -217,9 +243,17 @@ class Player(threading.Thread):
         return lie and self.c.call("loot_take", pids=self.r.sample(lie, min(3, len(lie))), knock=self.r.random() < 0.3, timeout_ms=15000).get("taken")
 
     def use(self):
-        kind = self.r.choice(["door", "hinge", "coinpile", "sellpoint", "tstone", "cstone"])
-        o = self.nearest(self.c.call("list2", kind=kind).get("items") or [])
+        kind = self.r.choice(["door", "hinge", "coinpile", "sellpoint", "tstone", "cstone", "rabbithole", "greatgate", "safe"])
+        if kind == "rabbithole":
+            self.c.call("add_mandragora")
+        once = kind in ("greatgate", "safe")
+        o = self.nearest([o for o in self.c.call("list2", kind=kind).get("items") or [] if not (once and o["open"])])
         return o and (kind, o["id"], self.c.call("use", kind=kind, id=o["id"]).get("ok"))
+
+
+def _lies(f: dict) -> bool:
+    """The propeller of this field is there to pick up."""
+    return bool(f["complete"] and f.get("active") and not f["carried"] and not f["installed"])
 
 
 def _view(ctl) -> dict:
@@ -233,6 +267,11 @@ def _view(ctl) -> dict:
     v.update({f"box {i}": b["pos"] for i, b in _boxes(ctl).items()})
     v.update({f"robot {i}": True for i, r in _robots(ctl)[0].items() if r["purchased"]})
     v.update({f"boss carrot {i}": True for i in _pids(ctl)})
+    p = _props(ctl)
+    v.update({f"propeller {f['field']}": f["pos"] if _lies(f) else "not there" for f in p["fields"] if f["complete"]})
+    v.update({f"propeller on robot {i}": True for i in p["robots_with_prop"]})
+    v.update({f"field key {p['field']}": True for p in ctl.call("pillars")["items"] if p["collected"]})
+    v.update({f"hatch {x['id']}": x["open"] for x in ctl.call("elevators", timeout_ms=15000)["hatches"]})
     v["the boss is beaten"] = ctl.call("boss")["rewarded"]
     return v
 
@@ -240,7 +279,28 @@ def _view(ctl) -> dict:
 def _same(what: str, a, b) -> bool:
     if a is None or b is None:
         return a is b
-    return abs(a - b) < 1 if what == "coins" else _dist(a, b) < 1.5 if what.startswith("box ") else a == b
+    return abs(a - b) < 1 if what == "coins" else _dist(a, b) < 1.5 if isinstance(a, list) and isinstance(b, list) else a == b
+
+
+def _finish_field(ctls: list, places: list) -> str:
+    """Sells out the field farthest from where they play that has a propeller or a key to give, and opens its box for everyone."""
+    h = ctls[0]
+    gives = {f["field"] for f in _props(h)["fields"]} | {p["field"] for p in h.call("pillars")["items"] if not p["collected"]}
+    left = [f for f in _world(h)["fields"] if f["id"] in gives and f["unlocked"] and f["total"] > 0 and not f["complete"]]
+    if not left:
+        return "no field left to finish"
+    f = max(left, key=lambda f: min(_dist(f["pos"], p) for p in places))
+    h.call("field_add", id=f["id"], amount=f["total"] - f["sold"])
+    done = _wait(lambda: all(x["complete"] for ctl in ctls for x in _world(ctl)["fields"] if x["id"] == f["id"]), 15)
+
+    def opened() -> bool:
+        boxes = [(ctl, x) for ctl in ctls if (x := _pf(ctl, f["id"]))]
+        for ctl, x in boxes:
+            if not x["prop"] and not x["box_open"]:
+                ctl.call("prop_box", field=f["id"])
+        return all(x["prop"] for _, x in boxes)
+    there = _wait(opened, 15, 2)
+    return f"field {f['id']} is finished" + ("" if done and there else f", but not for everyone: sold out {bool(done)}, propeller {bool(there)}")
 
 
 def _differences(games) -> dict:
@@ -333,12 +393,27 @@ def main(minutes: float, seed: int, player=Player, name: str = "soak") -> bool:
                     for ctl in ctls:
                         _tune(ctl, sim_kbps=400, sim_delay_ms=80, sim_loss=0.03)
                 player.prepare(ctls, places)
+                if player is Player and n <= 8:
+                    log(f"  {_finish_field(ctls, places)}")
                 s0, t0 = [ctl.call("state") for ctl in ctls], time.time()
                 for ctl in ctls:
                     ctl.call("cost")  # from here on
                 players = [player(t, c, places, rnd.random()) for t, c in zip(tags, ctls)]
                 for p in players:
                     p.start()
+                if player is Player and n % 5 == 2:
+                    # One has no connection for a while, shorter or longer than the 8 s after which it counts as lost.
+                    (tag, _, ctl), gone = rnd.choice(games[1:]), rnd.choice([3, 5, 12, 20])
+                    line = qc.Ctl(ctl.port).connect(5)  # the player uses the other one meanwhile
+                    time.sleep(rnd.uniform(2, 10))
+                    been = line.call("state")["net"]["reconnects"]
+                    _tune(line, sim_kbps=100_000, sim_loss=1)
+                    time.sleep(gone)
+                    _tune(line, sim_kbps=0, sim_loss=0)
+                    log(f"  {tag} had no connection for {gone} s")
+                    if gone > 8:
+                        _comes_back(line, been)
+                    line.sock.close()
                 for p in players:
                     p.join(ROUND + 60)
                 s1, t1, cost = [ctl.call("state") for ctl in ctls], time.time(), [ctl.call("cost") for ctl in ctls]
@@ -369,11 +444,16 @@ def main(minutes: float, seed: int, player=Player, name: str = "soak") -> bool:
                     h.call("save")
                 if n % 4 == 0:
                     tag, _, ctl = rnd.choice(games[1:])
+                    had = _inv(ctl)["carrots"]
                     _to_menu(ctl, tag)
                     time.sleep(2)
+                    took = player is Player and rnd.random() < 0.5 and h.call("take_over")["things"]
                     ctl.call("mp_join_ip", address="127.0.0.1")
                     ctl.wait_for(_joined, f"{tag} came back", timeout=120)
-                    log(f"  {tag} left and came back")
+                    log(f"  {tag} left and came back" + (f", the host took over what it had ({took})" if took else ""))
+                    if took and had and (has := _inv(ctl)["carrots"]) >= had:
+                        log(f"  FAIL: {tag} has {has} carrots again, and so has the host")
+                        bad += 1
                     time.sleep(3)
                 if n % 7 == 0:
                     been = [c.call("state")["net"]["reconnects"] for c in ctls]

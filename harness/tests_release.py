@@ -11,7 +11,7 @@ import time
 
 import qc
 import winshot
-from tests import (HOST_CTRL, CLIENT_CTRL, _log, _peer, start_pair, _dist, _world, _check, _wait,
+from tests import (HOST_CTRL, CLIENT_CTRL, _log, _peer, start_pair, _dist, _world, _check, _skip, _wait,
                    _start_host, _start_client, _open_gates)
 from tests_safety import _mod_log
 
@@ -64,7 +64,7 @@ def _reveal(h, c, fid) -> bool:
         for ctl, x in ((h, a), (c, b)):
             if not x.get("box_open"):
                 ctl.call("prop_box", field=fid)
-        time.sleep(2)
+        _wait(lambda: _pf(h, fid).get("prop") and _pf(c, fid).get("prop"), 2, 0.3)
     a, b = _pf(h, fid), _pf(c, fid)
     _log(f"field {fid} box: host {a}; client {b}")
     return bool(a.get("prop") and b.get("prop"))
@@ -199,7 +199,7 @@ def test_propeller(keep: bool = False) -> bool:
         # and the client keeps its propeller.
         more = [x for x in cands[1:3]]
         if len(more) < 2:
-            _log(f"note: only {len(cands)} propeller fields unlocked; skipping the refusal race")
+            _skip(f"a second propeller and the race for a robot: only {len(cands)} propeller fields are unlocked")
         else:
             f2, f3 = more
             for f in (f2, f3):
@@ -211,7 +211,7 @@ def test_propeller(keep: bool = False) -> bool:
             ok &= _check(_take(h, f3) == f3, f"the host carries field {f3}'s propeller")
             other = bots[1]["id"] if len(bots) > 1 else None
             if other is None:
-                _log("note: no second robot for the race")
+                _skip("the race for a robot: there is no second one")
             else:
                 opos = next(x for x in h.call("entities", timeout_ms=15000)["robots"] if x["id"] == other)["pos"]
                 h.call("teleport", pos=[opos[0] - 1.5, opos[1] + 0.5, opos[2]])
@@ -251,7 +251,7 @@ def _step_back(viewer, carrier) -> None:
 
 def test_robotcollect(keep: bool = False) -> bool:
     """Carrots the client knocks out and leaves lying get collected by the host's robots, and vanish for both."""
-    from tests_movers import _flight
+    from tests_movers import _flight, _landed
     ok = True
     hp, cp, h, c = start_pair()
     try:
@@ -287,8 +287,7 @@ def test_robotcollect(keep: bool = False) -> bool:
         res = c.call("pull_drop", pos=fp, radius=40, count=8, timeout_ms=30000)
         at = res.get("at") or fp
         _log(f"client knocked out {res.get('pulled')} carrots in field {fid} (robot {pick[0][:8]}'s zone): {res}")
-        time.sleep(6)
-        a, b = _flight(c, at), _flight(h, at)
+        a, b = _landed(c, h, at)
         _log(f"lying: client {a['lying']} host {b['lying']}")
         ok &= _check(a["lying"] > 0 and a["lying"] == b["lying"], "they lie on both sides")
         start = b["lying"]
@@ -296,7 +295,7 @@ def test_robotcollect(keep: bool = False) -> bool:
         c.call("teleport", pos=[at[0] - 30, at[1] + 1, at[2] - 30])
         t0, gone = time.time(), False
         while time.time() - t0 < 150:
-            time.sleep(10)
+            time.sleep(3)
             lying = _flight(h, at)["lying"]
             ents = {r["id"]: r for r in h.call("entities", timeout_ms=15000)["robots"]}
             states = [(ents[i]["state"], round(_dist(ents[i]["pos"], at))) for i in bought if i in ents]
@@ -424,6 +423,7 @@ def test_hatch(keep: bool = False) -> bool:
         state = lambda ctl: {x["id"]: x["open"] for x in ctl.call("elevators", timeout_ms=15000)["hatches"]}
         for who, a, b, hid in (("client", c, h, closed[0]), ("host", h, c, closed[1] if len(closed) > 1 else None)):
             if hid is None:
+                _skip(f"a hatch opened by the {who}: there is one only")
                 continue
             _log(f"{who} opens hatch {hid}: {a.call('hatch_open', id=hid)}")
             ok &= _check(bool(_wait(lambda: state(b).get(hid) and state(a).get(hid), timeout=10)), f"hatch {hid} open on both sides")

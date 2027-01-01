@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import qc
 import tests
 import winshot
-from tests import _dist, _log, _peer, start_pair
+from tests import _dist, _log, _peer, _skip, start_pair
 
 
 def _things(ctl) -> dict:
@@ -64,12 +64,17 @@ def test_objectives(keep: bool = False) -> bool:
             _log("FAIL: opening a gate didn't count")
             ok = False
         for kind in ("collectable", "toolpickup", "zone"):
-            for (who, tag), i in zip(((c, "client"), (h, "host")), [i for i, v in get(h)[kind].items() if v == 0]):
+            there = [i for i, v in get(h)[kind].items() if v == 0]
+            for tag in ("client", "host")[len(there):]:
+                _skip(f"{kind} by the {tag}")
+            for (who, tag), i in zip(((c, "client"), (h, "host")), there):
                 who.call("once_use", kind=kind, id=i)
                 if get(who)[kind][i] != 1:
                     _log(f"FAIL: the {tag}'s own {kind} {i} didn't change")
                     ok = False
                 same(f"{kind} by the {tag}")
+        if not get(h)["prop"]:
+            _skip("the giant carrot")
         for i, health in get(h)["prop"].items():
             coins = h.call("state")["world"]["coins"]
             for who, tag, damage in ((c, "client", 500), (h, "host", 500), (c, "client", 1e6)):
@@ -94,16 +99,17 @@ def _state(ctl, kind, i) -> str:
 
 def test_expansion(keep: bool = False) -> bool:
     """A raft dropped, a bridge's balloons popped, a target shattered and an exploding carrot set off by one player: for both."""
-    ok = True
+    ok = there = True
     hp, cp, h, c = start_pair()
     try:
         c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
         a, b = _things(h), _things(c)
         _log("in this world: " + ", ".join(f"{len(a[k])} {k}s" for k in ("raft", "bridge", "target", "wild")))
         _log(f"rafts: {a['raft']}")
+        there = any(x[kind] for x in (a, b) for kind in ("raft", "bridge", "target", "wild"))
         for kind in ("raft", "bridge", "target"):
             if not a[kind] and not b[kind]:
-                _log(f"(no {kind} in this world)")
+                _skip(f"{kind}s")
                 continue
             ids = [i for i, v in a[kind].items() if v["state"] == 0]
             if set(a[kind]) != set(b[kind]) or len(ids) < 2:
@@ -131,29 +137,32 @@ def test_expansion(keep: bool = False) -> bool:
                     ok = False
         wild = [i for i, v in a["wild"].items() if not v["removed"] and "field" in v]
         if not wild:
-            _log("(no exploding carrots in this world)")
+            _skip("exploding carrots")
         else:
             at = a["wild"][wild[0]]["field"]
             h.call("teleport", pos=[at[0] + 200, at[1] + 60, at[2]])  # each game brings up those near its own player
             c.call("teleport", pos=[at[0] - 3, at[1] + 2, at[2]])
-            time.sleep(6)
-            if not _things(c)["wild"][wild[0]]["live"]:
+            if not tests._wait(lambda: _things(c)["wild"][wild[0]]["live"], 10):
                 _log("FAIL: no exploding carrot for a client far from the host")
                 ok = False
             for ctl, dx in ((h, 3), (c, -3)):
                 ctl.call("teleport", pos=[at[0] + dx, at[1] + 2, at[2]])
-            time.sleep(6)
-            x, y = _things(h)["wild"], _things(c)["wild"]
-            both = [i for i in wild if x[i]["live"] and y[i]["live"]]
+
+            def up() -> list:
+                x, y = _things(h)["wild"], _things(c)["wild"]
+                return [i for i in wild if x[i]["live"] and y[i]["live"]]
+            both = tests._wait(up, 10)
             _log(f"exploding carrots up for both: {len(both)}")
             if both:
                 c.call("expansion_hit", kind="wild", id=both[0])
-                time.sleep(2)
+                tests._wait(lambda: not _things(h)["wild"][both[0]]["live"] and not _things(c)["wild"][both[0]]["live"], 5)
                 x, y = _things(h)["wild"][both[0]], _things(c)["wild"][both[0]]
                 _log(f"set off by the client: host {x} client {y}")
                 if x["live"] or y["live"]:
                     _log("FAIL: the host still has the carrot the client set off")
                     ok = False
+            else:
+                _skip("one player sets off an exploding carrot that is up for both")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e}")
         ok = False
@@ -161,7 +170,7 @@ def test_expansion(keep: bool = False) -> bool:
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")
-    return ok
+    return ok if there else None
 
 
 def _start_three(prefix: str):
@@ -306,11 +315,15 @@ def test_trio(keep: bool = False) -> bool:
                 free = [k for k, v in state[kind].items() if v == 0]
                 if free:
                     who.call("once_use", kind=kind, id=free[0])
+                else:
+                    _skip(f"{kind} by the {tag}")
             who.call("add_key")
             gate = next((g for g in who.call("list", kind="gate")["items"] if not g["unlocked"]), None)
             if gate:
                 who.call("teleport", pos=[gate["pos"][0], gate["pos"][1] + 1, gate["pos"][2]])
                 who.call("interact", kind="gate", id=gate["id"])
+            else:
+                _skip(f"a gate by the {tag}")
             time.sleep(2.5)
             for what, get in (("objectives, collectables, tools, zones", lambda c: {k: v for k, v in c.call("objectives", timeout_ms=20000).items() if k != "ok"}),
                               ("gates, chests, stones, safes", tests._world_table), ("coins", lambda c: c.call("state")["world"]["coins"])):

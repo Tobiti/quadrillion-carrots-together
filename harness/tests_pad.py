@@ -10,7 +10,7 @@ from ctypes import wintypes
 import qc
 import tests
 import winshot
-from pad import AIRBORNE, CROUCHED, Pad
+from pad import AIRBORNE, CROUCHED, Pad, all_off
 from tests import _both, _carrots_converge, _check, _dist, _log, _peer, _wait, start_pair
 
 
@@ -61,14 +61,12 @@ def _play(who: str, ctl, yaw: float, results: dict) -> None:
     say(pad.dig(lambda: dug() > before, 23), f"RT pulls it out: {dug() - before} dug up")
 
     menu = lambda: ctl.call("state")["mp"]["panel_visible"]
-    pad.press("start")
-    say(_wait(menu, 4, 0.2), "Start opens the pause menu")
+    say(pad.pause_menu(True), "Start opens the pause menu")
     time.sleep(0.5)
     pad.press("b")
     if not _wait(lambda: not menu(), 3, 0.2):
         _log(f"note: {who}: B didn't close it")
-        pad.press("start")
-    say(_wait(lambda: not menu(), 3, 0.2), "and it closes again")
+    say(pad.pause_menu(False), "and it closes again")
 
 
 def test_pad(keep: bool = False) -> bool:
@@ -89,11 +87,7 @@ def test_pad(keep: bool = False) -> bool:
         _log(f"FAIL: {e!r}")
         ok = False
     finally:
-        for ctl in (h, c):
-            try:
-                Pad(ctl).off()  # the next tests have the keyboard
-            except OSError as e:
-                _log(f"note: {e!r}")
+        all_off(h, c)
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")

@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 import groups
 import qc
 import winshot
+from pad import Pad, all_off
 
 HOST_CTRL, CLIENT_CTRL = qc.CTRL, qc.CTRL + 1
 
@@ -101,6 +102,15 @@ if SHARED:
 
 def _log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+SKIPPED: list[str] = []  # of the test that runs
+
+
+def _skip(what: str) -> None:
+    """There is nothing to test that with, or it was done in another way: the results say so instead of passing over it."""
+    SKIPPED.append(what)
+    _log(f"SKIPPED: {what}")
 
 
 def _dist(a, b) -> float:
@@ -323,6 +333,7 @@ def _carrots_converge(h, c, what: str, timeout: float = 10.0) -> bool:
 def test_carrots(keep: bool = False) -> bool:
     """Carrots dug up in one world disappear from the other; pulled counters match."""
     import math
+    from tests_worlds import _all_landed
     global NEAR
     ok = True
     hp, cp, h, c = start_pair()
@@ -342,7 +353,7 @@ def test_carrots(keep: bool = False) -> bool:
             ctl.call("dig", pos=spot, radius=2.0)
             _log(f"{who} dug at {[round(v, 1) for v in spot]}")
             _log(f"  {who} now: {[(m['name'], m['collected']) for m in ctl.call('carrots')['managers']]}")
-            time.sleep(3)  # carrots fly before they count as dug up
+            _all_landed(h, c)  # before that they don't count as dug up
             ok &= _carrots_converge(h, c, f"after {who} digs")
         # A blast that every game plays for itself, as those of the boss's carrots: a little apart, each digs up some the other
         # doesn't. They are told: nothing for the carrot check to do.
@@ -386,7 +397,7 @@ def test_carrots(keep: bool = False) -> bool:
 
 
 def test_tool(keep: bool = False) -> bool:
-    """Real input: each player holds the mouse button on carrots with the starting tool; both worlds must agree."""
+    """Each player uses the starting tool on carrots, the host with the real mouse, the client by controller; both worlds must agree."""
     global NEAR
     ok = True
     hp, cp, h, c = start_pair()
@@ -408,15 +419,20 @@ def test_tool(keep: bool = False) -> bool:
             time.sleep(0.3)
             before = sum(m["collected"] for m in ctl.call("carrots")["managers"])
             inv_before = _world(ctl).get("carrots")
-            # The starting hand pulls one carrot slowly; keep holding in bursts until one comes out.
+            # The starting hand pulls one carrot slowly; keep going in bursts until one comes out.
             after = before
-            for burst in range(6):
-                winshot.mash(winshot.main_window(proc.pid), 30) if burst % 2 == 0 else winshot.hold_mouse(winshot.main_window(proc.pid), 3.0)
+            if ctl is c:
+                Pad(c).dig(lambda: sum(m["collected"] for m in c.call("carrots")["managers"]) > before)
                 time.sleep(1.5)
                 after = sum(m["collected"] for m in ctl.call("carrots")["managers"])
-                if after > before:
-                    break
-            _log(f"{who}: {burst + 1} mouse bursts (last: {'clicks' if burst % 2 == 0 else 'hold'})")
+            else:
+                for burst in range(6):
+                    winshot.mash(winshot.main_window(proc.pid), 30) if burst % 2 == 0 else winshot.hold_mouse(winshot.main_window(proc.pid), 3.0)
+                    time.sleep(1.5)
+                    after = sum(m["collected"] for m in ctl.call("carrots")["managers"])
+                    if after > before:
+                        break
+                _log(f"{who}: {burst + 1} mouse bursts (last: {'clicks' if burst % 2 == 0 else 'hold'})")
             inv_after = _world(ctl).get("carrots")
             _log(f"{who} pulled with the tool: dug {after - before}, inventory carrots {inv_before} -> {inv_after}")
             winshot.capture_png(winshot.main_window(proc.pid), str(qc.RUNS / who / "tool.png"))
@@ -430,6 +446,7 @@ def test_tool(keep: bool = False) -> bool:
         _log(f"FAIL: {e}")
         ok = False
     finally:
+        all_off(c)
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")
@@ -496,6 +513,7 @@ def _new_game(ctl, name: str) -> None:
 def test_join(keep: bool = False) -> bool:
     """A client that starts later loads the host's world (with progress already made) and stays in sync, also when the
     host's game saves by itself just before and just after the save made for the client."""
+    from tests_worlds import _all_landed
     global NEAR
     ok = True
     qc.kill_all()
@@ -512,7 +530,7 @@ def test_join(keep: bool = False) -> bool:
         h.call("earn", amount=50)
         h.call("field_add", id=35, amount=4)
         h.call("dig", pos=[NEAR[0], NEAR[1], NEAR[2] + 6.0], radius=2.5)
-        time.sleep(4)
+        _all_landed(h)
         hw = _world(h)
         _log(f"host progress before join: coins={hw['coins']} carrots={_carrots(h)}")
 
@@ -538,7 +556,7 @@ def test_join(keep: bool = False) -> bool:
         c.call("earn", amount=3)
         ok &= _converge(h, c, lambda w: w.get("coins"), "coins after client earns 3")
         c.call("dig", pos=[NEAR[0] + 3.0, NEAR[1], NEAR[2] + 6.0], radius=2.0)
-        time.sleep(3)
+        _all_landed(h, c)
         ok &= _carrots_converge(h, c, "after client digs")
         for i, (tag, proc) in enumerate((("host", hp), ("client", cp))):
             winshot.capture_png(winshot.main_window(proc.pid), str(qc.RUNS / tag / "join.png"))
@@ -654,7 +672,8 @@ def end_shared() -> None:
 
 def test_all(keep: bool = False, names: list[str] | None = None) -> bool:
     """Every test in one go: the shared host and client (launched once) for all of qc.SHARED_TESTS, then the tests
-    that need their own launches (bad settings), then the ones that need no game."""
+    that need their own launches (bad settings), then the ones that need no game. A test that found nothing at all to test
+    returns None: that is no pass. What one left out (_skip) stands behind its result."""
     global SHARED
     names = names or qc.SHARED_TESTS + qc.OWN_LAUNCH_TESTS + qc.OFFLINE_TESTS
     os.environ["QC_SHARED"] = "1"
@@ -669,20 +688,21 @@ def test_all(keep: bool = False, names: list[str] | None = None) -> bool:
             if name not in qc.SHARED_TESTS and SHARED:
                 end_shared()
             _log(f"===== {name}")
+            SKIPPED.clear()
             t0 = time.time()
             try:
                 with groups.HANDS if name in qc.ONLY_ONE else contextlib.nullcontext():
-                    passed = bool(globals()["test_" + name](keep=False))
+                    passed = globals()["test_" + name](keep=False)
             except Exception as e:  # noqa: BLE001
                 _log(f"FAIL: {name} raised {e!r}")
                 passed = False
-            results[name] = (passed, time.time() - t0)
-            _log(f"RESULT {name} {'PASS' if passed else 'FAIL'} {results[name][1]:.0f}s")
+            results[name] = "SKIP" if passed is None else "PASS" if passed else "FAIL"
+            _log(f"RESULT {name} {results[name]} {time.time() - t0:.0f}s" + (f" (skipped: {'; '.join(SKIPPED)})" if SKIPPED else ""))
     finally:
         if not keep:
             end_shared() if SHARED else qc.kill_all()
-    _log("SUMMARY: " + ", ".join(f"{k}={'PASS' if v else 'FAIL'}" for k, (v, _) in results.items()))
-    return all(v for v, _ in results.values())
+    _log("SUMMARY: " + ", ".join(f"{k}={v}" for k, v in results.items()))
+    return "FAIL" not in results.values()
 
 
 def test_popup(keep: bool = False) -> bool:
@@ -870,7 +890,7 @@ def test_ipjoin(keep: bool = False) -> bool:
             _real_click(proc, ctl, label)
             return True
         except Exception as e:  # noqa: BLE001
-            _log(f"real click on '{label}' failed ({e}): pressing it")
+            _skip(f"a real click on '{label}': {e}")
             ctl.call("mp_press", label=label)
             return False
 
@@ -925,6 +945,8 @@ def test_ipjoin(keep: bool = False) -> bool:
             check(typed_real, "typing in the address box with the real keyboard")
             winshot.capture_png(cw, str(qc.RUNS / "ipclient" / "typing.png"))
             winshot.key(cw, 0x0D)
+        else:
+            _skip("typing the address with the real keyboard")
         if not typed_real:
             c.call("mp_type_address", text="127.0.0.1", enter=True)
         s = c.wait_for(lambda s: (s.get("mp") or {}).get("phase") == "Client", "client connecting by IP", timeout=10)
@@ -959,6 +981,7 @@ def test_ipjoin(keep: bool = False) -> bool:
         if not keep:
             for p in procs:
                 try:
+                    qc.say_heard(p.pid)
                     p.kill()
                 except Exception:  # noqa: BLE001
                     pass
@@ -1012,6 +1035,7 @@ def _kill_proc(proc) -> None:
         time.sleep(1)
         return
     import subprocess
+    qc.say_heard(proc.pid)
     subprocess.run(["taskkill", "/F", "/PID", str(proc.pid)], capture_output=True)
     time.sleep(2)
 
@@ -1269,9 +1293,8 @@ def test_inventory(keep: bool = False) -> bool:
 
 # ---------------------------------------------------------------- buying and picking up
 
-def _press_e_at(proc, ctl, target, stand_dist: float = 1.8, eye: float = 1.6) -> bool:
-    """Real input: stand next to target (trying four sides), look at it and press E. True if something happened
-    according to done()."""
+def _press_x_at(ctl, target, stand_dist: float = 1.8, eye: float = 1.6):
+    """Stands next to target, looks at it and presses the controller's button to use things, from one of four sides at a time."""
     import math
     for side in range(4):
         a = math.radians(side * 90)
@@ -1284,7 +1307,7 @@ def _press_e_at(proc, ctl, target, stand_dist: float = 1.8, eye: float = 1.6) ->
         pitch = math.degrees(math.atan2(p[1] + eye - target[1], math.hypot(dx, dz)))
         ctl.call("look", yaw=yaw, pitch=pitch)
         time.sleep(0.3)
-        winshot.key(winshot.main_window(proc.pid), ord("E"), hold=0.12)
+        Pad(ctl).press("x", 120)
         yield side
 
 
@@ -1305,12 +1328,12 @@ def test_purchases(keep: bool = False) -> bool:
         coins0 = _world(h)["coins"]
         tools0 = _objects(h)["tools_unlocked"]
         how = None
-        for side in _press_e_at(hp, h, slot["interact_pos"]):
+        for side in _press_x_at(h, slot["interact_pos"]):
             if _wait(lambda: slot["tool"] in _objects(h)["tools_unlocked"], timeout=4):
-                how = f"real E press (side {side})"
+                how = f"the button to use things (side {side})"
                 break
         if how is None:
-            _log("  E press didn't buy it (blocked view?); using the slot's Interact")
+            _skip("buying a tool with the button (blocked view?): the slot's Interact")
             h.call("buy_tool", tool=slot["tool"])
             if _wait(lambda: slot["tool"] in _objects(h)["tools_unlocked"], timeout=6):
                 how = "Interact call"
@@ -1346,12 +1369,12 @@ def test_purchases(keep: bool = False) -> bool:
         else:
             hk0, ck0 = _world(h)["keys"], _world(c)["keys"]
             how = None
-            for side in _press_e_at(cp, c, pillar["interact_pos"], stand_dist=1.6):
+            for side in _press_x_at(c, pillar["interact_pos"], stand_dist=1.6):
                 if _wait(lambda: _world(c)["keys"] > ck0, timeout=4):
-                    how = f"real E press (side {side})"
+                    how = f"the button to use things (side {side})"
                     break
             if how is None:
-                _log("  E press didn't take it; using the pillar's Interact")
+                _skip("taking the field key with the button: the pillar's Interact")
                 c.call("claim_pillar", field=35)
                 if _wait(lambda: _world(c)["keys"] > ck0, timeout=6):
                     how = "Interact call"
@@ -1369,6 +1392,7 @@ def test_purchases(keep: bool = False) -> bool:
         _log(f"FAIL: {e}")
         ok = False
     finally:
+        all_off(h, c)
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")

@@ -42,7 +42,7 @@ class Game : Form {
     static void Talk(TcpClient c) {
         try {
             var r = new StreamReader(c.GetStream()); var w = new StreamWriter(c.GetStream()) { AutoFlush = true, NewLine = "\n" };
-            while (r.ReadLine() != null) w.WriteLine("{\"ok\":true,\"scene\":\"Menu\",\"pid\":" + Pid + "}");
+            while (r.ReadLine() != null) w.WriteLine("{\"ok\":true,\"scene\":\"Menu\",\"pid\":" + Pid + ",\"events\":{\"1\":2},\"streams\":{\"7\":1}}");
         } catch (IOException) { }
     }
 }
@@ -81,7 +81,11 @@ def _stand_in(name):
         finally:
             qc.kill_all()
             _say(f"end {name} {groups.GROUP}")
-        return ok and name != "beacon"
+        if name == "robots":
+            _skip("half of it")
+        if name == "beacon":  # bad luck at the first attempt
+            ok &= len(list(Path(os.environ["GROUPCHECK"]).glob("* begin beacon *"))) > 1
+        return None if name == "race" else ok and name != "door"
     return test
 
 
@@ -107,6 +111,8 @@ def scratch_copy(root: Path) -> None:
     (root / "build" / "qcmp").mkdir(parents=True)
     for name in ("version.dll", "qcmp/qcmp.dll"):
         (root / "build" / name).write_bytes(b"no mod")
+    (root / "build" / "examples").mkdir()
+    (root / "build" / "examples" / "HelloCarrots.zip").write_bytes(b"no mod either")
     for file, pairs in {
         "qc.py": (("Quadrillion_Carrots.exe", "qcmp-groupcheck.exe"), ("CTRL = 28001", "CTRL = 38001"), ("PORT = 1234", "PORT = 31234"),
                   ("IP_PORT = 23456", "IP_PORT = 33456"), ("def _keep_awake(on: bool) -> None:\n", "def _keep_awake(on: bool) -> None:\n    return\n")),
@@ -158,10 +164,11 @@ class Run:
         time.sleep(0.2)
         self.code, self.text, self.seconds = int(done.read_text()), out.read_text(encoding="utf-8", errors="replace"), time.time() - began
         self.events = sorted((int(ms), int(pid), what.split()) for ms, pid, what in (p.name.split(" ", 2) for p in journal.iterdir()))
-        self.tests = {}  # name: (group, from, to)
+        self.tests, self.again = {}, {}  # name: (group, from, to), and that of a second attempt
         for ms, _, (kind, *more) in self.events:
             if kind in ("begin", "end"):
-                self.tests[more[0]] = (int(more[1]), ms, None) if kind == "begin" else (*self.tests[more[0]][:2], ms)
+                to = self.again if more[0] in self.again or kind == "begin" and more[0] in self.tests else self.tests
+                to[more[0]] = (int(more[1]), ms, None) if kind == "begin" else (*to[more[0]][:2], ms)
         self.saves = {n: (root / "real" / n).read_bytes() for n in SAVES}
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, KEY) as k:
             self.monitor = winreg.QueryValueEx(k, "UnitySelectMonitor")[0]
@@ -193,10 +200,10 @@ def main() -> int:
     root = Path(tempfile.mkdtemp(prefix="qcmp-groups-"))
     try:
         scratch_copy(root)
-        names = ["presence", "economy", "robots", "beacon", "reconnect", "tool", "flight", "door", "mods", "worlds", "robotrest", "race", "trio", "install"]
+        names = ["presence", "economy", "robots", "beacon", "reconnect", "tool", "chat", "door", "mods", "worlds", "robotrest", "race", "trio", "install"]
         r = Run(root, "suite", "--no-build", "--groups", "2", *names)
         by = {g: [n for n in r.tests if r.tests[n][0] == g] for g in (0, 1, 2)}
-        check(by == {1: ["tool", "flight", "door", "mods", "worlds"], 2: ["presence", "economy", "robots", "beacon", "reconnect", "robotrest", "race"], 0: ["trio", "install"]},
+        check(by == {1: ["tool", "chat", "door", "mods", "worlds", "race"], 2: ["presence", "economy", "robots", "beacon", "reconnect", "robotrest"], 0: ["trio", "install"]},
               f"who did what: {by}")
         check(any(overlap(r.tests[a], r.tests[b]) for a in by[1] for b in by[2]), f"side by side ({r.seconds:.0f} s)")
         check(not any(overlap(r.tests["trio"], r.tests[n]) for n in by[1] + by[2]), "three games only when both are done")
@@ -204,10 +211,19 @@ def main() -> int:
         check(not [1 for ms, group in fronts for n in by[1] if n in qc.ONLY_ONE and group == 2 and r.tests[n][1] < ms < r.tests[n][2]],
               f"no window of the second group came up during a test with the keys ({len(fronts)} windows)")
         check(not [e for e in r.events if e[2][0] == "port-taken"], "no port was taken twice")
-        check("RESULT beacon FAIL" in r.text and "13/14 passed" in r.text and r.code == 1, "one summary for all, with the one that fails")
-        check(all(f"RESULT {n} PASS" in r.text for n in names if n != "beacon"), "the others pass: nobody closed their games or answered for them")
+        check("RESULT beacon FAIL" in r.text and "RESULT door FAIL" in r.text and "11/14 passed" in r.text and r.code == 1, "one summary for all, with the two that fail")
+        check(list(r.again) == ["beacon", "door"] and min(a for _, a, _ in r.again.values()) > max(b for _, _, b in r.tests.values())
+              and "AGAIN beacon: passed, but only" in r.text and "AGAIN door: failed" in r.text and "; 1 only at the second attempt (beacon)" in r.text,
+              "they run once more after all others, and what passes only then isn't counted as passed")
+        check("RESULT race SKIP" in r.text and "1 found nothing to test; 1 of them left something out" in r.text and "(skipped: half of it)" in r.text, "and with what was left out")
+        check(all(f"RESULT {n} PASS" in r.text for n in names if n not in ("beacon", "door", "race")), "the others pass: nobody closed their games or answered for them")
         logs = next((root / "runs").glob("suite-*"))
         check(all((logs / "console.log").read_text(encoding="utf-8").count(f"RESULT {n} ") == 1 for n in names), "and one console.log")
+        said = (logs / "console.log").read_text(encoding="utf-8")
+        quiet = qc.never_came(said)
+        # The shared games three times (the crash) less the one that was gone, and every test with its own.
+        check(said.count("\nHEARD ") == 2 + 3 + 2 * 5 + 3 and "event 2 (FieldCollect)" in quiet and "stream 1 (boxes)" in quiet and not [q for q in quiet if q.startswith(("event 1 ", "stream 7 "))],
+              f"every game says what it heard before it is closed: {said.count('HEARD ')} did, {len(quiet)} kinds never came")
         check(r.monitor == 5 and r.saves == SAVES, "the player's screen settings are back, the saves untouched")
         if failed:
             print(r.text)
@@ -216,12 +232,18 @@ def main() -> int:
         running = subprocess.run(["tasklist", "/FI", "IMAGENAME eq qcmp-groupcheck.exe"], capture_output=True, text=True).stdout
         said = max((root / "runs").glob("suite-*")).joinpath("console.log").read_text(encoding="utf-8")
         check(r.saves == SAVES and said.count("the real saves are back") == 2 and "RESTORE FAILED" not in said, "a test that damages the real save: it is put back")
-        check(r.code != 0 and "trio" not in r.tests and "NOT RUN: " in r.text and "qcmp-groupcheck" not in running, "both groups stop, and nothing runs any more")
+        check(r.code != 0 and "trio" not in r.tests and not r.again and "NOT RUN: " in r.text and "qcmp-groupcheck" not in running, "both groups stop, and nothing runs any more")
         if failed:
             print(said)
 
         r = Run(root, "suite", "--no-build", "--groups", "2", "presence", "tool", "worlds", GROUPCHECK_GB="1000")
         check("one test after the other" in r.text and {g for g, _, _ in r.tests.values()} == {0} and "3/3 passed" in r.text and r.code == 0, "with too little memory, all in one group")
+
+        (root / "build" / "examples" / "HelloCarrots.zip").unlink()
+        r = Run(root, "suite", "--no-build", "presence", "mods")
+        s = Run(root, "suite", "--no-build", "setup", "presence")
+        check("HelloCarrots.zip, which the test mods needs, can't be built" in r.text and "Not built yet: build\\QCMP-Setup.exe" in s.text
+              and r.code == s.code == 1 and not r.events + s.events, "without what a test needs the run stops before the first one")
 
         info = setupshot.start([str(root / "game" / "qcmp-groupcheck.exe")], "qcgroups")
         try:

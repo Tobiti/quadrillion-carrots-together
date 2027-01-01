@@ -1,13 +1,13 @@
 """What Easy and Hard really change in the game: prices paid, damage, speeds, coins. Also a new look in the middle of a
-game. Sends real keys and clicks; earns coins in its own save."""
+game. Earns coins in its own save."""
 
 import statistics
-import threading
 import time
 
 import qc
 import winshot
-from tests import CLIENT_CTRL, HOST_CTRL, _check, _dist, _log, _new_game, _peer, _wait, _wait_intro, _world, start_pair
+from pad import Pad, all_off
+from tests import CLIENT_CTRL, HOST_CTRL, _check, _dist, _log, _new_game, _peer, _skip, _wait, _wait_intro, _world, start_pair
 from tests_movers import _creatures, _robots
 
 KEYS = ("coin_multiplier", "price_multiplier", "tool_damage", "creature_toughness", "player_speed", "robot_speed")
@@ -67,7 +67,7 @@ def _level(h, name) -> None:
 
 
 def test_toughness(keep: bool = False) -> bool:
-    """The mandragora part alone: no real keys (both players stay on their chair)."""
+    """The mandragora part alone (both players stay on their chair)."""
     ok = False
     try:
         qc.kill_all()
@@ -170,7 +170,7 @@ def test_difficulty(keep: bool = False) -> bool:
             paid, asked = before - _world(h)["coins"], raw("sell_point_price_raw")
             ok &= _check(near(paid, asked * LEVELS[name]["price_multiplier"]), f"{name}: a sell point costs {asked:.0f}, paid {paid:.1f}")
         if not spots:
-            _log("(no sell point on sale here: not measured)")
+            _skip("the price of a sell point: none is on sale here")
 
         # Robots on their way: the speed they keep for the faster half of the time they move.
         def robot_speed() -> float:
@@ -195,15 +195,14 @@ def test_difficulty(keep: bool = False) -> bool:
             ok &= _check(near(pace[name], pace["Normal"] * want, 0.12),
                          f"{name}: robots {pace['Normal']:.2f} -> {pace[name]:.2f} m/s, x{pace[name] / (pace['Normal'] or 1):.2f} (set: x{want})")
 
-        # Walking, with the real key: the way that's free the furthest.
+        # Walking, with the whole stick: the way that's free the furthest.
         def walk(yaw) -> float:
             h.call("teleport", pos=base)
             h.call("look", yaw=yaw, pitch=0)
             time.sleep(0.8)
-            t = threading.Thread(target=lambda: winshot.key(win, winshot.at("W"), hold=1.1))
-            t.start()
-            top = 0
-            while t.is_alive():
+            Pad(h).hold(1100, left=(0, 1))
+            top, end = 0, time.time() + 1.1
+            while time.time() < end:
                 top = max(top, h.call("state")["player"]["speed"])
                 time.sleep(0.02)
             return top
@@ -227,7 +226,8 @@ def test_difficulty(keep: bool = False) -> bool:
         _log(f"host takes tool 1: {h.call('equip', tool=1)}")
         time.sleep(1)
         calls = raw("tool_damage_calls")
-        winshot.hold_mouse(win, 2)
+        Pad(h).hold(2000, rt=1)
+        time.sleep(2)
         ok &= _check(raw("tool_damage_calls") > calls, f"using a tool asks for its damage ({raw('tool_damage_calls') - calls} times, {raw('tool_damage_raw')} each)")
 
         ok &= _toughness(h, c, level)
@@ -235,6 +235,7 @@ def test_difficulty(keep: bool = False) -> bool:
         _log(f"FAIL: {e!r}")
         ok = False
     finally:
+        all_off(h)
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")

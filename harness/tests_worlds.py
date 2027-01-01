@@ -7,8 +7,9 @@ import time
 
 import qc
 import winshot
+from pad import Pad
 from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _sell_point, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
-                   _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _peer, _repaired, _sold, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
+                   _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _peer, _repaired, _skip, _sold, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
 from tests_movers import _boxes, _flight, _robots
 from tests_safety import _mod_log
 
@@ -118,7 +119,7 @@ def test_worlds(keep: bool = False) -> bool:
         # 2. Something is dug, then the host starts a new world while the friend is in the old one.
         at = h.call("state")["player"]["pos"]
         c.call("dig", pos=[at[0], at[1], at[2] + 6.0], radius=2.5)
-        time.sleep(3)
+        _all_landed(h, c)
         ok &= _check(_dug(h) > 0, f"dug in the first world: {_dug(h)}")
         _to_menu(h, "host")
         ok &= _check(_joined(c.call("state")), "the friend plays on while the host is at its menu")
@@ -396,7 +397,7 @@ def _take_over(hp, h, cp) -> bool:
         return _mp(h).get("panel_buttons") or []
 
     had = _inv(h)
-    winshot.key(winshot.main_window(hp.pid), 0x1B)  # Escape: the pause menu
+    Pad(h).pause_menu(True)
     ok = _check(bool(_wait(lambda: take in buttons())), f"what the client had is on offer ({buttons()})")
     h.call("mp_button", label=take)  # opens the screen: the list is only there while that is
     ok &= _check(bool(_wait(lambda: _mp(h).get("panel_open"))), "the screen opens")
@@ -436,7 +437,7 @@ def test_handover(keep: bool = False) -> bool:
         time.sleep(1.5)
         a, b = h.call("robot_carry", id=rid), c.call("robot_carry", id=rid)
         _log(f"both lift it: host {a}, client {b}")
-        time.sleep(2)
+        _wait(lambda: _robots(h)[0][rid]["carried"] and not _robots(c)[0][rid]["carried"], 5)
         hr, cr = _robots(h)[0][rid], _robots(c)[0][rid]
         ok &= _check(hr["carried"] and not cr["carried"], f"only the host has it (host {hr['carried']}, client {cr['carried']})")
         h.call("teleport", pos=[hr["pos"][0] + 6, hr["pos"][1] + 0.5, hr["pos"][2]])
@@ -557,12 +558,14 @@ def test_alone(keep: bool = False) -> bool:
             for dx, dz in ((3, 0), (-3, 0), (0, 3), (0, -3)):
                 h.call("dig", pos=[s["pos"][0] + dx, s["pos"][1] - 0.3, s["pos"][2] + dz], radius=2.0, impulse=6)
                 time.sleep(1)
-            time.sleep(8)
+            _all_landed(h, c)
             a, b = _robots(h)[1], _robots(c)[1]
             _log(f"thrown at the sell point: sold by the host {a['carrot_sales']}, by the client {b['carrot_sales']}, refused there {b['carrot_sales_blocked']}")
             ok &= _check(a["carrot_sales"] > 0 and b["carrot_sales_blocked"] > 0, "carrots landed on it on both sides")
             ok &= _check(b["carrot_sales"] == 0, "the client's copies of the host's carrots aren't sold again")
             ok &= _converge(h, c, lambda w: w.get("coins"), "coins")
+        else:
+            _skip("carrots thrown at a sell point: none is open")
 
         h.call("earn", amount=500_000)
         free = sorted((r for r in _robots(h)[0].values() if not r["purchased"]), key=lambda r: _dist(r["pos"], me))

@@ -627,6 +627,15 @@ public static unsafe class Mod
                 if (_cfg.Role != "off") { Session.WriteState(w); Chat.WriteState(w); }
                 return true;
             }
+            case "heard": // which kinds of events and streams came from others since the game started, and how many
+                foreach (var (what, kinds) in new[] { ("events", Net.EventsHeard), ("streams", Net.StreamsHeard) })
+                {
+                    w.WriteStartObject(what);
+                    for (int kind = 0; kind < kinds.Length; kind++)
+                        if (kinds[kind] > 0) w.WriteNumber(kind.ToString(), kinds[kind]);
+                    w.WriteEndObject();
+                }
+                return true;
             case "teleport":
             {
                 var p = LivePlayer();
