@@ -134,7 +134,7 @@ internal static unsafe partial class Sync
     private static int _isCarrotsOff, _isByFieldOff, _isMandragorasOff, _isUltimateOff, _isKeysOff, _isMoneyOff, _runIdOff, _statisticsOff, _playSecondsOff;
 
     // host
-    private static string _runId = "";
+    private static string _runId = "";                                           // kept: every world that is loaded or saved says it
     private static readonly Dictionary<string, PlayerInv> _players = new();      // player id -> inventory
     private static string _playersRunId = "";                                    // the run _players and the gifts belong to; "" until they are read
     private static readonly List<Saved> _saves = [];                             // what went with the last world saves, newest first
@@ -144,15 +144,15 @@ internal static unsafe partial class Sync
     public static long InvReportsStored;
 
     // client
-    private static string? _playerId;
-    private static string _assignedRunId = "";
-    private static PlayerInv? _assignedInv;   // the host's stored copy (null: none)
+    private static string? _playerId; // kept: it's this player's for good
+    private static string _assignedRunId = ""; // kept: says nothing without _assigned
+    private static PlayerInv? _assignedInv;   // the host's stored copy (null: none). kept: says nothing without _assigned
     private static bool _assigned, _invApplied;
-    private static PlayerInv? _lastSent;
-    private static long _invRev, _nextInvCheckMs;
-    public static string InvSource = "none";  // where the client's inventory came from: local | host | both | fresh
+    private static PlayerInv? _lastSent; // kept: with every inventory that is applied it is none again
+    private static long _invRev, _nextInvCheckMs; // kept: the first is set with every inventory that is applied
+    public static string InvSource = "none";  // where the client's inventory came from: local | host | both | fresh. kept: for the tests
     /// <summary>Tests only (control "tune": hold_reports): as if the connection broke just before each report.</summary>
-    public static bool HoldReports;
+    public static bool HoldReports; // kept: a setting of the tests
 
     private static void InitPlayers()
     {
@@ -246,16 +246,25 @@ internal static unsafe partial class Sync
         return stats == 0 ? -1 : *(double*)(stats + _playSecondsOff);
     }
 
-    /// <summary>A world is being loaded. What the others had in the last one doesn't go with it, also when it's the
-    /// same run: they may have played on after it was saved.</summary>
-    private static void OnWorldLoading(nint worldSave)
+    /// <summary>What the others had in the last world doesn't go with the next one, also when it's the same run: they may have
+    /// played on after it was saved. Not when the session ends: a host who plays on saves it with the world.</summary>
+    private static void ForgetPlayers()
     {
         _playersRunId = "";
         _players.Clear();
         _saves.Clear();
         _playersFile = null;
-        _loadedAt = PlaySeconds(worldSave);
+        _loadedAt = -1;
         WorldCopies.Newest = null;
+    }
+
+    private static void ForgetAssigned() => _assigned = _invApplied = false;
+
+    /// <summary>A world is being loaded.</summary>
+    private static void OnWorldLoading(nint worldSave)
+    {
+        Forget(When.InventoriesLoad);
+        _loadedAt = PlaySeconds(worldSave);
         WorldCopies.Want();
         if (worldSave == 0) return; // a new world: which one is known once it is saved
         _runId = RunIdOf(worldSave);
@@ -493,7 +502,7 @@ internal static unsafe partial class Sync
     }
 
     private sealed record LocalInv(string Path, byte[] Json);
-    private static LocalInv? _unwrittenInv; // the newest copy, until it's on disk
+    private static LocalInv? _unwrittenInv; // the newest copy. kept: until it's on disk, whatever happens
     private static readonly object _localInvGate = new();
 
     /// <summary>The file is written on another thread, at once: a write takes 1 to 20 ms, and while harvesting there are

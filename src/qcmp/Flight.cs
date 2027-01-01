@@ -76,13 +76,13 @@ internal static unsafe partial class Sync
     // dig (no hookable call: TryPickupExplosionCarrot is inlined); the rest fly, land and lie. Our replay elsewhere
     // has no pickup tool, so there all of them land. Each carrot of the blast is followed (CarrotCheck.cs): one that
     // is gone here instead of flying or lying was picked up, and is taken on the other side too.
-    private static bool _blasting;
-    private static readonly List<(string name, int pid, int field)> _blastDug = new();
+    private static bool _blasting; // kept: true within one call
+    private static readonly List<(string name, int pid, int field)> _blastDug = new(); // kept: filled and emptied by one blast
     public static long BlastPickupsSent;
 
     /// <summary>Within a blast that is another player's, or the boss's, and that every game plays for itself. It can dig up a few
     /// carrots more in one game than in the others: it is somewhere else by a hand's breadth, or they had taken more damage there.</summary>
-    private static bool _replaying;
+    private static bool _replaying; // kept: true within one call
     /// <summary>What such blasts dug up here, until someone else tells of it. If nobody does, the others still have it in the
     /// ground: then this game tells them.</summary>
     private static readonly Dictionary<(string name, int pid), (int field, float until)> DugInReplay = new();
@@ -124,7 +124,7 @@ internal static unsafe partial class Sync
 
     private static nint _robotCollectOrig, _vacuumOrig;
     public static long RobotCollects;
-    private static bool _robotTook; // since the last look
+    private static bool _robotTook; // since the last look. kept: says nothing without InTheAir
     /// <summary>Per manager: the carrots in the air a frame ago.</summary>
     private static readonly Dictionary<nint, List<(int pid, int field)>> InTheAir = new();
 
@@ -286,6 +286,10 @@ internal static unsafe partial class Sync
         Fallen.Clear();
         ForgetLoot();
     }
+
+    /// <summary>Nobody else is there any more who could sell those. This player may host the world next, in which they still fly or
+    /// lie, without loading it again.</summary>
+    private static void ForgetFlungElsewhere() => FlungElsewhere.Clear();
 
     /// <summary>Takes a lying carrot away for good. The game also keeps every lying carrot it has ever saved in a
     /// list for the next save, and SaveDugUpCarrot on a carrot already dug up takes it off that list. Without that,

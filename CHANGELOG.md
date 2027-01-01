@@ -17,6 +17,8 @@
 - Fixed: a carrot, key or mandragora picked up just before the connection broke could be lost. It is in your bag when you come
   back, also if the host saved or pulled the lever for lost carrots at that moment.
 - Fixed: coins that were paid twice stayed when the host pulled the lever for lost carrots right after that.
+- Fixed: if you went on alone in a friend's world and then hosted it, carrots of the others that flew or rolled into a sell point
+  weren't sold.
 - New: **Update now**, the last line of the Multiplayer screen. It downloads the newest version; then the game closes, the
   update is installed, and the game starts again. Your world is saved first, and a host with friends in the game is asked before.
   The mod asks GitHub once per start whether there is a newer version, when you open that screen. Turn it off with

@@ -18,7 +18,7 @@ internal static unsafe partial class Sync
 
     private static readonly Dictionary<nint, Puppet> MandraPuppets = new();
     /// <summary>Creatures caught lately, by anyone: when, and whether it was the player here who got it.</summary>
-    private static readonly Dictionary<string, (float At, bool Here)> MandrasCaught = new();
+    private static readonly Dictionary<string, (float At, bool Here)> MandrasCaught = new(); // kept: each only counts for seconds (CaughtLately)
     private static nint _mandraCatchOrig;
     private static int _mandraCatchThisOff, _mandraSaveRemovedOff;
     public static long CatchesAnnounced, CatchesRefused, CatchesGivenBack;
@@ -29,9 +29,9 @@ internal static unsafe partial class Sync
     private static nint _screamerOrig, _creatureAudioPlay;
     private static int _mandraWakeSoundOff, _mandraDiscoveredOff;
     private static nint _setBool, _mandraParams;
-    private static int _animSleep, _animSpeed, _animDead; // the animator's own settings
-    private static bool _dugUpElsewhere;                                // host: the creature being hit wakes up because of another player
-    private static readonly Dictionary<string, float> _dugUpHere = new(); // client: when the player here woke it up
+    private static int _animSleep, _animSpeed, _animDead; // kept: the animator's own settings
+    private static bool _dugUpElsewhere;                                // kept: true within one call. Host: the creature being hit wakes up because of another player
+    private static readonly Dictionary<string, float> _dugUpHere = new(); // client: when the player here woke it up. kept: each only counts for seconds (DugUpHere)
     public static int ScreamersShown;
     private static float _nextCreatureStream;
     public static long CreaturePosesApplied, CreatureHitsForwarded;

@@ -28,14 +28,14 @@ internal static unsafe partial class Sync
 
     private static readonly Dictionary<int, NetBox> NetBoxes = new();
     private static readonly Dictionary<nint, NetBox> BoxByPtr = new();
-    private static int _boxCounter;
+    private static int _boxCounter; // kept: numbers must not come twice, and the old ones may still be somewhere
 
     /// <summary>A box that is gone, and what was in it. By: whose it was then, and who sold it besides.</summary>
     private sealed record GoneBox(HashSet<byte> By, int Amount, int[] Fields);
     /// <summary>Host: by their ids. The first it hears of has sold it, as with a carrot (Taken.cs).</summary>
     private static readonly Dictionary<int, GoneBox> GoneBoxes = new();
     /// <summary>The box that the game took the carrots out of last: it pays for them and removes the box in the same call.</summary>
-    private static (int id, int amount, int[] fields) _emptied;
+    private static (int id, int amount, int[] fields) _emptied; // kept: until that call is over
     private static nint _emptyBoxOrig;
     private static nint _spawnBoxAt, _despawnBox, _spawnBoxAtOrig, _despawnBoxOrig, _tryCarryBoxOrig, _trySellBoxOrig,
         _rbSetKinematic, _boxGetByField, _boxSetCarrots;
@@ -114,7 +114,7 @@ internal static unsafe partial class Sync
 
     // ---------------------------------------------------------------- hooks
 
-    private static bool _applyingBox;
+    private static bool _applyingBox; // kept: true within one call
 
     [UnmanagedCallersOnly]
     private static nint SpawnBoxHook(nint self, Vec3* pos, Quat* rot, int amount, nint byField, nint motion, nint method)
