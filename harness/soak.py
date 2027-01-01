@@ -375,12 +375,13 @@ def main(minutes: float, seed: int, player=Player, name: str = "soak") -> bool:
         qc.deploy()
         before = ini.read_bytes()
         try:
-            games = _start_three(name)
+            games = _start_three()
             tags, ctls = [t for t, _, _ in games], [c for _, _, c in games]
-            h, logs = ctls[0], _Logs(name, tags)
+            h, logs = ctls[0], _Logs("three", tags)
             me = h.call("state")["player"]["pos"]
             for ctl in ctls:
                 ctl.call("tweaks", set={"emotes": 1})
+                _tune(ctl, hold=120)  # as players have it: who was gone goes on in the same world
             h.call("earn", amount=150_000)
             _open_gates(h)
             gates = sorted(h.call("list", kind="gate")["items"], key=lambda g: _dist(g["pos"], me))

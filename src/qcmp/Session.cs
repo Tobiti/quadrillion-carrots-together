@@ -347,7 +347,7 @@ internal static partial class Session
         // Back at the main menu after playing in someone else's world: saves go home again.
         if (_clientWorld && !_opening && Net == null && State == Phase.Idle && scene == "Menu")
         {
-            (_clientWorld, _carried) = (false, "");
+            _clientWorld = false;
             SetSaves(_cfg.SaveDir);
             Log.Info($"session: saves back to {(SaveRedirect.Length > 0 ? SaveRedirect : "the normal save folder")}");
             Sync.ReloadSave();

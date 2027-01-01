@@ -185,9 +185,9 @@ def _to_menu(ctl, name: str) -> None:
     raise TimeoutError(f"{name} never got back to the main menu")
 
 
-def as_started(ctl, role: str, port: int = 0, host: str = "127.0.0.1") -> None:
+def as_started(ctl, role: str, port: int = 0, host: str = "127.0.0.1", **more) -> None:
     """The session that a game has after starting it with these in qcmp.ini, in one that runs."""
-    ctl.call("mp_start", role=role, port=port or qc.PORT, host=host)
+    ctl.call("mp_start", role=role, port=port or qc.PORT, host=host, **more)
 
 
 def _shared_reset():
@@ -887,6 +887,20 @@ def _mp(ctl) -> dict:
     return ctl.call("state").get("mp") or {}
 
 
+def _save(ctl, world) -> None:
+    """The game saves, and has written the file (World.bin)."""
+    before = world.stat().st_mtime_ns if world.exists() else 0
+    ctl.call("save")
+    if not _wait(lambda: world.exists() and world.stat().st_mtime_ns != before, 20):
+        raise RuntimeError(f"{world} wasn't saved")
+    time.sleep(1)
+
+
+def _files(folder) -> dict:
+    """What is in a folder: the names, and the bytes in them."""
+    return {p.name: p.read_bytes() for p in folder.iterdir()} if folder.is_dir() else {}
+
+
 def first_click(proc) -> None:
     """Unity swallows the first click on a window after its game was started: where there is nothing to press."""
     win = winshot.main_window(proc.pid)
@@ -960,9 +974,7 @@ def test_steam(keep: bool = False) -> bool:
         check("Host a game" in mp["panel_buttons"], "panel offers Host a game on the main menu")
         time.sleep(1)
         winshot.capture_png(win, str(run / "menu.png"))
-        # The very first click after launch only activates the game window (Unity swallows it), as for a person.
-        winshot.focus(win)
-        winshot.click(win, 480, 470)
+        first_click(p)
         time.sleep(1)
 
         # 1.0.11: "Host a game" asks how: on Steam or by IP address.

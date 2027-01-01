@@ -204,7 +204,7 @@ internal static unsafe partial class Sync
     /// <summary>The fields in the order of ByField.</summary>
     private static List<nint> WorldFields(nint world) => Il2Cpp.ListItems(*(nint*)(world + _wsFieldsOff));
 
-    /// <summary>Client: the inventory for the host's copy, with the carrots that are being sold but not paid yet.</summary>
+    /// <summary>This player's inventory as the others are told it: with the carrots that are being sold but not paid yet.</summary>
     private static PlayerInv? CaptureWithSales()
     {
         var p = CaptureInv();
@@ -306,7 +306,7 @@ internal static unsafe partial class Sync
 
     // ---------------------------------------------------------------- host
 
-    private static string PlayersPath => Path.Combine(Path.GetDirectoryName(Mod.WorldSavePath)!, WorldCopies.PlayersFile(_runId));
+    private static string PlayersPath => WorldCopies.PlayersBeside(Mod.WorldSavePath, _runId);
 
     /// <summary>The sidecar is written when the world is captured, the world itself a little later: if the game goes down in
     /// between, or that write fails, it's the save before that is loaded again.</summary>

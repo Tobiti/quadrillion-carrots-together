@@ -159,7 +159,6 @@ internal static unsafe partial class Sync
         Payments.Clear();
         _frameCoinsPaid = _frameCoinsGot = 0;
         Owed.Clear();
-        ForgetCaught();
         _ultimatePaid = 0;
         _shortfall = 0;
     }

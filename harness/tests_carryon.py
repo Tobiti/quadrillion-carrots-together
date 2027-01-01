@@ -8,8 +8,8 @@ import shutil
 import time
 
 import qc
-from tests import (_carrots_converge, _check, _converge, _in_gameplay, _inv, _joined, _log, _mp, _new_game, _stand_up, _to_menu, _tune, _wait, _world,
-                   restart_one_of_three, three_games)
+from tests import (_carrots_converge, _check, _converge, _files, _in_gameplay, _inv, _joined, _log, _mp, _new_game, _save, _side_by_side, _stand_up, _to_menu, _tune,
+                   _wait, _world, as_started, restart_one_of_three, three_games)
 
 
 def test_carryon(keep: bool = False) -> bool:
@@ -23,14 +23,7 @@ def test_carryon(keep: bool = False) -> bool:
 
     def steam(ctl) -> None:
         """As most players have it, and as they have it with the folders too: what they join is saved apart from their own world."""
-        ctl.call("mp_start", role="steam", port=qc.IP_PORT, host="127.0.0.1", apart=True)
-
-    def save(ctl, world) -> None:
-        before = world.stat().st_mtime_ns if world.exists() else 0
-        ctl.call("save")
-        if not _wait(lambda: world.exists() and world.stat().st_mtime_ns != before, 20):
-            raise RuntimeError(f"{world} wasn't saved")
-        time.sleep(1)
+        as_started(ctl, "steam", qc.IP_PORT, apart=True)
 
     def join(ctl, name: str) -> None:
         _to_menu(ctl, name)
@@ -59,13 +52,18 @@ def test_carryon(keep: bool = False) -> bool:
             _tune(ctl, hold=120)  # as players have it: after a crash the host's place is kept for a while
 
         # 1. The first friend has a world of their own. The host doesn't allow anything yet.
-        _new_game(a, "first")
-        save(a, saves[1] / "Game" / "World.bin")
-        _to_menu(a, "first")
+        def own_world() -> None:
+            _new_game(a, "first")
+            _save(a, saves[1] / "Game" / "World.bin")
+            _to_menu(a, "first")
+
+        def hosts() -> None:
+            h.call("mp_host_ip")
+            _new_game(h, "host")
+            _stand_up("host", None, h)
+
+        _side_by_side(own_world, hosts)
         own = game(saves[1])
-        h.call("mp_host_ip")
-        _new_game(h, "host")
-        _stand_up("host", None, h)
         for ctl, name in ((a, "first"), (b, "second")):
             join(ctl, name)
         time.sleep(7)
@@ -77,7 +75,7 @@ def test_carryon(keep: bool = False) -> bool:
         for ctl, field, n in ((a, 35, 4), (b, 35, 2)):
             ctl.call("collect", field=field, amount=n)
         b.call("add_key", amount=1)
-        save(h, saves[0] / "Game" / "World.bin")
+        _save(h, saves[0] / "Game" / "World.bin")
         h.call("earn", amount=3)  # after the host's last save: the friends' games have it
         time.sleep(8)
         ok &= same("before the crash", h, a, b)
@@ -102,9 +100,10 @@ def test_carryon(keep: bool = False) -> bool:
         # 3. The second friend comes in, and the old host.
         ok &= _check(abs(_world(a)["coins"] - coins) < 0.01, "nothing is lost of what the host never saved")
         b.call("mp_leave")
-        join(b, "second")
+        again = []
+        _side_by_side(lambda: join(b, "second"), lambda: again.extend(restart_one_of_three(0)))
+        hp, h = again
         ok &= _check(bag(b) == had[2], f"the second has what they had: {bag(b)['carrots']} carrots, {bag(b)['keys']} keys")
-        hp, h = restart_one_of_three(0)
         steam(h)
         join(h, "the old host")
         ok &= _check(bag(h) == had[0], f"and so has the old host: {bag(h)['carrots']} carrots, {bag(h)['keys']} keys")
@@ -123,10 +122,10 @@ def test_carryon(keep: bool = False) -> bool:
         ok &= _check(bool(_wait(lambda: _mp(h)["can_go_home"], 30)), "the friend stopped: the old host can take it back")
         h.call("mp_go_home")
         ok &= _check(settled(h) and _mp(h)["phase"] == "Hosting" and _mp(h)["save_redirect"] == str(saves[0]) and not _mp(h)["world_of"], f"it is their own world again, and hosted ({_mp(h)['error']})")
-        copies = [game_files(c) for c in below(saves[0] / "world-copies" / "replaced")]
+        copies = [_files(c) for c in below(saves[0] / "world-copies" / "replaced")]
         ok &= _check(last in copies, f"the save that was there before is in one of {len(copies)} copies")
         ok &= _check(game(saves[0])["World.bin"] != last["World.bin"] and abs(_world(h)["coins"] - coins) < 0.01, "and the new one in its place")
-        save(a, folders[0] / "Game" / "World.bin")
+        _save(a, folders[0] / "Game" / "World.bin")
         _to_menu(a, "first")
         ok &= _check(game(saves[1]) == own and not _mp(a)["carried"], "at the main menu the friend's own save is back, as it was")
         kept = game(folders[0])
@@ -154,7 +153,3 @@ def test_carryon(keep: bool = False) -> bool:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")
     return bool(ok)
-
-
-def game_files(folder) -> dict:
-    return {p.name: p.read_bytes() for p in folder.iterdir()}

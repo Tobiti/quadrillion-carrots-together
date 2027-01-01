@@ -7,7 +7,7 @@ import time
 
 import qc
 import tests
-from tests import (CLIENT_CTRL, HOST_CTRL, SHARED_ENV, _all_landed, _at_menu, _check, _carrots_converge, _dug, _joined, _log, _new_game, _peer,
+from tests import (CLIENT_CTRL, HOST_CTRL, SHARED_ENV, _all_landed, _at_menu, _check, _carrots_converge, _dug, _joined, _log, _mp, _new_game, _peer,
                    _stand_up, _wait)
 from tests_safety import _mod_log
 
@@ -25,16 +25,17 @@ def test_parts(keep: bool = False) -> bool:
         shutil.rmtree(qc.RUNS / tag, ignore_errors=True)
     try:
         hp = qc.launch("host", HOST_CTRL, "parts-host", extra_env=SPOILED)
-        h = _at_menu(hp, "host")
+        time.sleep(2)
+        cp = qc.launch("client", CLIENT_CTRL, "parts-client", extra_env={**SPOILED, "QCMP_JOIN": "0"})
+        h, c = _at_menu(hp, "host"), _at_menu(cp, "client")
         off = h.call("state")["off"]
         ok &= _check(set(off) == {"boss", "elevators"}, f"the mod runs, and only these parts are off: {off}")
         told = f"since the game's last update: {MISSING}"
-        ok &= _check(_wait(lambda: told in (h.call("state").get("mp") or {}).get("panel_status", "")), "the Multiplayer menu says so")
+        ok &= _check(_wait(lambda: told in _mp(h).get("panel_status", "")), "the Multiplayer menu says so")
         _new_game(h, "host")
         _stand_up("host", hp, h)
 
-        cp = qc.launch("client", CLIENT_CTRL, "parts-client", extra_env=SPOILED)
-        c = qc.Ctl(CLIENT_CTRL).connect(120)
+        tests._tune(c, auto_join=True)
         c.wait_for(_joined, "a player whose mod lacks the same has joined", timeout=240)
         ok &= _check(all(_wait(lambda: "boss: rests while others are here" in _mod_log(tag)) for tag in ("parts-host", "parts-client")), "the boss rests in both games")
 
@@ -58,7 +59,7 @@ def test_parts(keep: bool = False) -> bool:
         c = _at_menu(qc.launch("client", CLIENT_CTRL, "parts-whole"), "client")
         why = f"Your multiplayer mod can do this, the host's can't: {MISSING}"
         ok &= _check(_wait(lambda: f"turned away: {why}" in _mod_log("parts-whole"), 60), "who has all parts is turned away, and told why")
-        ok &= _check(_wait(lambda: why in (c.call("state").get("mp") or {}).get("panel_status", "")), "also in the Multiplayer menu")
+        ok &= _check(_wait(lambda: why in _mp(c).get("panel_status", "")), "also in the Multiplayer menu")
         s = c.call("state")
         ok &= _check(s["off"] == {}, "where nothing is missing")
         _log(f"its panel: {(s.get('mp') or {}).get('panel_status')!r}")

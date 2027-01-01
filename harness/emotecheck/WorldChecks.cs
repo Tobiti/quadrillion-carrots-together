@@ -130,6 +130,9 @@ internal static class WorldChecks
         check(FriendWorlds.Look(own, ann.ToString("N")) is { At: 1800.75, Of: "" }, "the game goes down before it writes the other world there: the old one, with what belongs to it");
         Save(own, World(ann, 7300), ann, null, evening.AddHours(3));
         check(FriendWorlds.Look(own, ann.ToString("N")) is { At: 7300, Of: "" }, "once it has: that one");
+        var before = All();
+        Save(own, World(ann, 7300), ann, null, evening.AddHours(4));
+        check(FriendWorlds.All(theirs, joined, own, before).SequenceEqual(All()), "what was found the last time: the same as read anew");
         check(All().Where(w => w.Run == ann.ToString("N")).Select(w => w.At).SequenceEqual([7200.125, 3600.25]), "the friends' folders are as they were");
     }
 }

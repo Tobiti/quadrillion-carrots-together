@@ -440,8 +440,7 @@ internal static unsafe partial class Sync
     private static void BecomePuppet(nint robot, Puppet p)
     {
         p.Puppeted = true;
-        var agent = *(nint*)(robot + _robotAgentOff);
-        if (agent != 0 && Unity.Alive(agent)) { byte off = 0; Il2Cpp.Invoke(_behaviourSetEnabled, agent, (nint)(&off)); }
+        SetAgent(robot, false);
         _robotsBought.Add(Fnv32(RobotId(robot)));
         if (*(byte*)(robot + _robotPurchasedOff) == 0)
         {
@@ -457,9 +456,14 @@ internal static unsafe partial class Sync
     private static void SetAgent(nint robot, bool on)
     {
         var agent = *(nint*)(robot + _robotAgentOff);
-        if (agent == 0 || !Unity.Alive(agent)) return;
+        if (agent != 0 && Unity.Alive(agent)) SetEnabled(agent, on);
+    }
+
+    /// <summary>Turns a component of the game on or off (UnityEngine.Behaviour.enabled).</summary>
+    private static void SetEnabled(nint behaviour, bool on)
+    {
         byte b = on ? (byte)1 : (byte)0;
-        Il2Cpp.Invoke(_behaviourSetEnabled, agent, (nint)(&b));
+        Il2Cpp.Invoke(_behaviourSetEnabled, behaviour, (nint)(&b));
     }
 
     /// <summary>Client: notices this player picking a robot up or putting it down (the game's carry code is inlined

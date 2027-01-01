@@ -30,12 +30,11 @@ internal static partial class Session
 {
     private const int ArrivesWithinMs = 30_000;
 
-    private static string _carried = "";            // the folder of the friend's world that is played here now, "" = none
     private static bool _joinedByIp;                // how the host of the world that runs here was joined: it goes on the same way
     private static bool _opening;                   // from the main menu into such a world
     private static long _openedMs, _pressMs;
     private static Task<string>? _copying;
-    private static (string From, string Carried, string Of, long AtMs)? _moved; // not seen on the disk yet
+    private static (string From, string Of, long AtMs)? _moved; // not seen on the disk yet
     private static Task<bool>? _arrived;
     private static long _checkedMs, _lookedMs;
     private static (string Run, DateTime Saved, Task<FriendWorlds.Found?> Look)? _own;
@@ -56,7 +55,7 @@ internal static partial class Session
     /// <summary>From here on the world on disk is the host's, never the player's own save.</summary>
     private static void SavesForJoining(bool byIp)
     {
-        (_clientWorld, _carried, _opening, _joinedByIp) = (true, "", false, byIp);
+        (_clientWorld, _opening, _joinedByIp) = (true, false, byIp);
         SetSaves(JoinedSaves);
         Directory.CreateDirectory(SaveRedirect);
     }
@@ -64,18 +63,18 @@ internal static partial class Session
     // ---------------------------------------------------------------- what the Multiplayer screen asks
 
     public static bool Opening => _opening;
-    /// <summary>A friend's world is played here, or opened: saves go to its folder.</summary>
-    public static bool InCarried => _carried.Length > 0;
+    /// <summary>A friend's world is played here, or opened, by one who goes on with it: saves go to its folder, not to the one for joining.</summary>
+    public static bool InCarried => _clientWorld && SaveRedirect != JoinedSaves;
     public static bool Copying => _copying != null;
 
     private static bool InFriendsWorld => SteamMode && SavesApart && _clientWorld && !_opening && _moved == null && Sync.WorldOf.Length > 0 && Sync.CanSave;
 
     /// <summary>The host of this world is gone, and allowed this player to go on with it. Lost is also one who is only away so far
     /// (Net.HoldMs): after a crash nobody has to wait until that is over.</summary>
-    public static bool CanGoOn => _carried.Length == 0 && Net is null or { IsHost: false, Lost: true } && State is Phase.Idle or Phase.Client && InFriendsWorld && OwnKnown;
+    public static bool CanGoOn => !InCarried && Net is null or { IsHost: false, Lost: true } && State is Phase.Idle or Phase.Client && InFriendsWorld && OwnKnown;
 
     /// <summary>The world that is played here is one of the player's own, as a friend went on with it: it can go back to its place.</summary>
-    public static bool CanGoHome => (_carried.Length > 0 && InFriendsWorld || CanGoOn) && OwnKnown && OwnSave != null;
+    public static bool CanGoHome => (InCarried ? InFriendsWorld && OwnKnown : CanGoOn) && OwnSave != null;
 
     /// <summary>The player's own save of the world that runs here, if they have one. Only for sure once OwnKnown.</summary>
     public static FriendWorlds.Found? OwnSave => _own is { Look.IsCompletedSuccessfully: true } own ? own.Look.Result : null;
@@ -85,7 +84,7 @@ internal static partial class Session
         get
         {
             var (run, folder) = (Sync.RunId, OwnFolder);
-            var saved = File.GetLastWriteTime(Path.Combine(folder, "Game", "World.bin"));
+            var saved = File.GetLastWriteTime(WorldCopies.WorldIn(folder));
             if (_own is not { } own || own.Run != run || own.Saved != saved) _own = own = (run, saved, Task.Run(() => FriendWorlds.Look(folder, run)));
             return own.Look.IsCompleted;
         }
@@ -99,9 +98,9 @@ internal static partial class Session
         if (_look is { IsCompleted: true } done) (_worlds, _look) = (done.IsCompletedSuccessfully ? done.Result : [], null);
         if (_look == null && (_worlds == null || again && Environment.TickCount64 - _lookedMs > 5000))
         {
-            var (theirs, joined, own) = (FriendWorldsDir, JoinedSaves, OwnFolder);
+            var (theirs, joined, own, before) = (FriendWorldsDir, JoinedSaves, OwnFolder, _worlds);
             _lookedMs = Environment.TickCount64;
-            _look = Task.Run(() => FriendWorlds.All(theirs, joined, own));
+            _look = Task.Run(() => FriendWorlds.All(theirs, joined, own, before));
         }
         return _worlds ?? [];
     }
@@ -111,7 +110,7 @@ internal static partial class Session
     /// <summary>In the world of a host who is gone: it goes on here, in a place of its own, for the others to join.</summary>
     public static void GoOn()
     {
-        if (CanGoOn && OwnSave == null) MoveWorld(FriendWorlds.NewFolder(FriendWorldsDir, DateTime.Now), home: false);
+        if (CanGoOn && OwnSave == null) MoveWorld(home: false);
     }
 
     /// <summary>This world takes the place of the player's own save of it, once that one is copied. If its host is gone, it is hosted then.</summary>
@@ -119,23 +118,24 @@ internal static partial class Session
     {
         if (!CanGoHome || _copying != null) return;
         LastError = "";
-        var (world, run, copies) = (Path.Combine(OwnFolder, "Game", "World.bin"), Guid.Parse(Sync.RunId), Path.Combine(Mod.PlayerDataDir, "world-copies", "replaced"));
+        var (world, run, copies) = (WorldCopies.WorldIn(OwnFolder), Guid.Parse(Sync.RunId), Path.Combine(Mod.PlayerDataDir, "world-copies", "replaced"));
         _copying = Task.Run(() => WorldCopies.MakeOf(world, run, copies, DateTime.Now));
     }
 
-    /// <summary>The world that runs here is saved to another folder from now on.</summary>
-    private static void MoveWorld(string folder, bool home)
+    /// <summary>The world that runs here is saved to another folder from now on: the player's own, or a new one in friends-worlds.</summary>
+    private static void MoveWorld(bool home)
     {
+        var folder = home ? _cfg.SaveDir : FriendWorlds.NewFolder(FriendWorldsDir, DateTime.Now);
         bool host = CanGoOn;
         try
         {
             LastError = "";
             if (!home) Directory.CreateDirectory(folder);
-            var before = (SaveRedirect, _carried, Sync.WorldOf, Environment.TickCount64);
             if (host && Net != null) Leave(); // it still waits for the host
             if (home) Sync.KeepStateOf(OwnSave!);
+            (_moved, _arrived) = ((SaveRedirect, Sync.WorldOf, Environment.TickCount64), null);
             SetSaves(folder);
-            (_clientWorld, _carried, _moved, _arrived) = (!home, home ? "" : folder, before, null);
+            _clientWorld = !home;
             if (home) Sync.WorldOf = "";
             Log.Info($"session: this world is saved to {(folder.Length > 0 ? folder : "the normal save folder")} from now on");
             Sync.SaveNow();
@@ -143,11 +143,21 @@ internal static partial class Session
         catch (Exception e)
         {
             Log.Error("session: moving the world", e);
-            LastError = Tr("The game couldn't save this world in its new place. It is saved where it was before.");
+            MoveBack();
             return;
         }
         if (!host) return;
         if (_joinedByIp) HostByIp(); else Host();
+    }
+
+    private static void MoveBack()
+    {
+        if (_moved is { } moved)
+        {
+            SetSaves(moved.From);
+            (_clientWorld, Sync.WorldOf, _moved, _arrived) = (true, moved.Of, null, null);
+        }
+        LastError = Tr("The game couldn't save this world in its new place. It is saved where it was before.");
     }
 
     /// <summary>At the main menu: one of the friends' worlds is loaded, and saved where it is from then on.</summary>
@@ -174,7 +184,7 @@ internal static partial class Session
             _worlds = null;
             return;
         }
-        (_clientWorld, _carried, _opening, _openedMs, _pressMs) = (true, folder, true, Environment.TickCount64, Environment.TickCount64 + 500);
+        (_clientWorld, _opening, _openedMs, _pressMs) = (true, true, Environment.TickCount64, Environment.TickCount64 + 500);
         Log.Info($"session: opening {Log.Private(world.Of)}'s world in {folder}");
         Sync.ReloadSave();
     }
@@ -214,7 +224,7 @@ internal static partial class Session
             else
             {
                 Log.Info("session: the player's own world: " + copied.Result);
-                if (CanGoHome) MoveWorld(_cfg.SaveDir, home: true); // not if the host came back meanwhile
+                if (CanGoHome) MoveWorld(home: true); // not if the host came back meanwhile
             }
         }
 
@@ -228,9 +238,7 @@ internal static partial class Session
         {
             // The game can't write there, or won't: it leaves a file alone that it didn't write itself.
             Log.Error("session: the world was never saved in its new place, saves go back to " + moved.From);
-            (_clientWorld, _carried, Sync.WorldOf, _moved, _arrived) = (true, moved.Carried, moved.Of, null, null);
-            SetSaves(moved.From);
-            LastError = Tr("The game couldn't save this world in its new place. It is saved where it was before.");
+            MoveBack();
             Chat.Notice(LastError);
         }
         else if (_arrived is not { IsCompleted: false } && now > _checkedMs + 500 && WorldCopies.Newest is { At: >= 0 } save)
@@ -244,7 +252,7 @@ internal static partial class Session
     private static void WriteCarryOn(Utf8JsonWriter w)
     {
         w.WriteString("world_of", Sync.WorldOf);
-        w.WriteString("carried", _carried);
+        w.WriteString("carried", InCarried ? SaveRedirect : "");
         w.WriteBoolean("can_go_on", CanGoOn);
         w.WriteBoolean("can_go_home", CanGoHome);
         w.WriteBoolean("moving", _moved != null || _copying != null || _opening);
@@ -281,13 +289,16 @@ internal static unsafe partial class Sync
     {
         _saves.Clear();
         if (own.At < 0) return;
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(own.Folder, "Game", WorldCopies.PlayersFile(own.Run))));
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(WorldCopies.PlayersBeside(WorldCopies.WorldIn(own.Folder), own.Run)));
         _saves.AddRange(doc.RootElement.GetProperty("saves").EnumerateArray().Select(Saved.FromJson).Where(s => s.At == own.At).Take(1));
     }
 
-    internal static void PressContinue()
+    /// <summary>False if the main menu isn't there.</summary>
+    internal static bool PressContinue()
     {
-        if (Unity.FindAny(_menuScreenClass) is not 0 and var menu) Il2Cpp.Invoke(_menuContinue, menu);
+        if (Unity.FindAny(_menuScreenClass) is not (not 0 and var menu)) return false;
+        Il2Cpp.Invoke(_menuContinue, menu);
+        return true;
     }
 
     /// <summary>What stands for a player in files on other PCs. Only in this world, and only whoever has the id can make it.</summary>
@@ -305,7 +316,11 @@ internal static unsafe partial class Sync
     /// <summary>Host: everyone in this world hears what changed in the others' inventories. Now and then, and when the host goes.</summary>
     public static void ShareInventories(bool now = false)
     {
-        if (_net is not { IsHost: true } net || !now && NowMs < _nextShareMs) return;
+        if (_net is { IsHost: true } net && (now || NowMs >= _nextShareMs)) ShareInventories(net);
+    }
+
+    private static void ShareInventories(Net net)
+    {
         _nextShareMs = NowMs + ShareEveryMs;
         if (_playersRunId.Length == 0 || net.Peers.Count == 0) return;
         bool may = Tweaks.FriendsMayHost || WorldOf.Length > 0;
@@ -327,6 +342,7 @@ internal static unsafe partial class Sync
             }
             foreach (var (id, p) in _players) all.Add((Token(id), Bytes(p)));
         }
+        var packets = new byte[]?[all.Count]; // one serves everybody
         foreach (var peer in net.Peers.Values)
         {
             if (!peer.HasWorld || peer.Away) continue; // away: they get the newest once they are back
@@ -336,11 +352,12 @@ internal static unsafe partial class Sync
                 net.SendEventTo(peer.Id, Packet(Ev.InvShare, w => { w.Write(""); w.Write(""); }));
             }
             var theirs = peer.PlayerId is { } id ? Token(id) : "";
-            foreach (var (token, inv) in all)
+            for (int i = 0; i < all.Count; i++)
             {
+                var (token, inv) = all[i];
                 if (token == theirs || peer.Shared.TryGetValue(token, out var told) && told.AsSpan().SequenceEqual(inv)) continue;
                 peer.Shared[token] = inv;
-                net.SendEventTo(peer.Id, Packet(Ev.InvShare, w => { w.Write(WorldOf.Length > 0 ? WorldOf : net.MyName); w.Write(token); w.Write(inv); }));
+                net.SendEventTo(peer.Id, packets[i] ??= Packet(Ev.InvShare, w => { w.Write(WorldOf.Length > 0 ? WorldOf : net.MyName); w.Write(token); w.Write(inv); }));
             }
         }
     }
@@ -380,6 +397,6 @@ internal static unsafe partial class Sync
         if (Session.SaveRedirect == Session.OwnSaves || !Directory.Exists(folder)) return; // never in the player's own saves: in a test both can be there
         foreach (var file in Directory.GetFiles(folder, WorldCopies.PlayersFile("*")))
             try { File.Delete(file); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Error("players: deleting " + file, e); }
+            catch (Exception e) when (WorldCopies.IsDisk(e)) { Log.Error("players: deleting " + file, e); }
     }
 }

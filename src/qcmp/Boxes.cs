@@ -395,9 +395,7 @@ internal static unsafe partial class Sync
                     // In two pairs of hands (or in a robot of the host): the lower player id keeps it, in every game.
                     if (MyId < owner)
                     {
-                        bool was = _applyingRemote;
-                        _applyingRemote = false;
-                        try { ClaimBox(nb, box); } finally { _applyingRemote = was; }
+                        SendNews(() => ClaimBox(nb, box));
                         return true;
                     }
                     ReleaseFromHands(box);

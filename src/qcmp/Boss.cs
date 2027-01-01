@@ -677,8 +677,7 @@ internal static unsafe partial class Sync
     {
         bool rest = _net is { IsHost: true, Peers.Count: > 0 } || BossIsRemote;
         if (rest == _bossRests || Boss() is not (not 0 and var boss)) return;
-        byte on = rest ? (byte)0 : (byte)1;
-        Il2Cpp.Invoke(_behaviourSetEnabled, boss, (nint)(&on));
+        SetEnabled(boss, !rest);
         _bossRests = rest;
         Log.Info($"boss: {(rest ? "rests while others are here" : "awake again")}");
     }
@@ -933,8 +932,8 @@ internal static unsafe partial class Sync
     {
         if (cmd is not ("boss" or "boss_wake" or "boss_hit" or "boss_health" or "boss_stun")) return null;
         var boss = Boss();
-        (string, long)[] soFar = [("waves_felt", BossWavesFelt), ("carrots_out", BossCarrotsOut)]; // also at the main menu
-        foreach (var (name, n) in soFar) w.WriteNumber(name, n);
+        w.WriteNumber("waves_felt", BossWavesFelt); // these two also at the main menu
+        w.WriteNumber("carrots_out", BossCarrotsOut);
         if (boss == 0) { w.WriteString("error", "no boss in this world"); return false; }
         if (cmd == "boss_wake") // as when the last sell point holding it is bought
         {

@@ -51,6 +51,11 @@ internal static unsafe partial class Sync
         _saveSetHasSavedWorld = Il2Cpp.Method(save, "set_HasSavedWorld", 1);
         _menuScreenClass = Il2Cpp.Class(asm, "QuadrillionCarrots.UI", "MenuScreen");
         _menuContinue = Il2Cpp.Method(_menuScreenClass, "OnContinueButton", 0);
+        _checkingSavesOff = Il2Cpp.FieldOffset(_menuScreenClass, "_checkingSaves");
+        var state = Il2Cpp.Class(asm, "QuadrillionCarrots", "StateService");
+        _gameGetState = Il2Cpp.Method(game, "get_State", 0);
+        _stateLoadMenu = Il2Cpp.Method(state, "LoadMenu", 1);
+        _stateIsTransitioning = Il2Cpp.Method(state, "get_IsTransitioning", 0);
         _captureWorldOrig = Hooks.Install(Il2Cpp.Method(world, "CaptureWorldSave", 2),
             (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&CaptureWorldSaveHook, "WorldService.CaptureWorldSave");
         _newGameOrig = Hooks.Install(Il2Cpp.Method(_menuScreenClass, "OnNewGameButton", 0), (nint)(delegate* unmanaged<nint, nint, void>)&NewGameHook, "MenuScreen.OnNewGameButton");
@@ -221,33 +226,19 @@ internal static unsafe partial class Sync
         WorldBytesReceived = 0;
     }
 
-    private static nint StateClass => Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "StateService");
-
     /// <summary>What brings the game from the main menu into a world and back (0: it isn't there yet).</summary>
-    private static nint GameState()
-    {
-        if (_gameGetState == 0) _gameGetState = Il2Cpp.Method(Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "Game"), "get_State", 0);
-        return Il2Cpp.Invoke(_gameGetState, 0);
-    }
+    private static nint GameState() => Il2Cpp.Invoke(_gameGetState, 0);
 
     private static void LoadMenu()
     {
-        if (_stateLoadMenu == 0) _stateLoadMenu = Il2Cpp.Method(StateClass, "LoadMenu", 1);
         byte fadeImmediate = 0;
         if (GameState() is not 0 and var state) Il2Cpp.Invoke(_stateLoadMenu, state, (nint)(&fadeImmediate));
     }
 
-    private static void InitBusy()
-    {
-        _checkingSavesOff = Il2Cpp.FieldOffset(_menuScreenClass, "_checkingSaves");
-        _stateIsTransitioning = Il2Cpp.Method(StateClass, "get_IsTransitioning", 0);
-    }
-
-    /// <summary>For the tests: the game would ignore New Game, Continue and LoadMenu now. It is on its way into a world, which ends with the
+    /// <summary>The game would ignore New Game, Continue and LoadMenu now. It is on its way into a world, which ends with the
     /// intro and the player on the chair, or back to the main menu, or that one still looks for saves.</summary>
     internal static bool Busy(bool atMenu)
     {
-        if (_stateIsTransitioning == 0) InitBusy();
         var state = GameState();
         if (state == 0 || Il2Cpp.Flag(_stateIsTransitioning, state)) return true;
         return atMenu && (Unity.FindAny(_menuScreenClass) is var menu && (menu == 0 || *(byte*)(menu + _checkingSavesOff) != 0));
@@ -312,22 +303,19 @@ internal static unsafe partial class Sync
         {
             if (_continueAtFrame != 0 && Unity.FrameCount >= _continueAtFrame)
             {
-                var menu = Unity.FindAny(_menuScreenClass);
-                if (menu == 0) _continueAtFrame = Unity.FrameCount + 30; // a world of their own is loading: left again above
-                else
+                _continueAtFrame = 0;
+                if (PressContinue())
                 {
-                    _continueAtFrame = 0;
-                    Il2Cpp.Invoke(_menuContinue, menu);
                     Log.Info("join: pressed Continue");
                     _continuePressedMs = NowMs;
                 }
+                else _continueAtFrame = Unity.FrameCount + 30; // a world of their own is loading: left again above
             }
             // The menu can ignore Continue when it has only just come back: still there after 8 s, press it again.
             if (_continueAtFrame == 0 && scene == "Menu" && NowMs - _continuePressedMs > 8000)
             {
                 _continuePressedMs = NowMs;
-                var menu = Unity.FindAny(_menuScreenClass);
-                if (menu != 0) { Il2Cpp.Invoke(_menuContinue, menu); Log.Warn("join: still at the main menu, pressed Continue again"); }
+                if (PressContinue()) Log.Warn("join: still at the main menu, pressed Continue again");
             }
             if (_continueAtFrame == 0 && inGameplay && WorldReady())
             {
@@ -355,8 +343,7 @@ internal static unsafe partial class Sync
             foreach (var p in asking) (p.AsksWorld, p.AwaitsCapture) = (false, true);
             Log.Info($"join: saving the world for player(s) {Ids(asking)}");
             _fileDeadlineMs = NowMs + 10000; // the capture happens inside SaveAsync itself, or once an autosave under way is written
-            KeepTimeRunning();
-            SaveWorld();
+            SaveNow();
         }
         if (capture && NowMs > _fileDeadlineMs)
         {

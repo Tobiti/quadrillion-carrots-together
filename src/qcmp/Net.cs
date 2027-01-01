@@ -42,9 +42,6 @@ internal sealed class Peer
     public Look? Look;               // null until its first Look message
     public long LastHeardMs;
     public bool Away;                 // nothing heard for a while, but its place is kept (Net.HoldMs)
-    // Host side, since it came back from that: the last event that had waited for it, and the last one it had said itself before it heard
-    // that one (uint.MaxValue: not known yet).
-    public uint SaidUpTo, UnawareUpTo;
     public ReliableLink Link = new(); // host side: reliable channel to this client
     // Host side, from Join.cs. It can ask again while the world it asked for before is still being written.
     public bool AsksWorld;            // waits for the host to be in gameplay
@@ -193,8 +190,7 @@ internal sealed class Net : IDisposable
         if (!Connected) return;
         if (IsHost)
         {
-            foreach (var p in Peers.Values)
-                if (p.EndPoint != null) Queue(p.Link, p.Away, MyId, payload);
+            foreach (var p in Peers.Values) Queue(p, MyId, payload);
         }
         else Queue(_hostLink, Away, MyId, payload);
     }
@@ -208,6 +204,11 @@ internal sealed class Net : IDisposable
         if (gap == Gap.Reload) link.LastReload = link.LastOut;
     }
 
+    private static void Queue(Peer p, byte origin, byte[] payload)
+    {
+        if (p.EndPoint != null) Queue(p.Link, p.Away, origin, payload);
+    }
+
     /// <summary>Whether a connection that has been silent for so long is kept, once the player is in the world.</summary>
     private static bool Holds(ReliableLink link, long silentMs) =>
         silentMs <= HoldMs && link.LastReload <= link.Acked && link.Waiting <= MaxWaiting;
@@ -215,8 +216,7 @@ internal sealed class Net : IDisposable
     /// <summary>Host only: sends a game event to one client.</summary>
     public void SendEventTo(byte peerId, byte[] payload)
     {
-        if (IsHost && Peers.TryGetValue(peerId, out var p) && p.EndPoint != null)
-            Queue(p.Link, p.Away, MyId, payload);
+        if (IsHost && Peers.TryGetValue(peerId, out var p)) Queue(p, MyId, payload);
     }
 
     /// <summary>Host only: an unreliable stream packet to one client.</summary>
@@ -411,7 +411,9 @@ internal sealed class Net : IDisposable
         }
         // The host says who is away, and that gets here a little later. While it isn't heard itself, nobody is missed.
         if (MyId != 0 && HostSilentMs > 1000) return;
-        foreach (var p in Peers.Values.Where(p => NowMs - p.LastHeardMs > (p.Away ? HoldMs : TimeoutMs) + 2000).ToList()) Gone(p, "timed out");
+        List<Peer>? gone = null;
+        foreach (var p in Peers.Values) if (NowMs - p.LastHeardMs > (p.Away ? HoldMs : TimeoutMs) + 2000) (gone ??= []).Add(p);
+        if (gone != null) foreach (var p in gone) Gone(p, "timed out");
     }
 
     private void Take(ulong from, byte[] data)
@@ -434,19 +436,13 @@ internal sealed class Net : IDisposable
         {
             Log.Info($"net: {Who(p)} is back and goes on in this world, {p.Link.Unacked} events waited");
             Breaks.Back(_transport.Person(p.EndPoint!.Value), NowMs);
-            (p.Away, p.SaidUpTo, p.UnawareUpTo) = (false, p.Link.LastOut, uint.MaxValue);
+            p.Away = false;
             p.Link.Resume();
             SendName(p);
         }
         else if (NowMs - p.LastHeardMs > Breaks.LongMs) Breaks.Heard(Who(p), NowMs - p.LastHeardMs);
         p.LastHeardMs = NowMs;
     }
-
-    /// <summary>Host: this player is in the game, and not away.</summary>
-    public bool Here(byte id) => Peers.TryGetValue(id, out var p) && !p.Away;
-
-    /// <summary>For OnEvent: this one was said before or during a break that is over now. Such events come all at once.</summary>
-    public bool Late { get; private set; }
 
     /// <summary>Client: the same of the host.</summary>
     private void HeardHost()
@@ -459,6 +455,12 @@ internal sealed class Net : IDisposable
         foreach (var p in Peers.Values) p.LastHeardMs = NowMs; // nobody was heard
         Log.Info($"net: the host is there again, going on in its world, {_hostLink.Unacked} events waited");
     }
+
+    /// <summary>Host: this player is in the game, and not away.</summary>
+    public bool Here(byte id) => Peers.TryGetValue(id, out var p) && !p.Away;
+
+    /// <summary>For OnEvent: this one was said before or during a break that is over now. Such events come all at once.</summary>
+    public bool Late { get; private set; }
 
     private void Gone(Peer p, string why)
     {
@@ -854,10 +856,10 @@ internal sealed class Net : IDisposable
                     {
                         // Relay to every other client, keeping the original author.
                         foreach (var p in Peers.Values)
-                            if (p != from && p.EndPoint != null) Queue(p.Link, p.Away, o, pl);
+                            if (p != from) Queue(p, o, pl);
                     }
                     // What we said during the break comes to them after they said this, and would undo it there.
-                    if (from != null && gap == Gap.SayBack && seq <= from.UnawareUpTo) Queue(from.Link, false, MyId, pl);
+                    if (from != null && gap == Gap.SayBack && seq <= from.Link.UnawareUpTo) Queue(from, MyId, pl);
                     try { OnEvent?.Invoke(o, pl); }
                     catch (Exception e) { Log.Error("event handler", e); }
                 }
@@ -898,7 +900,7 @@ internal sealed class Net : IDisposable
                 var last = r.ReadUInt32();
                 if (PeerAt(ep) is not { } acks) break;
                 acks.Link.OnAck(upTo, NowMs);
-                if (acks.UnawareUpTo == uint.MaxValue && upTo >= acks.SaidUpTo) acks.UnawareUpTo = last;
+                if (acks.Link.UnawareUpTo == uint.MaxValue && upTo >= acks.Link.SaidUpTo) acks.Link.UnawareUpTo = last;
                 break;
             }
             case MsgType.Bye:

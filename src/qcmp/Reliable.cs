@@ -73,6 +73,9 @@ internal sealed class ReliableLink
     public uint LastReload;
     /// <summary>Of what comes in: the last event that the other side had said before a break was over (0 = none).</summary>
     public uint LateUpTo;
+    /// <summary>Host, since that break: the last event that had waited for the other side, and the last one that they had said themselves
+    /// before they heard that one (uint.MaxValue: not known yet).</summary>
+    public uint SaidUpTo, UnawareUpTo;
     /// <summary>What waits for room in the window, in bytes, with about as much as it takes to keep each event.</summary>
     public int Waiting { get; private set; }
     private const int Keeping = 64;
@@ -89,7 +92,7 @@ internal sealed class ReliableLink
 
     /// <summary>The line was cut for a while and is there again. All that was on its way is lost, so Flush sends it again at once: one
     /// batch after the other, as when a few get lost, would take a round trip for each. Then it starts as on a new line.</summary>
-    public void Resume() => _resume = true;
+    public void Resume() => (_resume, SaidUpTo, UnawareUpTo) = (true, LastOut, uint.MaxValue);
 
     public void OnAck(uint upTo, long nowMs)
     {

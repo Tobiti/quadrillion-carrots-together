@@ -123,8 +123,8 @@ internal static unsafe partial class Sync
         BoxTick(dt);
         TwiceTick();
         bool busy = WorldBusy(); // asked once for all of them: none of these ticks loads a world
-        // Of someone who is away as well: the others need it. Their game hears of that first when they are back, and then asks again for
-        // what they still have in their hands.
+        // Of someone who is away as well: the others need it. Their game hears of that first when they are back: a box or a propeller is
+        // out of their hands then, and a robot they still hold is asked for again.
         if (!busy && _net is { IsHost: true } net) ReleaseHeldBy(id => !net.Here(id));
         if (!busy) { TakeBackBoxes(); RobotTick(dt); CreatureTick(dt); if (Groups.Boss.Off) HoldBoss(); else BossTick(dt); }
         WalletTick();

@@ -132,6 +132,16 @@ internal static unsafe partial class Sync
         if (ChangesInventory(kind)) _nextInvCheckMs = _nextShareMs = 0;
     }
 
+    /// <summary>While something from another player is applied: what this sends is news of our own.</summary>
+    private static void SendNews(Action send)
+    {
+        bool was = _applyingRemote;
+        _applyingRemote = false;
+        try { send(); } finally { _applyingRemote = was; }
+    }
+
+    private static void SendFromHost(Ev kind, Action<BinaryWriter> body) => SendNews(() => Send(kind, body));
+
     [UnmanagedCallersOnly]
     private static void EarnCoinsHook(nint self, float amount, nint method)
     {

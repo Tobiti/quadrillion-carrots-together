@@ -54,11 +54,18 @@ internal static class HoldChecks
             int i = Array.IndexOf(S.Games, g);
             if (g.IsHost) { _frame++; foreach (var p in g.Peers.Values) p.HasWorld = true; }
             foreach (var p in g.Peers.Values)
-                if ($"{p.Id} {(p.Away ? "away" : "here")}" is var now && !Seen[i].FindLast(x => x.StartsWith(p.Id + " "))?.Equals(now) != false) Seen[i].Add(now);
-            if (!Talking || _frame % 10 != i || !g.Connected) return;
+            {
+                var now = $"{p.Id} {(p.Away ? "away" : "here")}";
+                if (Seen[i].FindLast(x => x.StartsWith($"{p.Id} ")) != now) Seen[i].Add(now);
+            }
+            if (Talking && _frame % 10 == i && g.Connected) Say(i);
+        }
+
+        public void Say(int i)
+        {
             int what = i * 1_000_000 + Said[i].Count;
             Said[i].Add(what);
-            g.SendEvent([(byte)Ev.ToolUnlocked, .. BitConverter.GetBytes(what)]);
+            S.Games[i].SendEvent([(byte)Ev.ToolUnlocked, .. BitConverter.GetBytes(what)]);
         }
 
         public void UseDoor(int i, bool open)
@@ -126,7 +133,7 @@ internal static class HoldChecks
             p.Line(1, false);
             for (int s = 0; s < 600; s++)
             {
-                for (int i = 0; i < 2; i++) { int what = i * 1_000_000 + p.Said[i].Count; p.Said[i].Add(what); p.S.Games[i].SendEvent([(byte)Ev.ToolUnlocked, .. BitConverter.GetBytes(what)]); }
+                for (int i = 0; i < 2; i++) p.Say(i);
                 p.S.Run(100);
             }
             var (fromHost, toHost) = (p.Said[0].Count, p.Said[1].Count);
@@ -262,6 +269,21 @@ internal static class HoldChecks
             p.Line(1, true);
             p.S.Run(3000);
             check(away && anew == true && p.Reconnects == "1 1", "the host's game started again meanwhile: the world is loaded again");
+        }
+        {
+            var p = new Play(2);
+            p.Line(1, false);
+            p.S.Run(20_000);
+            p.UseDoor(0, true);
+            p.Line(1, true);
+            p.S.Run(3000);
+            p.S.Games[1] = p.S.Start(1);
+            p.Joins(1);
+            p.S.Run(3000);
+            p.UseDoor(1, false);
+            p.Door[1] = null;
+            p.S.Run(1000);
+            check(p.Door[1] == null && p.Door[0]![3] == 0 && p.Host.Peers.Count == 2, "one who was away starts their game again: what they do isn't said back to them any more");
         }
         {
             var p = new Play(2);
