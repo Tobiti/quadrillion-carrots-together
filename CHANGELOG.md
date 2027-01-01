@@ -2,6 +2,8 @@
 
 ## Next
 
+- Fixed: the coins of the giant carrot were paid twice when two players pulled it out at the same moment.
+- Fixed: whoever joined saw and heard every grenade at once that had gone off while their game was loading.
 - For makers of mods: `find_method` gives a chest's, gate's or robot's own `GetName`, and the player's own `GetRotation` and
   `SetRotation`. It gave those that Unity or the movement code have under the same name.
 

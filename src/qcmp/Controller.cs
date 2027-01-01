@@ -132,9 +132,9 @@ internal static unsafe class Controller
         if (actions == 0) return;
         foreach (var map in Il2Cpp.ArrayItems(*(nint*)(actions + _mapsOff)))
         {
-            if (GameIsOff && !Off.Contains(map) || !Il2Cpp.Flag(_mapEnabled, map)) continue;
+            if (!Il2Cpp.Flag(_mapEnabled, map)) continue;
             Il2Cpp.Invoke(_mapDisable, map);
-            if (!GameIsOff) Off.Add(map);
+            if (!Off.Contains(map)) Off.Add(map); // a screen that is just opening turns its own on a moment later
         }
         GameIsOff = true;
     }

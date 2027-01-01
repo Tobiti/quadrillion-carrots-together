@@ -141,6 +141,10 @@ is game-derived and stays out of the repository.
   count (`CarrotUnsold`). All carrots of a field are worth the same, so it needn't be that very one.
 - A client's bag report must come after what it took (`StoreInventory` tells that first), or the host would store a carrot it
   is about to refuse. `PlayerInv.LateSeen` says which refusals a report already goes without.
+- All that gives coins (every caller read, build 27552034): `CompleteSale`, `PlayCoinPickup` (chests, coin piles), and `EarnCoins`, which only the
+  giant carrot and the luck of bare hands use; a blast that is replayed has no tool, so no luck. Keys: `AddKey` from field pillars (and loose
+  keys, which this build has none of). Mandragoras: catching one. Ultimate points: the three kinds of stones and holes that take a mandragora.
+  Each of them that is there once is settled when two players do it at the same moment (column `Twice` in Messages.cs).
 - `Field.AddCollect` cuts off at the field's total, and `Field.Update` only counts the shown number up: hence `SoldOver` and
   `CountUnsold`.
 - A box that two players grab and sell within the delay is settled in the same way: `GoneBoxes` is the host's record of who had it

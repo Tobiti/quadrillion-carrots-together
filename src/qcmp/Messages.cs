@@ -138,7 +138,7 @@ internal static class Messages
         new(Ev.FieldCollect, Everyone, Hold, No, By.Sync, [Field, Some]),
         new(Ev.CarrotDug, Everyone, Hold, No, By.Sync, [Text, Carrot, Field, UpTo3]),
         new(Ev.CarrotBlast, Everyone, Hold, No, By.Flight, [Text, Place, Blast, Triple, Damage]),
-        new(Ev.Explosion, Everyone, Hold, No, By.Flight, [Place, Triple, Blast, U8]),
+        new(Ev.Explosion, Everyone, Drop, No, By.Flight, [Place, Triple, Blast, U8]), // only its flash and bang: what it digs up is a CarrotBlast
         new(Ev.CarrotMoved, Everyone, Hold, No, By.Flight, [Text, Carrot, Pose]),
         new(Ev.CarrotTaken, Everyone, Hold, Own, By.Taken, [Text, Carrot, Field, NotNegative]),
         new(Ev.CarrotLate, FromHost, Hold, No, By.Taken, [I32, Field]),
@@ -179,7 +179,7 @@ internal static class Messages
         new(Ev.Objective, Everyone, Hold, No, By.Objectives, [Text, TimesU8, Text, Some]),
         new(Ev.PickedUp, Everyone, Hold, No, By.Objectives, [U8, Text]),
         new(Ev.ZoneUnlocked, Everyone, Hold, No, By.Objectives, [Text, F32]),
-        new(Ev.PropPulled, Everyone, Hold, No, By.Objectives, [Text, NotNegative, U8]),
+        new(Ev.PropPulled, Everyone, Hold, GetsCoins, By.Objectives, [Text, NotNegative, U8]),
         new(Ev.RaftReleased, Everyone, Hold, No, By.Expansion, [Text]),
         new(Ev.BridgePopped, Everyone, Hold, No, By.Expansion, [Text, U8]),
         new(Ev.TargetShattered, Everyone, Hold, No, By.Expansion, [Text]),
@@ -210,7 +210,7 @@ internal static class Messages
         new(Ev.BoxTable, FromHost, Hold, No, By.Boxes, [TimesU16, I32, U8, Place]),
 
         // creatures and robots; the host also says who carries what to someone who joins
-        new(Ev.MandraDamage, Everyone, Hold, No, By.Creatures, [Text, Damage, U8]),
+        new(Ev.MandraDamage, ToHost, Hold, No, By.Creatures, [Text, Damage, U8]),
         new(Ev.MandraCaught, Everyone, Hold, Own, By.Creatures, [Text]),
         new(Ev.RobotPurchased, Everyone, Hold, PaysCoins, By.Robots, [Text]),
         new(Ev.RobotCarry, Everyone, Hold, Own, By.Robots, [Text, SelfOrHost]),
