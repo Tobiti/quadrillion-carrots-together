@@ -109,6 +109,8 @@ def scratch_copy(root: Path) -> None:
     (root / "build" / "qcmp").mkdir(parents=True)
     for name in ("version.dll", "qcmp/qcmp.dll"):
         (root / "build" / name).write_bytes(b"no mod")
+    (root / "build" / "examples").mkdir()
+    (root / "build" / "examples" / "HelloCarrots.zip").write_bytes(b"no mod either")
     for file, pairs in {
         "qc.py": (("Quadrillion_Carrots.exe", "qcmp-groupcheck.exe"), ("CTRL = 28001", "CTRL = 38001"), ("PORT = 1234", "PORT = 31234"),
                   ("IP_PORT = 23456", "IP_PORT = 33456"), ("def _keep_awake(on: bool) -> None:\n", "def _keep_awake(on: bool) -> None:\n    return\n")),
@@ -230,6 +232,12 @@ def main() -> int:
 
         r = Run(root, "suite", "--no-build", "--groups", "2", "presence", "tool", "worlds", GROUPCHECK_GB="1000")
         check("one test after the other" in r.text and {g for g, _, _ in r.tests.values()} == {0} and "3/3 passed" in r.text and r.code == 0, "with too little memory, all in one group")
+
+        (root / "build" / "examples" / "HelloCarrots.zip").unlink()
+        r = Run(root, "suite", "--no-build", "presence", "mods")
+        s = Run(root, "suite", "--no-build", "setup", "presence")
+        check("HelloCarrots.zip, which the test mods needs, can't be built" in r.text and "Not built yet: build\\QCMP-Setup.exe" in s.text
+              and r.code == s.code == 1 and not r.events + s.events, "without what a test needs the run stops before the first one")
 
         info = setupshot.start([str(root / "game" / "qcmp-groupcheck.exe")], "qcgroups")
         try:

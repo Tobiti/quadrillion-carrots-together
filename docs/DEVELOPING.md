@@ -71,6 +71,8 @@ time deserves a second look on its own. `python harness/groupcheck.py` checks th
 harness/qc.py, groups.py, realsaves.py or screenprefs.py. What a test left out because there was nothing to test it with (`_skip`) stands behind its
 result, and the last line of the summary counts those tests. After a run of all tests the summary names the events and streams that no game
 got from another (`NEVER CAME`): every game counts them (`{"cmd":"heard"}`) and is asked before it is closed.
+A run first looks whether what its tests need is there (`_prepare` in harness/qc.py): the example mods are built, without a setup or with
+mods of your own in the game's `QCMP\mods` it stops at once.
 `test reconnect` crashes and restarts the host, freezes the client and stops hosting; `test safety` checks bad
 settings and the mod switched off; `test install` deploys and undeploys into a scratch folder and checks the zip; `test setup` installs, updates and
 uninstalls with QCMP-Setup.exe in a scratch folder, `test setupover` does so over other versions of the mod and with releases that are of no use.

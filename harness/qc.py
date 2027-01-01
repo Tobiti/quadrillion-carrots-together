@@ -572,6 +572,33 @@ def _in_groups(names: list[str], out: Path) -> int | None:
     return max(codes)
 
 
+EXAMPLES = {"mods": ("hello", "HelloCarrots"), "modemotes": ("horn", "HornExample")}  # tests with a mod of examples/build.cmd
+
+
+def _prepare(names: list[str]) -> None:
+    """What these tests need besides the mod is built if it is missing or old. What can't be helped stops the run here, not after an hour."""
+    import zipfile
+    want = [BUILD / "version.dll", BUILD / "qcmp" / "qcmp.dll"]
+    if setups := {"setup", "setupover", "setupgame"} & set(names):
+        want += [SETUP, PACKAGE]
+    if gone := [str(p.relative_to(ROOT)) for p in want if not p.exists()]:
+        raise SystemExit(f"Not built yet: {', '.join(gone)}. python harness/qc.py build makes them.")
+    if setups:
+        with zipfile.ZipFile(PACKAGE) as z:
+            if z.read("QCMP/qcmp.dll") != (BUILD / "qcmp" / "qcmp.dll").read_bytes():
+                raise SystemExit(f"The setup is older than the mod, so {' '.join(sorted(setups))} would fail: python harness/qc.py build makes both.")
+    mods = GAME_DIR / "QCMP" / "mods"
+    if (own := {"mods", "modemotes", "content"} & set(names)) and mods.exists() and any(p.name not in (".cache", "data") for p in mods.iterdir()):
+        raise SystemExit(f"{mods} isn't empty, and {' '.join(sorted(own))} don't touch your own mods: move them somewhere else meanwhile, or leave these tests out.")
+    for test in [n for n in EXAMPLES if n in names]:
+        folder, name = EXAMPLES[test]
+        zip_, sources = BUILD / "examples" / f"{name}.zip", [ROOT / "examples" / "qcmod.h", *(ROOT / "examples" / folder).rglob("*")]
+        if zip_.exists() and zip_.stat().st_mtime > max((p.stat().st_mtime for p in sources if p.exists()), default=0):
+            continue
+        if subprocess.run(["cmd", "/c", str(ROOT / "examples" / "build.cmd"), folder, name]).returncode:
+            raise SystemExit(f"{zip_.name}, which the test {test} needs, can't be built: examples\\build.cmd {folder} {name}")
+
+
 def suite(names: list[str] | None, build_first: bool, two_groups: bool = False) -> bool:
     """Build (optional), deploy once, then every test in one python process (or in two at a time): the game is launched once as
     host and once as client for all the shared tests. Writes runs/suite-*/console.log and summary.txt. With nothing but
@@ -585,6 +612,7 @@ def suite(names: list[str] | None, build_first: bool, two_groups: bool = False) 
     with test_lock("suite"):
         if build_first:
             build()
+        _prepare(names or GAME_TESTS + OFFLINE_TESTS)
         if in_game:
             deploy()
         log = out / "console.log"
