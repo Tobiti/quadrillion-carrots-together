@@ -32,7 +32,8 @@ def _ready(h, c, tool: int) -> tuple[dict, object, bool]:
     s = h.call("state")["player"]
     base, yaw = s["pos"], math.radians(s["yaw"])
     ahead = lambda far, right=0.0, up=0.0: [base[0] + math.sin(yaw) * far + math.cos(yaw) * right, base[1] + up, base[2] + math.cos(yaw) * far - math.sin(yaw) * right]
-    for ctl in (h, c):
+    for ctl, right in ((h, -3), (c, 3)):  # apart: a figure that stands where the player is isn't shown, and has no tool
+        ctl.call("teleport", pos=ahead(0, right, 0.3))
         ctl.call("equip", tool=tool)
     return s, ahead, _check(_wait(lambda: all((_peer(ctl.call("state"), other) or {}).get("avatar_tool") == tool for ctl, other in ((h, 1), (c, 0))), 10),
                             "both hold it, and see that of the other")
@@ -68,7 +69,7 @@ def _one_throw(who: str, pad, watcher, player: int, bounces: bool = False) -> bo
     """One boomerang: what the other player sees of it, and of the hand it came from."""
     thrower, ok = pad.c, True
     a, b, told = _throws(thrower), _throws(watcher), [_heard(x, THROWN)[0] for x in (thrower, watcher)]
-    mine, theirs = _watched(pad, watcher, 4, _throws)
+    mine, theirs = _watched(pad, watcher, 6, _throws)  # after a wall it is longer on its way back
     real = [(s["ms"], s["own"][0]["pos"]) for s in mine if s["own"]]
     seen = [(s["ms"], s["copies"][0]) for s in theirs if s["copies"]]
     ok &= _check(len(real) > 5 and max(len(s["own"]) for s in mine) == 1, f"{who}: the trigger throws one boomerang ({len(real)} looks at it in {real[-1][0] - real[0][0] if real else 0:.0f} ms)")
