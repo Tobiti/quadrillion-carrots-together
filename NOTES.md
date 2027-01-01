@@ -123,11 +123,17 @@ and takes out what isn't so any more.
   the last one was found, and that the number is needed.
 
 ## Connection, Steam, updates
-- Reconnects: Welcome carries a random host session id. A client that lost the host (timeout, host `Reset` for
-  unknown senders, or the host's Bye) keeps playing, says Hello every second, and when welcomed again goes back to the main
-  menu (`StateService.LoadMenu`) and reloads the host's world, because events from the gap are lost both ways.
-  A player who goes to the main menu leaves the session (Session.Tick). With role = client in qcmp.ini the world is
+- A connection that is silent for 15 s (`timeout`) is kept until `hold` (120 s) if the player is in the world: `Peer.Away` at the host, `Net.Away`
+  at the client, whose `Connected` stays true (`InTouch` is false). Events wait in the ReliableLink, which hands them on once and in order;
+  streams aren't sent. Whoever gives up makes a new link and a new `_connection`, so that the other side can't go on by mistake: never
+  keep a link when the other side has a new one.
+- What an event is worth that comes two minutes late, after the others did the same or the opposite, says the column `Gap` in Messages.cs.
+- The address of a player who is away proves nothing, as a router may hand it on: only `Back` with the number of the connection does.
+- After that, or if the host restarted or changed its world: Welcome carries a random host session id. The client keeps playing, says Hello
+  every second, and when welcomed again goes back to the main menu (`StateService.LoadMenu`) and loads the host's world again. What it did
+  since is undone. A player who goes to the main menu leaves the session (Session.Tick). With role = client in qcmp.ini the world is
   requested again instead (its copy on disk is stale).
+- For the tests: `sim_loss` only loses what one game sends. To cut a line both ways, tune both.
 - Steam: lobby data `host_id`; clients leave when the host says goodbye or leaves the lobby, and refuse a lobby whose
   owner isn't its host. `Application.Quit` is hooked to say goodbye.
 - A friend whose host stopped can host that world from the pause menu, without loading it again: then only `SessionEnds` and

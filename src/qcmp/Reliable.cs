@@ -53,6 +53,7 @@ internal sealed class ReliableLink
     private bool _fastResend;
     /// <summary>The last event that was on its way when something was sent again.</summary>
     private uint _recover;
+    private bool _resume;
 
     /// <summary>Events sent or waiting, not acked yet.</summary>
     public int Unacked => _pending.Count + _flightEvents;
@@ -66,6 +67,13 @@ internal sealed class ReliableLink
     /// <summary>Sequence number of the last event received and handed on in order (0 = none).</summary>
     public uint Delivered => _nextIn - 1;
     public long Resends;
+    /// <summary>Sequence number of the last event the other side has (0 = none).</summary>
+    public uint Acked => _lastAck;
+    /// <summary>Sequence number of the last event that can't come late (Gap.Reload in Messages.cs; 0 = none).</summary>
+    public uint LastReload;
+    /// <summary>What waits for room in the window, in bytes, with about as much as it takes to keep each event.</summary>
+    public int Waiting { get; private set; }
+    private const int Keeping = 64;
 
     /// <summary>Queues a new event. It goes out, packed with others, from Flush. The payload is kept, not copied (one
     /// array serves every player's link): it must not change any more.</summary>
@@ -74,7 +82,12 @@ internal sealed class ReliableLink
         if (payload.Length > ushort.MaxValue) throw new ArgumentException("event too big: " + payload.Length + " bytes");
         _nextOut++;
         _pending.Enqueue((origin, payload));
+        Waiting += payload.Length + Keeping;
     }
+
+    /// <summary>The line was cut for a while and is there again. All that was on its way is lost, so Flush sends it again at once: one
+    /// batch after the other, as when a few get lost, would take a round trip for each. Then it starts as on a new line.</summary>
+    public void Resume() => _resume = true;
 
     public void OnAck(uint upTo, long nowMs)
     {
@@ -141,6 +154,20 @@ internal sealed class ReliableLink
     public List<byte[]> Flush(long nowMs)
     {
         _out.Clear();
+        if (_resume)
+        {
+            _resume = _fastResend = false;
+            _dupAcks = 0;
+            _recover = 0;
+            (_window, _threshold) = (StartWindow, MaxWindow);
+            foreach (var b in _flight)
+            {
+                b.LastSent = nowMs;
+                b.Resent = true;
+                Resends++;
+                _out.Add(b.Packet);
+            }
+        }
         // Only the oldest batch is resent: acks are cumulative, so the ones after it most likely arrived and wait on
         // the other side for it. Resending the whole window each time is what used to flood the link.
         if (_flight.Count > 0)
@@ -194,6 +221,7 @@ internal sealed class ReliableLink
         for (int i = 0; i < count; i++)
         {
             var (origin, payload) = _pending.Dequeue();
+            Waiting -= payload.Length + Keeping;
             packet[at] = origin;
             BitConverter.TryWriteBytes(packet.AsSpan(at + 1, 2), (ushort)payload.Length);
             payload.CopyTo(packet, at + 3);

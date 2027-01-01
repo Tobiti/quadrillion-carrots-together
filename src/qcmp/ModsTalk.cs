@@ -185,8 +185,8 @@ internal static unsafe partial class Mods
         if (net.IsHost)
         {
             if (!_received.TryGetValue(origin, out var flow)) _received[origin] = flow = new();
-            // Twice what one mod may send in a second, as they can arrive closer together, for each mod.
-            if (!flow.Take(payload.Length - 4, 2 * Math.Max(1, Loaded.Count))) return;
+            // Twice what one mod may send in a second, as they can arrive closer together, for each mod. All at once after a break.
+            if (!flow.Take(payload.Length - 4, 2 * Math.Max(1, Loaded.Count)) && !net.JustBack(origin)) return;
             payload[1] = origin; // whatever it says
             PassOn(net, payload);
             if (payload[2] is not (0 or Everyone)) return;

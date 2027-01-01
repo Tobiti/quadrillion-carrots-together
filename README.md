@@ -271,8 +271,9 @@ host: **Options**, **Friends may go on hosting** (`friends_may_host`). It is off
 your game. Their games are then told every few seconds what each player has in this world.
 
 - **Going on:** in the world of a host who is gone, a friend opens the Multiplayer screen from the pause menu and presses **Go on
-  hosting this world**. The others join them as they would any host, and everyone has what they had. Whoever went back to the main
-  menu finds the world there under **Go on with a friend's world**, until they join somebody else.
+  hosting this world**. After a crash the button can take 15 seconds to appear (`timeout` in `qcmp.ini`): before that it could just
+  be a short break in the connection. The others join them as they would any host, and everyone has what they had. Whoever went
+  back to the main menu finds the world there under **Go on with a friend's world**, until they join somebody else.
 - **Where it is:** the friend's own save stays as it is. Your world gets a folder of its own in `QCMP\friends-worlds`, named after the
   date and time, and stays there, also when they join other games. To continue it another day: main menu, Multiplayer, **Go on
   with a friend's world**, then host it. The mod never deletes these folders; you can, while the game is closed.
@@ -305,10 +306,14 @@ so replace that file, don't just delete it. Friends' own PCs remember what they 
 
 ## When something goes wrong
 
-- **Lost connection:** after 15 seconds without hearing from each other (`timeout` in `qcmp.ini`), the game
-  keeps running for everyone. A friend whose connection dropped keeps playing and reconnects by itself as soon as
-  the host answers again; then it goes back to the main menu for a moment and reloads the host's world, so both
-  worlds match again (whatever the friend did while cut off is undone).
+- **Lost connection:** the game keeps running for everyone. If the connection is back within two minutes, everyone simply
+  plays on in the same world, and what each side did meanwhile then arrives at the other. If two did the same, like
+  buying a tool, it counts once, and the second gets their money back. Only blows at a boss or a creature don't count. After 15 seconds (`timeout` in `qcmp.ini`) the others
+  are told, the friend's figure disappears, and the host lets go of what the friend was carrying.
+- **After longer than two minutes** (`hold` in `qcmp.ini`, in seconds; 0 turns the above off) the friend still reconnects by itself as
+  soon as the host answers, but goes back to the main menu for a moment and loads the host's world again. Whatever the
+  friend did while cut off is undone then. The same happens if the host loaded another world or restarted the game
+  meanwhile, or if the friend's internet address changed. In a full game, the place of a friend who is cut off goes to whoever joins.
 - **The host quits or crashes:** with Steam, friends are told the host stopped hosting and can keep playing that
   world on their own until they go back to the main menu (then their own save comes back), or
   [go on hosting it](#when-the-host-is-gone) if the host allowed that. Over UDP, friends wait

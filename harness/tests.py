@@ -30,7 +30,7 @@ SHARED = False  # test_all sees to that
 _S: dict = {}  # the running games: hp, cp, h and c for two, which of qc.SHARED they are, and where the players stood at the start of their world
 _real_kill_all, _real_launch = qc.kill_all, qc.launch
 SHARED_ENV = {"QCMP_TIMEOUT": "4"}
-DEFAULT_TUNE = {"timeout": 4, "field_settle": 120, "field_settle_big": 300, "sim_kbps": 0, "sim_delay_ms": 0,
+DEFAULT_TUNE = {"timeout": 4, "hold": 0, "field_settle": 120, "field_settle_big": 300, "sim_kbps": 0, "sim_delay_ms": 0,
                 "sim_loss": 0, "join_pad_kb": 0, "save_slow_ms": 0, "bundles": True, "hold_reports": False, "carrots_unreadable": False,
                 "skip_intro": True, "lang": "en"}
 GAMEPLAY = ("coin_multiplier", "price_multiplier", "tool_damage", "creature_toughness", "player_speed", "robot_speed")  # the host's count for everyone

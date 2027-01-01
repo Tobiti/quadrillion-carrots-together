@@ -68,7 +68,8 @@ internal static partial class Session
 
     private static bool InFriendsWorld => SteamMode && SavesApart && _clientWorld && !_opening && _moved == null && Sync.WorldOf.Length > 0 && Sync.CanSave;
 
-    /// <summary>The host of this world is gone, and allowed this player to go on with it.</summary>
+    /// <summary>The host of this world is gone, and allowed this player to go on with it. Lost is also one who is only away so far
+    /// (Net.HoldMs): after a crash nobody has to wait until that is over.</summary>
     public static bool CanGoOn => _carried.Length == 0 && Net is null or { IsHost: false, Lost: true } && State is Phase.Idle or Phase.Client && InFriendsWorld && OwnKnown;
 
     /// <summary>The world that is played here is one of the player's own, as a friend went on with it: it can go back to its place.</summary>
@@ -334,7 +335,7 @@ internal static unsafe partial class Sync
         }
         foreach (var peer in net.Peers.Values)
         {
-            if (!peer.HasWorld) continue;
+            if (!peer.HasWorld || peer.Away) continue; // away: they get the newest once they are back
             if (!may && peer.Shared.Count > 0) // the host changed their mind
             {
                 peer.Shared.Clear();

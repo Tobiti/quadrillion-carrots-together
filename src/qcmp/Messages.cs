@@ -1,5 +1,6 @@
 using static Qcmp.Way;
 using static Qcmp.Joining;
+using static Qcmp.Gap;
 using static Qcmp.Twice;
 using static Qcmp.Part;
 
@@ -51,6 +52,23 @@ internal enum Joining : byte
     Hold,
     /// <summary>It is over by then.</summary>
     Drop,
+}
+
+/// <summary>What becomes of it when the connection of whoever says or hears it is away for longer than Net.TimeoutMs, and then goes on
+/// in the same world (Net.HoldMs). It comes up to two minutes late then, after all that the same player said before, and the others have
+/// played on meanwhile: they may have done the same, or the opposite.</summary>
+internal enum Gap : byte
+{
+    /// <summary>It is right whenever it comes: it adds up, or doing it again changes nothing, or whoever applies it sees to it that
+    /// only one of two counts (the column Twice, the host's list of who took what).</summary>
+    CatchUp,
+    /// <summary>The last one counts. The host says it back, so that it is the last one for whoever was away as well.</summary>
+    SayBack,
+    /// <summary>It was good for that moment only, like a noise, or is about something that only moves in the host's world and stood
+    /// still here. It isn't kept for someone who is away.</summary>
+    Skip,
+    /// <summary>It can't be made up for: then the connection is given up, and the world is loaded again.</summary>
+    Reload,
 }
 
 /// <summary>What is done about two players who did it at the same moment, each before they heard of the other.</summary>
@@ -116,120 +134,118 @@ internal enum Part : byte
 }
 
 /// <summary>A line of the tables below. No column has a default, so that a new message can't forget one.</summary>
-internal sealed record Message(byte Number, Way Way, Joining Joining, Twice Twice, By By, Part[] Layout)
+internal sealed record Message(byte Number, Way Way, Joining Joining, Gap Gap, Twice Twice, By By, Part[] Layout)
 {
-    public Message(Ev kind, Way way, Joining joining, Twice twice, By by, Part[] layout) : this((byte)kind, way, joining, twice, by, layout) { }
+    public Message(Ev kind, Way way, Joining joining, Gap gap, Twice twice, By by, Part[] layout) : this((byte)kind, way, joining, gap, twice, by, layout) { }
     /// <summary>A stream waits for nobody, the next one is on its way.</summary>
-    public Message(StreamKind kind, Way way, By by, Part[] layout) : this((byte)kind, way, Drop, No, by, layout) { }
+    public Message(StreamKind kind, Way way, By by, Part[] layout) : this((byte)kind, way, Drop, Skip, No, by, layout) { }
 }
 
 /// <summary>
 /// All that the games say to each other, and everything that has to be known about each of them. A new message needs its line here and
 /// a case in the file that applies it; harness/guardcheck finds what is missing. No game calls in here.
-/// Should a connection that broke ever go on in the same world, one more column has to say what becomes of each that was said in between:
-/// made up for, or left out.
 /// </summary>
 internal static class Messages
 {
     public static readonly Message[] Events =
     [
         // the wallet, fields and carrots
-        new(Ev.CoinsDelta, Everyone, Hold, No, By.Sync, [F32]),
-        new(Ev.FieldCollect, Everyone, Hold, No, By.Sync, [Field, Some]),
-        new(Ev.CarrotDug, Everyone, Hold, No, By.Sync, [Text, Carrot, Field, UpTo3]),
-        new(Ev.CarrotBlast, Everyone, Hold, No, By.Flight, [Text, Place, Blast, Triple, Damage]),
-        new(Ev.Explosion, Everyone, Drop, No, By.Flight, [Place, Triple, Blast, U8]), // only its flash and bang: what it digs up is a CarrotBlast
-        new(Ev.CarrotMoved, Everyone, Hold, No, By.Flight, [Text, Carrot, Pose]),
-        new(Ev.CarrotTaken, Everyone, Hold, Own, By.Taken, [Text, Carrot, Field, NotNegative]),
-        new(Ev.CarrotLate, FromHost, Hold, No, By.Taken, [I32, Field]),
-        new(Ev.CarrotUnsold, Everyone, Hold, No, By.Taken, [Field, Some]),
+        new(Ev.CoinsDelta, Everyone, Hold, CatchUp, No, By.Sync, [F32]),
+        new(Ev.FieldCollect, Everyone, Hold, CatchUp, No, By.Sync, [Field, Some]),
+        new(Ev.CarrotDug, Everyone, Hold, CatchUp, No, By.Sync, [Text, Carrot, Field, UpTo3]),
+        new(Ev.CarrotBlast, Everyone, Hold, CatchUp, No, By.Flight, [Text, Place, Blast, Triple, Damage]),
+        new(Ev.Explosion, Everyone, Drop, Skip, No, By.Flight, [Place, Triple, Blast, U8]), // only its flash and bang: what it digs up is a CarrotBlast
+        new(Ev.CarrotMoved, Everyone, Hold, CatchUp, No, By.Flight, [Text, Carrot, Pose]),
+        new(Ev.CarrotTaken, Everyone, Hold, CatchUp, Own, By.Taken, [Text, Carrot, Field, NotNegative]),
+        new(Ev.CarrotLate, FromHost, Hold, CatchUp, No, By.Taken, [I32, Field]),
+        new(Ev.CarrotUnsold, Everyone, Hold, CatchUp, No, By.Taken, [Field, Some]),
 
         // the carrot check: what was asked about another world needs no answer
-        new(Ev.CarrotAsk, ToHost, Drop, No, By.CarrotCheck, [Text, I32, I32, Hashes]),
-        new(Ev.CarrotNews, FromHost, Drop, No, By.CarrotCheck, [Text, Hashes]),
-        new(Ev.CarrotBlock, FromHost, Drop, No, By.CarrotCheck, [Text, Block, I32, Bits, Bits, Bits]),
-        new(Ev.CarrotWant, ToHost, Drop, No, By.CarrotCheck, [Text, TimesU16, I32]),
-        new(Ev.CarrotRestore, FromHost, Drop, No, By.CarrotCheck, [Text, Carrot, Pose]),
+        new(Ev.CarrotAsk, ToHost, Drop, CatchUp, No, By.CarrotCheck, [Text, I32, I32, Hashes]),
+        new(Ev.CarrotNews, FromHost, Drop, CatchUp, No, By.CarrotCheck, [Text, Hashes]),
+        new(Ev.CarrotBlock, FromHost, Drop, CatchUp, No, By.CarrotCheck, [Text, Block, I32, Bits, Bits, Bits]),
+        new(Ev.CarrotWant, ToHost, Drop, CatchUp, No, By.CarrotCheck, [Text, TimesU16, I32]),
+        new(Ev.CarrotRestore, FromHost, Drop, CatchUp, No, By.CarrotCheck, [Text, Carrot, Pose]),
 
         // joining, and what each player has
-        new(Ev.WorldRequest, ToHost, Now, No, By.Join, [Text]),
-        new(Ev.WorldSnapshot, FromHost, Now, No, By.Join, []),
-        new(Ev.WorldPad, FromHost, Now, No, By.Join, [Rest]),
-        new(Ev.WorldChunk, FromHost, Now, No, By.Join, [Size, Rest]),
-        new(Ev.WorldDone, FromHost, Now, No, By.Join, [Size, I32]),
-        new(Ev.InvReport, ToHost, Now, No, By.Players, [Rest]),
-        new(Ev.InvAssign, FromHost, Now, No, By.Players, [Text, Rest]),
-        new(Ev.InvShare, FromHost, Hold, No, By.Players, [Text, Text, Rest]), // newer than the world, and forgotten when it loads
+        new(Ev.WorldRequest, ToHost, Now, Reload, No, By.Join, [Text]),
+        new(Ev.WorldSnapshot, FromHost, Now, Reload, No, By.Join, []),
+        new(Ev.WorldPad, FromHost, Now, Reload, No, By.Join, [Rest]),
+        new(Ev.WorldChunk, FromHost, Now, Reload, No, By.Join, [Size, Rest]),
+        new(Ev.WorldDone, FromHost, Now, Reload, No, By.Join, [Size, I32]),
+        new(Ev.InvReport, ToHost, Now, CatchUp, No, By.Players, [Rest]),
+        new(Ev.InvAssign, FromHost, Now, Reload, No, By.Players, [Text, Rest]),
+        new(Ev.InvShare, FromHost, Hold, CatchUp, No, By.Players, [Text, Text, Rest]), // newer than the world, and forgotten when it loads
 
         // things of the world, each by the id it has in the save
-        new(Ev.GateUnlocked, Everyone, Hold, PaysKey, By.World, [Text]),
-        new(Ev.ChestOpened, Everyone, Hold, GetsCoins, By.World, [Text]),
-        new(Ev.FieldKeyClaimed, Everyone, Hold, GetsKey, By.World, [Text]),
-        new(Ev.LooseKeyTaken, Everyone, Hold, No, By.World, [Place]),
-        new(Ev.ToolUnlocked, Everyone, Hold, PaysCoins, By.World, [I32]),
-        new(Ev.UpgradeUnlocked, Everyone, Hold, PaysUltimate, By.World, [Text, Level]),
-        new(Ev.DoorState, Everyone, Hold, No, By.Interactables, [Text, U8, Rotation]),
-        new(Ev.HingeDoorState, Everyone, Hold, No, By.Interactables, [Text, U8, F32]),
-        new(Ev.CoinPileTaken, Everyone, Hold, GetsCoins, By.Interactables, [Text]),
-        new(Ev.SellPointUnlocked, Everyone, Hold, PaysCoins, By.Interactables, [Text]),
-        new(Ev.TeleportStoneActivated, Everyone, Hold, PaysMandragora, By.Interactables, [Text]),
-        new(Ev.ChainStoneActivated, Everyone, Hold, PaysMandragora, By.Interactables, [Text]),
-        new(Ev.RabbitHoleFed, Everyone, Hold, PaysMandragora, By.Interactables, [Text, Some]),
-        new(Ev.GreatGateOpened, Everyone, Hold, No, By.Interactables, [Text]),
-        new(Ev.SafeOpened, Everyone, Hold, No, By.Interactables, [Text]),
-        new(Ev.Objective, Everyone, Hold, No, By.Objectives, [Text, TimesU8, Text, Some]),
-        new(Ev.PickedUp, Everyone, Hold, No, By.Objectives, [U8, Text]),
-        new(Ev.ZoneUnlocked, Everyone, Hold, No, By.Objectives, [Text, F32]),
-        new(Ev.PropPulled, Everyone, Hold, GetsCoins, By.Objectives, [Text, NotNegative, U8]),
-        new(Ev.RaftReleased, Everyone, Hold, No, By.Expansion, [Text]),
-        new(Ev.BridgePopped, Everyone, Hold, No, By.Expansion, [Text, U8]),
-        new(Ev.TargetShattered, Everyone, Hold, No, By.Expansion, [Text]),
-        new(Ev.WildCarrotWoke, Everyone, Hold, No, By.Expansion, [Text, Self, Place, Text]),
-        new(Ev.WildCarrotGone, Everyone, Hold, No, By.Expansion, [Text, U8]),
-        new(Ev.ElevatorCall, ToHost, Hold, No, By.Elevators, [I32, U8, U8]),
-        new(Ev.HatchOpened, Everyone, Hold, No, By.Elevators, [Text]),
-        new(Ev.BeaconPlaced, Everyone, Hold, Own, By.Beacons, [Place]),
+        new(Ev.GateUnlocked, Everyone, Hold, CatchUp, PaysKey, By.World, [Text]),
+        new(Ev.ChestOpened, Everyone, Hold, CatchUp, GetsCoins, By.World, [Text]),
+        new(Ev.FieldKeyClaimed, Everyone, Hold, CatchUp, GetsKey, By.World, [Text]),
+        new(Ev.LooseKeyTaken, Everyone, Hold, CatchUp, No, By.World, [Place]),
+        new(Ev.ToolUnlocked, Everyone, Hold, CatchUp, PaysCoins, By.World, [I32]),
+        new(Ev.UpgradeUnlocked, Everyone, Hold, CatchUp, PaysUltimate, By.World, [Text, Level]),
+        new(Ev.DoorState, Everyone, Hold, SayBack, No, By.Interactables, [Text, U8, Rotation]),
+        new(Ev.HingeDoorState, Everyone, Hold, SayBack, No, By.Interactables, [Text, U8, F32]),
+        new(Ev.CoinPileTaken, Everyone, Hold, CatchUp, GetsCoins, By.Interactables, [Text]),
+        new(Ev.SellPointUnlocked, Everyone, Hold, CatchUp, PaysCoins, By.Interactables, [Text]),
+        new(Ev.TeleportStoneActivated, Everyone, Hold, CatchUp, PaysMandragora, By.Interactables, [Text]),
+        new(Ev.ChainStoneActivated, Everyone, Hold, CatchUp, PaysMandragora, By.Interactables, [Text]),
+        new(Ev.RabbitHoleFed, Everyone, Hold, CatchUp, PaysMandragora, By.Interactables, [Text, Some]),
+        new(Ev.GreatGateOpened, Everyone, Hold, CatchUp, No, By.Interactables, [Text]),
+        new(Ev.SafeOpened, Everyone, Hold, CatchUp, No, By.Interactables, [Text]),
+        new(Ev.Objective, Everyone, Hold, CatchUp, No, By.Objectives, [Text, TimesU8, Text, Some]),
+        new(Ev.PickedUp, Everyone, Hold, CatchUp, No, By.Objectives, [U8, Text]),
+        new(Ev.ZoneUnlocked, Everyone, Hold, CatchUp, No, By.Objectives, [Text, F32]),
+        new(Ev.PropPulled, Everyone, Hold, CatchUp, GetsCoins, By.Objectives, [Text, NotNegative, U8]),
+        new(Ev.RaftReleased, Everyone, Hold, CatchUp, No, By.Expansion, [Text]),
+        new(Ev.BridgePopped, Everyone, Hold, CatchUp, No, By.Expansion, [Text, U8]),
+        new(Ev.TargetShattered, Everyone, Hold, CatchUp, No, By.Expansion, [Text]),
+        new(Ev.WildCarrotWoke, Everyone, Hold, CatchUp, No, By.Expansion, [Text, Self, Place, Text]),
+        new(Ev.WildCarrotGone, Everyone, Hold, CatchUp, No, By.Expansion, [Text, U8]),
+        new(Ev.ElevatorCall, ToHost, Hold, Skip, No, By.Elevators, [I32, U8, U8]),
+        new(Ev.HatchOpened, Everyone, Hold, CatchUp, No, By.Elevators, [Text]),
+        new(Ev.BeaconPlaced, Everyone, Hold, CatchUp, Own, By.Beacons, [Place]),
 
         // the boss: the host runs it. Blows and noises of a fight are over after loading; the next stream shows where it is.
-        new(Ev.BossField, FromHost, Hold, No, By.Boss, [Field, Change]),
-        new(Ev.BossHit, ToHost, Hold, No, By.Boss, [Positive, U8, Triple, Triple]),
-        new(Ev.BossWave, FromHost, Drop, No, By.Boss, [Triple, Triple, F32, F32, I32, F32, F32, F32]),
-        new(Ev.BossEffect, FromHost, Drop, No, By.Boss, [U8, Place, F32, F32]),
-        new(Ev.BossCarrotOut, FromHost, Drop, No, By.Boss, [I32, BossCarrot]),
-        new(Ev.BossCarrotEnded, Everyone, Drop, No, By.Boss, [I32, U8]),
+        new(Ev.BossField, FromHost, Hold, CatchUp, No, By.Boss, [Field, Change]),
+        new(Ev.BossHit, ToHost, Hold, Skip, No, By.Boss, [Positive, U8, Triple, Triple]),
+        new(Ev.BossWave, FromHost, Drop, Skip, No, By.Boss, [Triple, Triple, F32, F32, I32, F32, F32, F32]),
+        new(Ev.BossEffect, FromHost, Drop, Skip, No, By.Boss, [U8, Place, F32, F32]),
+        new(Ev.BossCarrotOut, FromHost, Drop, Skip, No, By.Boss, [I32, BossCarrot]),
+        new(Ev.BossCarrotEnded, Everyone, Drop, CatchUp, No, By.Boss, [I32, U8]),
 
         // its carrots for everyone: players say what they picked up or moved, the host decides
-        new(Ev.LootShare, FromHost, Hold, No, By.Loot, [Text, TimesU16, Loot, Pose, Flight]),
-        new(Ev.LootAsk, ToHost, Hold, No, By.Loot, []),
-        new(Ev.LootTaken, ViaHost, Hold, Own, By.Loot, [TimesU16, Loot, Field]),
-        new(Ev.LootMoved, ViaHost, Hold, Own, By.Loot, [TimesU16, Loot, Pose]),
+        new(Ev.LootShare, FromHost, Hold, CatchUp, No, By.Loot, [Text, TimesU16, Loot, Pose, Flight]),
+        new(Ev.LootAsk, ToHost, Hold, CatchUp, No, By.Loot, []),
+        new(Ev.LootTaken, ViaHost, Hold, CatchUp, Own, By.Loot, [TimesU16, Loot, Field]),
+        new(Ev.LootMoved, ViaHost, Hold, CatchUp, Own, By.Loot, [TimesU16, Loot, Pose]),
 
         // boxes: everyone claims them for themselves only
-        new(Ev.BoxSpawn, Everyone, Hold, No, By.Boxes, [OwnBox, Place, Rotation, Amount, Amounts]),
-        new(Ev.BoxDespawn, Everyone, Hold, Own, By.Boxes, [I32, U8]),
-        new(Ev.BoxOwner, Everyone, Hold, Own, By.Boxes, [I32, Self, Amount, Amounts, U8]),
-        new(Ev.BoxTable, FromHost, Hold, No, By.Boxes, [TimesU16, I32, U8, Place]),
+        new(Ev.BoxSpawn, Everyone, Hold, CatchUp, No, By.Boxes, [OwnBox, Place, Rotation, Amount, Amounts]),
+        new(Ev.BoxDespawn, Everyone, Hold, CatchUp, Own, By.Boxes, [I32, U8]),
+        new(Ev.BoxOwner, Everyone, Hold, CatchUp, Own, By.Boxes, [I32, Self, Amount, Amounts, U8]),
+        new(Ev.BoxTable, FromHost, Hold, Reload, No, By.Boxes, [TimesU16, I32, U8, Place]),
 
         // creatures and robots; the host also says who carries what to someone who joins
-        new(Ev.MandraDamage, ToHost, Hold, No, By.Creatures, [Text, Damage, U8]),
-        new(Ev.MandraCaught, Everyone, Hold, Own, By.Creatures, [Text]),
-        new(Ev.RobotPurchased, Everyone, Hold, PaysCoins, By.Robots, [Text]),
-        new(Ev.RobotCarry, Everyone, Hold, Own, By.Robots, [Text, SelfOrHost]),
-        new(Ev.RobotRelease, Everyone, Hold, No, By.Robots, [Text, Place, Rotation]),
+        new(Ev.MandraDamage, ToHost, Hold, Skip, No, By.Creatures, [Text, Damage, U8]),
+        new(Ev.MandraCaught, Everyone, Hold, CatchUp, Own, By.Creatures, [Text]),
+        new(Ev.RobotPurchased, Everyone, Hold, CatchUp, PaysCoins, By.Robots, [Text]),
+        new(Ev.RobotCarry, Everyone, Hold, CatchUp, Own, By.Robots, [Text, SelfOrHost]),
+        new(Ev.RobotRelease, Everyone, Hold, CatchUp, No, By.Robots, [Text, Place, Rotation]),
 
         // propellers: players ask, the host answers, and everyone puts down their own
-        new(Ev.PropTakeAsk, ToHost, Hold, Own, By.Propellers, [I32, Self]),
-        new(Ev.PropTaken, FromHost, Hold, No, By.Propellers, [I32, U8]),
-        new(Ev.PropPlaced, Everyone, Hold, No, By.Propellers, [I32, Self, Place]),
-        new(Ev.PropInstallAsk, ToHost, Hold, Own, By.Propellers, [Text, I32, Self]),
-        new(Ev.PropInstalled, FromHost, Hold, No, By.Propellers, [Text, I32, U8]),
-        new(Ev.PropRefused, FromHost, Hold, No, By.Propellers, [I32, U8, U8]),
+        new(Ev.PropTakeAsk, ToHost, Hold, Skip, Own, By.Propellers, [I32, Self]),
+        new(Ev.PropTaken, FromHost, Hold, CatchUp, No, By.Propellers, [I32, U8]),
+        new(Ev.PropPlaced, Everyone, Hold, CatchUp, No, By.Propellers, [I32, Self, Place]),
+        new(Ev.PropInstallAsk, ToHost, Hold, Skip, Own, By.Propellers, [Text, I32, Self]),
+        new(Ev.PropInstalled, FromHost, Hold, CatchUp, No, By.Propellers, [Text, I32, U8]),
+        new(Ev.PropRefused, FromHost, Hold, CatchUp, No, By.Propellers, [I32, U8, U8]),
 
         // between the players, and the mods
-        new(Ev.Chat, Everyone, Now, No, By.Chat, [Text]),
-        new(Ev.Tweaks, ViaHost, Now, No, By.Tweaks, [Rest]),
-        new(Ev.Emotes, ViaHost, Now, No, By.EmoteNode, [Rest]),
-        new(Ev.Mods, ViaHost, Now, No, By.ModsTalk, [Rest]),
+        new(Ev.Chat, Everyone, Now, CatchUp, No, By.Chat, [Text]),
+        new(Ev.Tweaks, ViaHost, Now, CatchUp, No, By.Tweaks, [Rest]),
+        new(Ev.Emotes, ViaHost, Now, CatchUp, No, By.EmoteNode, [Rest]),
+        new(Ev.Mods, ViaHost, Now, CatchUp, No, By.ModsTalk, [Rest]),
     ];
 
     public static readonly Message[] Streams =

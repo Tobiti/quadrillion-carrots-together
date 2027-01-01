@@ -211,7 +211,7 @@ internal static partial class Session
     private static void IpTick()
     {
         if (!IpSession || Net == null || State != Phase.Client) return;
-        if (Net.Connected)
+        if (Net.InTouch)
         {
             LastError = "";
             _ipJoinStartMs = 0;
@@ -397,13 +397,14 @@ internal static partial class Session
         long now = Environment.TickCount64;
         if (Net != null && State == Phase.Client)
         {
-            if (Net.Connected) LastError = "";
+            if (Net.InTouch) LastError = "";
             else if (HostSteamId != 0)
                 LastError = Net.Lost ? Trf($"Lost the connection to {HostName}. Reconnecting...") : Trf($"Can't reach {HostName}. Still trying...");
             // The host stopped hosting or quit: it said goodbye, or it isn't in the lobby any more (Steam would
-            // otherwise hand the lobby to one of us, and friends would try to join a player who isn't hosting).
+            // otherwise hand the lobby to one of us, and friends would try to join a player who isn't hosting). One who was only away
+            // for a while can be missing there too: as long as we hear them they are there.
             bool gone = Net.HostLeft;
-            if (!gone && now - _lastHostCheckMs > 2000)
+            if (!gone && Net.HostSilentMs > 5000 && now - _lastHostCheckMs > 2000)
             {
                 _lastHostCheckMs = now;
                 try { var m = Lobby != 0 ? Steam.LobbyMembers(Lobby) : []; gone = m.Count > 0 && !m.Contains(HostSteamId); }
@@ -440,7 +441,8 @@ internal static partial class Session
         Steam.SetLobbyData(lobby, "host_id", Steam.MySteamId.ToString());
         Steam.SetRichPresence("connect", $"+connect_lobby {lobby}");
         Steam.SetRichPresence("status", Tr("Hosting a multiplayer game"));
-        var t = new SteamTransport { Allow = who => Lobby != 0 && Steam.LobbyMembers(Lobby).Contains(who) };
+        // Steam takes whoever loses the connection out of the lobby, but here their place may still be kept.
+        var t = new SteamTransport { Allow = who => Lobby != 0 && (Steam.LobbyMembers(Lobby).Contains(who) || Net?.Has(who) == true) };
         Start(new Net(t, true, 0, MyName));
         State = Phase.Hosting;
         HostSteamId = Steam.MySteamId;

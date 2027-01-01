@@ -8,7 +8,7 @@ import shutil
 import time
 
 import qc
-from tests import (_carrots_converge, _check, _converge, _in_gameplay, _inv, _joined, _log, _mp, _new_game, _stand_up, _to_menu, _wait, _world,
+from tests import (_carrots_converge, _check, _converge, _in_gameplay, _inv, _joined, _log, _mp, _new_game, _stand_up, _to_menu, _tune, _wait, _world,
                    restart_one_of_three, three_games)
 
 
@@ -56,6 +56,7 @@ def test_carryon(keep: bool = False) -> bool:
             for p in (folder / "Game").glob("qcmp-players-*.json"):  # of the worlds of earlier tests
                 p.unlink()
             steam(ctl)
+            _tune(ctl, hold=120)  # as players have it: after a crash the host's place is kept for a while
 
         # 1. The first friend has a world of their own. The host doesn't allow anything yet.
         _new_game(a, "first")
@@ -88,6 +89,7 @@ def test_carryon(keep: bool = False) -> bool:
         hp.wait(20)
         last = game(saves[0])
         ok &= _check(bool(_wait(lambda: _mp(a)["can_go_on"] and _mp(b)["can_go_on"], 30)) and not _mp(a)["can_go_home"], "the host is gone: both friends may go on")
+        ok &= _check(a.call("state")["net"]["away"], "and needn't wait until the host is given up")
         a.call("mp_go_on")
         ok &= _check(settled(a) and _mp(a)["phase"] == "Hosting" and _in_gameplay(a.call("state")), f"the first one hosts it, without leaving the world ({_mp(a)['error']})")
         folders = below(saves[1] / "friends-worlds")
