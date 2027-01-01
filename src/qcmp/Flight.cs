@@ -26,7 +26,7 @@ internal static unsafe partial class Sync
     private static void InitFlight()
     {
         _cmbInteractableOff = Il2Cpp.ListField(_cmbClass, "_interactableCarrots");
-        _cmbPendingExplOff = Il2Cpp.ListField(_cmbClass, "_pendingExplosionCarrots");
+        _cmbPendingExplOff = Il2Cpp.ListField(_cmbClass, "_pendingExplosionCarrots", structs: true);
         _cmbNextPendingOff = Il2Cpp.FieldOffset(_cmbClass, "_nextPendingExplosionCarrot");
         (_pendingPidOff, _pendingSize) = Il2Cpp.StructField(Il2Cpp.Nested(_cmbClass, "PendingExplosionCarrot"), "PersistentId");
         _removeCarrotAt = Il2Cpp.Method(_cmbClass, "RemoveCarrotAt", 5);

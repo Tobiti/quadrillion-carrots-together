@@ -38,8 +38,7 @@ static unsafe class Lists
     }
 
     /// <summary>A new one of what this field holds.</summary>
-    private static nint MakeFor(string klass, string field) => Make(((delegate* unmanaged<nint, nint>)Il2Cpp.Export("il2cpp_class_from_type"))(
-        ((delegate* unmanaged<nint, nint>)Il2Cpp.Export("il2cpp_field_get_type"))(Il2Cpp.Field(Class(klass), field))));
+    private static nint MakeFor(string klass, string field) => Make(Il2Cpp.Held(Class(klass), field));
 
     private static nint Do(nint o, string method, params ReadOnlySpan<nint> with) => Il2Cpp.Invoke(Il2Cpp.Method(Il2Cpp.ObjectClass(o), method, with.Length), o, with);
 
@@ -130,6 +129,8 @@ static unsafe class Lists
         No("as a List", () => Il2Cpp.ListField(Class("TutorialProgress"), "Counts"));
         No("a HashSet as a List", () => Il2Cpp.ListField(Class("TutorialProgress"), "UnlockedGateIds"));
         No("a number as a List", () => Il2Cpp.ListField(Class("TutorialProgress"), "CarrotsCollected"));
+        No("a List of structs as one of objects", () => Il2Cpp.ListField(Class("CarrotManagerBurst"), "_pendingExplosionCarrots"));
+        No("a List of objects as one of structs", () => Il2Cpp.ListField(Class("CarrotManagerBurst"), "_interactableCarrots", structs: true));
         No("a NativeList of fractions as one of whole numbers", () => Il2Cpp.NativeListField<int>(chunk, "Scale"));
         No("a NativeList of rotations as one of points", () => Il2Cpp.NativeListField<System.Numerics.Vector3>(chunk, "Rotation"));
         No("a NativeArray as a NativeList", () => Il2Cpp.NativeListField<int>(chunk, "RetainedRenderCount"));
