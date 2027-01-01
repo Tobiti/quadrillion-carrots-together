@@ -2,18 +2,21 @@ using System.Reflection; using System.Runtime.InteropServices; using System.Runt
 unsafe static class X{
  [DllImport("kernel32",CharSet=CharSet.Unicode)] static extern nint LoadLibraryExW(string p,nint f,uint fl);
  [DllImport("kernel32")] static extern nint GetProcAddress(nint m,[MarshalAs(UnmanagedType.LPStr)]string n);
- static List<nint> T=new();
- [UnmanagedCallersOnly] static int Create(nint t,nint d,nint* o){*o=t;T.Add(t);return 0;} [UnmanagedCallersOnly] static int Ok(nint t)=>0;
+ static bool _bad; public static void Say(bool ok,string what){ Console.WriteLine((ok?"ok   ":"FAIL ")+what); Console.Out.Flush(); _bad|=!ok; }
+ static List<nint> T=new(); static List<(nint Target,nint Detour)> Made=new();
+ [UnmanagedCallersOnly] static int Create(nint t,nint d,nint* o){*o=t;T.Add(t);Made.Add((t,d));return 0;} [UnmanagedCallersOnly] static int Ok(nint t)=>0;
  static void Main(string[] a){ var g=a[0]; var M=LoadLibraryExW(g+"\\GameAssembly.dll",0,8); nint U(string s)=>Marshal.StringToCoTaskMemUTF8(s);
   ((delegate* unmanaged<nint,void>)GetProcAddress(M,"il2cpp_set_data_dir"))(U(g+"\\Quadrillion_Carrots_Data\\il2cpp_data")); ((delegate* unmanaged<nint,int>)GetProcAddress(M,"il2cpp_init"))(U("x"));
   var A=Assembly.LoadFrom(a[1]); var BF=BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic; Type Q(string n)=>A.GetType("Qcmp."+n)!;
   var apiT=Q("HostApi"); object api=Activator.CreateInstance(apiT)!; var h=GCHandle.Alloc(new byte[64],GCHandleType.Pinned);
   nint* raw=(nint*)h.AddrOfPinnedObject(); raw[0]=1; raw[1]=(nint)(delegate* unmanaged<nint,nint,nint*,int>)&Create; for(int i=2;i<5;i++) raw[i]=(nint)(delegate* unmanaged<nint,int>)&Ok;
   Q("Hooks").GetField("Api",BF)!.SetValue(null,Marshal.PtrToStructure((nint)raw,apiT));
-  void Run(Type t,MethodInfo m,object?[] p){ int k=T.Count; try{ m.Invoke(null,p); Console.WriteLine($"ok   {t.Name}.{m.Name} hooks+{T.Count-k}"); }catch(Exception e){ var x=e.InnerException??e; Console.WriteLine($"FAIL {t.Name}.{m.Name}: {x.GetType().Name} {x.Message}"); } Console.Out.Flush(); }
+  bool Run(Type t,MethodInfo m,object?[] p){ int k=T.Count; try{ m.Invoke(null,p); Say(true,$"{t.Name}.{m.Name} hooks+{T.Count-k}"); return true; }catch(Exception e){ var x=e.InnerException??e; Say(false,$"{t.Name}.{m.Name}: {x.GetType().Name} {x.Message}"); return false; } }
   foreach(var n in new[]{"TryBind"}){var m=Q("Il2Cpp").GetMethod(n,BF); if(m!=null) Run(Q("Il2Cpp"),m,m.GetParameters().Length==0?[]:[M]);}
   Run(Q("Il2Cpp"),Q("Il2Cpp").GetMethod("LoadImages",BF)!,[]); Run(Q("Names"),Q("Names").GetMethod("Load",BF)!,[]); Run(Q("Unity"),Q("Unity").GetMethod("Init",BF)!,[]);
-  foreach(var tn in new[]{"Sync","Menu","Unity","Chat","ChatUi","Avatar","RemoteAvatar","Probe"}){ var t=Q(tn); if(t==null) continue; foreach(var m in t.GetMethods(BF).Where(m=>m.Name.StartsWith("Init")&&m.GetParameters().Length==0).OrderBy(m=>m.Name=="Init"?0:1)) Run(t,m,[]); }
+  foreach(var tn in new[]{"Sync","Menu","Unity","Chat","ChatUi","Avatar","RemoteAvatar","Probe","AvatarModel","Content","Controller","Intro","ModSounds","OwnBody","Pad"}){ var t=Q(tn); if(t==null) continue; foreach(var m in t.GetMethods(BF).Where(m=>m.Name.StartsWith("Init")&&m.GetParameters().Length==0).OrderBy(m=>m.Name=="Init"?0:1)) if(!Run(t,m,[])&&m.Name=="Init") break; } // the others build on that one
+  Kinds.Check(A,M,Made);
+  if(_bad) Environment.Exit(1); // the rest would only fail for the same reasons, or crash
   Objectives(Q);
   var names=new Dictionary<nint,string>(); { var im=(nint)((System.Collections.IDictionary)Q("Il2Cpp").GetField("Images",BF)!.GetValue(null)!)["Assembly-CSharp.dll"]!; for(nuint j=0;j<((delegate* unmanaged<nint,nuint>)GetProcAddress(M,"il2cpp_image_get_class_count"))(im);j++){var k=((delegate* unmanaged<nint,nuint,nint>)GetProcAddress(M,"il2cpp_image_get_class"))(im,j); nint it=0,mm; while((mm=((delegate* unmanaged<nint,nint*,nint>)GetProcAddress(M,"il2cpp_class_get_methods"))(k,&it))!=0) names[*(nint*)mm]=Marshal.PtrToStringUTF8(((delegate* unmanaged<nint,nint>)GetProcAddress(M,"il2cpp_class_get_name"))(k))+"."+Marshal.PtrToStringUTF8(((delegate* unmanaged<nint,nint>)GetProcAddress(M,"il2cpp_method_get_name"))(mm)); } } string Name(long t)=>names.GetValueOrDefault((nint)t,"?");
   int pe=*(int*)(M+60); int ns=*(short*)(M+pe+6),os=*(short*)(M+pe+20); byte* s0=(byte*)(M+pe+24+os); var set=new Dictionary<long,int>(); foreach(var t in T) set[t]=0;
@@ -23,12 +26,12 @@ unsafe static class X{
     for(int i=0;i<pr.Length;i++) if(pr[i]!=""||by[i].Count>0) Console.WriteLine($"option {o.GetValue(i)!.GetType().GetProperty("Key")!.GetValue(o.GetValue(i))}: {pr[i]} bypass: {string.Join(", ",by[i])}"); }
   if(a.Length>2) foreach(var spec in a[2].Split(',')){ var d=spec.LastIndexOf('.'); var k=(nint)Q("Il2Cpp").GetMethod("Class",BF)!.Invoke(null,["Assembly-CSharp",spec[..d],spec[(d+1)..]])!; Console.WriteLine("class "+spec); nint it=0,mm;
     while((mm=((delegate* unmanaged<nint,nint*,nint>)GetProcAddress(M,"il2cpp_class_get_methods"))(k,&it))!=0) Console.WriteLine("  "+Q("Sync").GetMethod("MethodName",BF)!.Invoke(null,[mm])+" "+Q("Sync").GetMethod("Signature",BF)!.Invoke(null,[mm])); }
-  Console.WriteLine("callers:"); foreach(var(t,c) in set) Console.WriteLine($"{Name(t)} {c}"); Console.Out.Flush(); Environment.Exit(0);
+  Console.WriteLine("callers:"); foreach(var(t,c) in set) Console.WriteLine($"{Name(t)} {c}"); Console.Out.Flush(); Environment.Exit(_bad?1:0);
  }
  // The game's own TutorialRun counts what a player does; what the others are told must leave them just as far, in any order.
  static void Objectives(Func<string,Type> Q){ var BF=BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic; var S=Q("Sync"); var I=Q("Il2Cpp");
   object? Call(Type t,string n,params object[] p)=>t.GetMethod(n,BF,p.Select(x=>x.GetType()).ToArray())!.Invoke(null,p); int Off(string f)=>(int)S.GetField(f,BF)!.GetValue(null)!; nint P(string f)=>(nint)S.GetField(f,BF)!.GetValue(null)!;
-  void Make(nint k,nint o){ nint wrong=0; ((delegate* unmanaged<nint,nint,nint,nint*,nint>)(nint)Call(I,"Proc","il2cpp_runtime_invoke")!)((nint)Call(I,"Method",k,".ctor",0)!,o,0,&wrong); if(wrong!=0) Console.WriteLine("FAIL a constructor threw"); }
+  void Make(nint k,nint o){ nint wrong=0; ((delegate* unmanaged<nint,nint,nint,nint*,nint>)(nint)Call(I,"Proc","il2cpp_runtime_invoke")!)((nint)Call(I,"Method",k,".ctor",0)!,o,0,&wrong); if(wrong!=0) Say(false,"a constructor threw"); }
   nint C(string n)=>(nint)Call(I,"Class","Assembly-CSharp","QuadrillionCarrots",n)!; nint New(string n,bool ctor=false){ var k=C(n); var o=(nint)Call(I,"New",k)!; Call(I,"Pin",o); if(ctor) Make(k,o); return o; }
   nint Text(string s){ var o=(nint)Call(I,"NewString",s)!; Call(I,"Pin",o); return o; }
   var newArray=(delegate* unmanaged<nint,nuint,nint>)(nint)Call(I,"Proc","il2cpp_array_new")!;
@@ -53,5 +56,5 @@ unsafe static class X{
   add.Invoke(null,[one,new List<(string,int)>{("carrots",int.MaxValue),("unknown",1)},""]); add.Invoke(null,[two,new List<(string,int)>{("carrots",1)},""]);
   string Show(nint run)=>string.Join(" ",steps.Select(x=>x.Id+"="+Count(run,x.Id)));
   bool ok=again.Count==0&&second.Count==1&&Show(one)==Show(two)&&steps.All(x=>Count(one,x.Id)==x.Target);
-  Console.WriteLine($"{(ok?"ok  ":"FAIL")} objectives of two players: {Show(one)} | {Show(two)}"); Console.Out.Flush();
+  Say(ok,$"objectives of two players: {Show(one)} | {Show(two)}");
  }}

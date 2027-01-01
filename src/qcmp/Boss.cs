@@ -13,7 +13,6 @@ namespace Qcmp;
 /// the game's own numbers stay as they are (they are also the carrots of its field, and end up in the save), each hit is
 /// divided instead, and the health bar shows the product.
 /// The carrots a hit knocks out of it have no id to share them by: they fall in the host's game, which gives them one (Loot.cs).
-/// The game's names here are the scrambled ones of build 27552034.
 /// shortcut: one boss per world, all this build has; give the stream the boss's save id if a second one appears.
 /// </summary>
 internal static unsafe partial class Sync
@@ -101,24 +100,24 @@ internal static unsafe partial class Sync
         _wsActiveBossOff = Il2Cpp.FieldOffset(_worldServiceClass, "<ActiveBoss>k__BackingField");
         _wsRespawnOff = Il2Cpp.FieldOffset(_worldServiceClass, "_respawnCancellation");
 
-        _bossMusic = Il2Cpp.Method(k, "drh", 1);
-        _bossRoarStep = Il2Cpp.Method(k, "dpy", 1);
-        _bossBeginPhase = Il2Cpp.Method(k, "dpt", 1);
-        _bossBeginRoar = Il2Cpp.Method(k, "dpx", 0);
-        _bossStun = Il2Cpp.Method(k, "dps", 0);
-        _bossDefeat = Il2Cpp.Method(k, "dpp", 0);
-        _bossChains = Il2Cpp.Method(k, "doh", 0);
-        _bossHide = Il2Cpp.Method(k, "dqm", 0);
-        _bossPushOut = Il2Cpp.Method(k, "doa", 1);
-        _bossBlocker = Il2Cpp.Method(k, "dnx", 1);
-        _bossStop = Il2Cpp.Method(k, "dri", 1); // ends its attacks and the fight's coroutine
-        _bossCanWalk = Il2Cpp.Method(k, "dnm", 0); // its agent is on, and on the navmesh
+        _bossMusic = Il2Cpp.Method(k, "SetMusic", 1);
+        _bossRoarStep = Il2Cpp.Method(k, "StepRoar", 1);
+        _bossBeginPhase = Il2Cpp.Method(k, "BeginPhase", 1);
+        _bossBeginRoar = Il2Cpp.Method(k, "BeginRoar", 0);
+        _bossStun = Il2Cpp.Method(k, "Stun", 0);
+        _bossDefeat = Il2Cpp.Method(k, "Defeat", 0);
+        _bossChains = Il2Cpp.Method(k, "ReleaseRestraints", 0);
+        _bossHide = Il2Cpp.Method(k, "Hide", 0);
+        _bossPushOut = Il2Cpp.Method(k, "PushOut", 1);
+        _bossBlocker = Il2Cpp.Method(k, "SetBlocker", 1);
+        _bossStop = Il2Cpp.Method(k, "StopFight", 1); // ends its attacks and the fight's coroutine
+        _bossCanWalk = Il2Cpp.Method(k, "CanWalk", 0); // its agent is on, and on the navmesh
         _bossFightOff = Il2Cpp.FieldOffset(k, "_fight");
-        _bossEndFight = Il2Cpp.Method(k, "drg", 1); // stops it, then the boss goes home, or waits where it is
-        _bossLand = Il2Cpp.Method(jump, "dth", 2);
+        _bossEndFight = Il2Cpp.Method(k, "EndFight", 1); // stops it, then the boss goes home, or waits where it is
+        _bossLand = Il2Cpp.Method(jump, "Land", 2);
         _bossCanBeHit = Il2Cpp.Method(k, "get_CanTakeDamage", 0);
-        _bossSimpleHit = Il2Cpp.Method(k, "wa", 1);
-        _playVfx = Il2Cpp.Method(_worldServiceClass, "bwi", 3);
+        _bossSimpleHit = Il2Cpp.Method(k, "ReceiveDamage", 1);
+        _playVfx = Il2Cpp.Method(_worldServiceClass, "PlayVfx", 3);
         var obj = Il2Cpp.Class("UnityEngine.CoreModule", "UnityEngine", "Object");
         _instantiateAt = Il2Cpp.Method(obj, "Instantiate", "UnityEngine.Object", "UnityEngine.Vector3", "UnityEngine.Quaternion", "UnityEngine.Transform");
         var particles = Il2Cpp.Class("UnityEngine.ParticleSystemModule", "UnityEngine", "ParticleSystem");
@@ -126,53 +125,53 @@ internal static unsafe partial class Sync
         _particlesStop = Il2Cpp.Method(particles, "Stop", 0);
 
         _bossUpdateOrig = Hooks.Install(Il2Cpp.Method(k, "Update", 0), (nint)(delegate* unmanaged<nint, nint, void>)&BossUpdateHook, "BossEncounter.Update");
-        _bossFightOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Nested(k, "<Fight>d__227"), "MoveNext", 0),
+        _bossFightOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Nested(k, "Fight"), "MoveNext", 0),
             (nint)(delegate* unmanaged<nint, nint, byte>)&BossFightHook, "BossEncounter.Fight");
-        _bossRecoverOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Nested(k, "<Recover>d__244"), "MoveNext", 0),
+        _bossRecoverOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Nested(k, "Recover"), "MoveNext", 0),
             (nint)(delegate* unmanaged<nint, nint, byte>)&BossRecoverHook, "BossEncounter.Recover");
-        _bossHealWalkOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Nested(k, "<MoveAndHeal>d__243"), "MoveNext", 0),
+        _bossHealWalkOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Nested(k, "MoveAndHeal"), "MoveNext", 0),
             (nint)(delegate* unmanaged<nint, nint, byte>)&BossHealWalkHook, "BossEncounter.MoveAndHeal");
-        _bossJumpDownOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Nested(k, "<JumpDownAndResume>d__254"), "MoveNext", 0),
+        _bossJumpDownOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Nested(k, "JumpDownAndResume"), "MoveNext", 0),
             (nint)(delegate* unmanaged<nint, nint, byte>)&BossJumpDownHook, "BossEncounter.JumpDownAndResume");
-        _bossLookOrig = Hooks.Install(Il2Cpp.Method(k, "dno", 0), (nint)(delegate* unmanaged<MaybeVec3*, nint, nint, MaybeVec3*>)&BossLookHook, "BossEncounter look target");
-        _bossInArena = Il2Cpp.Method(k, "dqp", 1);
+        _bossLookOrig = Hooks.Install(Il2Cpp.Method(k, "GetLookTarget", 0), (nint)(delegate* unmanaged<MaybeVec3*, nint, nint, MaybeVec3*>)&BossLookHook, "BossEncounter look target");
+        _bossInArena = Il2Cpp.Method(k, "IsPlayerInArena", 1);
         _bossInArenaOrig = Hooks.Install(_bossInArena, (nint)(delegate* unmanaged<nint, nint, nint, byte>)&BossInArenaHook, "BossEncounter player in arena");
-        _bossDamageOrig = Hooks.Install(Il2Cpp.Method(k, "dpn", 6),
+        _bossDamageOrig = Hooks.Install(Il2Cpp.Method(k, "TakeHit", 6),
             (nint)(delegate* unmanaged<nint, float, MaybeVec3*, Vec3*, byte, nint, float, nint, float>)&BossDamageHook, "BossEncounter damage");
-        _bossRaftHitOrig = Hooks.Install(Il2Cpp.Method(k, "dpl", 3),
+        _bossRaftHitOrig = Hooks.Install(Il2Cpp.Method(k, "TakeRaftHit", 3),
             (nint)(delegate* unmanaged<nint, float, nint, Vec3*, nint, float>)&BossRaftHitHook, "BossEncounter raft hit");
-        _bossRewardOrig = Hooks.Install(Il2Cpp.Method(k, "dqj", 1), (nint)(delegate* unmanaged<nint, nint, nint, void>)&BossRewardHook, "BossEncounter reward");
-        _bossAnimate = Il2Cpp.Method(k, "drd", 2);
+        _bossRewardOrig = Hooks.Install(Il2Cpp.Method(k, "ReleaseReward", 1), (nint)(delegate* unmanaged<nint, nint, nint, void>)&BossRewardHook, "BossEncounter reward");
+        _bossAnimate = Il2Cpp.Method(k, "Animate", 2);
         _bossAnimateOrig = Hooks.Install(_bossAnimate, (nint)(delegate* unmanaged<nint, int, float, nint, byte>)&BossAnimateHook, "BossEncounter animation");
-        _bossImpact = Il2Cpp.Method(k, "dqr", 3);
+        _bossImpact = Il2Cpp.Method(k, "PlayImpact", 3);
         _bossImpactOrig = Hooks.Install(_bossImpact, (nint)(delegate* unmanaged<nint, Vec3*, float, float, nint, void>)&BossImpactHook, "BossEncounter impact");
-        _bossSummonFx = Il2Cpp.Method(k, "dqs", 2);
+        _bossSummonFx = Il2Cpp.Method(k, "PlaySummonEffect", 2);
         _bossSummonFxOrig = Hooks.Install(_bossSummonFx, (nint)(delegate* unmanaged<nint, Vec3*, float, nint, void>)&BossSummonFxHook, "BossEncounter summon effect");
-        _bossThrowFx = Il2Cpp.Method(k, "dqt", 1);
+        _bossThrowFx = Il2Cpp.Method(k, "PlayThrowEffect", 1);
         _bossThrowFxOrig = Hooks.Install(_bossThrowFx, (nint)(delegate* unmanaged<nint, Vec3*, nint, void>)&BossThrowFxHook, "BossEncounter throw effect");
         var audio = Il2Cpp.Class(asm, ai, "BossEncounterAudio");
         _bossVoiceOffs = [Il2Cpp.FieldOffset(audio, "_throw"), Il2Cpp.FieldOffset(audio, "_summon"), Il2Cpp.FieldOffset(audio, "_heal")];
-        _bossIdleVoice = Il2Cpp.Method(audio, "drp", 0);
-        _bossPoofSound = Il2Cpp.Method(audio, "dru", 1);
+        _bossIdleVoice = Il2Cpp.Method(audio, "PlayIdle", 0);
+        _bossPoofSound = Il2Cpp.Method(audio, "PlayDefeatPoof", 1);
         _bossVoice = Il2Cpp.Method(audio, "Play", 3);
         _bossVoiceOrig = Hooks.Install(_bossVoice, (nint)(delegate* unmanaged<nint, nint, float, byte, nint, void>)&BossVoiceHook, "BossEncounterAudio.Play");
-        var waves = Il2Cpp.Class(asm, ai, "cw");
-        _bossWave = Il2Cpp.Method(waves, "dsk", 9);
+        var waves = Il2Cpp.Class(asm, ai, "BossShockwave");
+        _bossWave = Il2Cpp.Method(waves, "Strike", 9);
         _bossWaveOrig = Hooks.Install(_bossWave,
             (nint)(delegate* unmanaged<nint, Vec3*, Vec3*, float, float, int, float, float, float, nint, void>)&BossWaveHook, "boss shock wave");
-        _bossRing = Il2Cpp.Method(waves, "dsj", 3);
+        _bossRing = Il2Cpp.Method(waves, "PlayRing", 3);
         _bossRingOrig = Hooks.Install(_bossRing, (nint)(delegate* unmanaged<nint, Vec3*, float, nint, void>)&BossRingHook, "boss shock wave ring");
-        _throwCarrot = Il2Cpp.Method(_wildClass, "wd", 5);
+        _throwCarrot = Il2Cpp.Method(_wildClass, "Throw", 5);
         _throwCarrotOrig = Hooks.Install(_throwCarrot,
             (nint)(delegate* unmanaged<nint, Vec3*, Vec3*, float, float, int, nint, void>)&ThrowCarrotHook, "ExplosiveCarrot thrown");
-        _summonCarrot = Il2Cpp.Method(_wildClass, "wf", 2);
+        _summonCarrot = Il2Cpp.Method(_wildClass, "Summon", 2);
         _summonCarrotOrig = Hooks.Install(_summonCarrot, (nint)(delegate* unmanaged<nint, float, nint, nint, void>)&SummonCarrotHook, "ExplosiveCarrot summoned");
-        _chaseOrig = Hooks.Install(Il2Cpp.Method(_wildClass, "wn", 0), (nint)(delegate* unmanaged<MaybeVec3*, nint, nint, MaybeVec3*>)&ChaseHook, "ExplosiveCarrot chase target");
+        _chaseOrig = Hooks.Install(Il2Cpp.Method(_wildClass, "GetChaseTarget", 0), (nint)(delegate* unmanaged<MaybeVec3*, nint, nint, MaybeVec3*>)&ChaseHook, "ExplosiveCarrot chase target");
         _fieldRemovePulled = Il2Cpp.Method(_fieldClass, "RemovePulled", 1);
         _removePulledOrig = Hooks.Install(_fieldRemovePulled, (nint)(delegate* unmanaged<nint, int, nint, void>)&RemovePulledHook, "Field.RemovePulled");
-        _fieldBegun = Il2Cpp.Method(_fieldClass, "xg", 0); // RecordDamage: its carrots have started to come out
-        _robotBlastOrig = Hooks.Install(Il2Cpp.Method(_robotClass, "ebg", 1), (nint)(delegate* unmanaged<nint, Vec3*, nint, void>)&RobotBlastHook, "Robot knocked away");
-        _hudBossOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Class(asm, "QuadrillionCarrots.UI", "HUDScreen"), "dej", 0),
+        _fieldBegun = Il2Cpp.Method(_fieldClass, "RecordDamage", 0); // its carrots have started to come out
+        _robotBlastOrig = Hooks.Install(Il2Cpp.Method(_robotClass, "KnockAway", 1), (nint)(delegate* unmanaged<nint, Vec3*, nint, void>)&RobotBlastHook, "Robot knocked away");
+        _hudBossOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Class(asm, "QuadrillionCarrots.UI", "HUDScreen"), "UpdateBossHealth", 0),
             (nint)(delegate* unmanaged<nint, nint, void>)&HudBossHook, "HUDScreen boss health");
         var animator = Il2Cpp.Class("UnityEngine.AnimationModule", "UnityEngine", "Animator");
         _setFloat = Il2Cpp.Method(animator, "SetFloat", "System.Int32", "System.Single");

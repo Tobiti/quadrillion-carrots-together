@@ -8,7 +8,6 @@ namespace Qcmp;
 /// targets (the challenges) and the exploding carrots living in the fields. Whoever sets one off tells the others, and
 /// the game does the rest the same way everywhere: a raft's fall is the same for everyone, the last target gives
 /// everyone the golden grenade launcher. The boss is in Boss.cs.
-/// The game's names here are the scrambled ones of build 27552034: these classes are newer than the readable build.
 /// </summary>
 internal static unsafe partial class Sync
 {
@@ -29,19 +28,19 @@ internal static unsafe partial class Sync
         const string asm = "Assembly-CSharp", ns = "QuadrillionCarrots";
         _raftClass = Il2Cpp.Class(asm, ns, "FallingRaft");
         _raftReleasedOff = Il2Cpp.FieldOffset(_raftClass, "_released");
-        _raftRelease = Il2Cpp.Method(_raftClass, "wa", 1);
+        _raftRelease = Il2Cpp.Method(_raftClass, "ReceiveDamage", 1);
         _raftReleaseOrig = Hooks.Install(_raftRelease,
             (nint)(delegate* unmanaged<nint, float, nint, float>)&RaftReleaseHook, "FallingRaft hit");
         _bridgeClass = Il2Cpp.Class(asm, ns, "BalloonBridge");
         _bridgeLeftOff = Il2Cpp.FieldOffset(_bridgeClass, "_leftBalloon");
         _bridgeRightOff = Il2Cpp.FieldOffset(_bridgeClass, "_rightBalloon");
         _bridgePoppedOff = Il2Cpp.FieldOffset(_bridgeClass, "<PoppedEnds>k__BackingField");
-        _bridgePop = Il2Cpp.Method(_bridgeClass, "bbj", 1);
+        _bridgePop = Il2Cpp.Method(_bridgeClass, "PopBalloon", 1);
         _bridgePopOrig = Hooks.Install(_bridgePop,
             (nint)(delegate* unmanaged<nint, nint, nint, byte>)&BridgePopHook, "BalloonBridge balloon popped");
         _targetClass = Il2Cpp.Class(asm, ns, "ShatterableTarget");
         _targetShatteredOff = Il2Cpp.FieldOffset(_targetClass, "<IsShattered>k__BackingField");
-        _targetShatter = Il2Cpp.Method(_targetClass, "bkc", 1); // true: shattered now, false: restored from a save
+        _targetShatter = Il2Cpp.Method(_targetClass, "Shatter", 1); // true: shattered now, false: restored from a save
         _targetShatterOrig = Hooks.Install(_targetShatter,
             (nint)(delegate* unmanaged<nint, byte, nint, void>)&TargetShatterHook, "ShatterableTarget shattered");
         _wildClass = Il2Cpp.Class(asm, ns, "ExplosiveCarrot");
@@ -55,12 +54,12 @@ internal static unsafe partial class Sync
         _wildMaxChaseOff = Il2Cpp.FieldOffset(_wildClass, "_maxChaseDuration");
         _wildAgentOff = Il2Cpp.FieldOffset(_wildClass, "_agent");
         _wildSavePosOff = Il2Cpp.FieldOffset(Il2Cpp.Class(asm, ns, "ExplosiveCarrotSave"), "Position");
-        _activateWild = Il2Cpp.Method(_worldServiceClass, "bsc", 1);
-        _wildWake = Il2Cpp.Method(_wildClass, "wg", 0);
+        _activateWild = Il2Cpp.Method(_worldServiceClass, "ActivateExplosiveCarrot", 1);
+        _wildWake = Il2Cpp.Method(_wildClass, "WakeUp", 0);
         _wildWakeOrig = Hooks.Install(_wildWake, (nint)(delegate* unmanaged<nint, nint, void>)&WildWakeHook, "ExplosiveCarrot woken");
-        _wildDie = Il2Cpp.Method(_wildClass, "wl", 0);
+        _wildDie = Il2Cpp.Method(_wildClass, "Die", 0);
         _wildDieOrig = Hooks.Install(_wildDie, (nint)(delegate* unmanaged<nint, nint, void>)&WildDieHook, "ExplosiveCarrot killed");
-        _wildExplode = Il2Cpp.Method(_wildClass, "wm", 0);
+        _wildExplode = Il2Cpp.Method(_wildClass, "Explode", 0);
         _wildExplodeOrig = Hooks.Install(_wildExplode, (nint)(delegate* unmanaged<nint, nint, void>)&WildExplodeHook, "ExplosiveCarrot explodes");
     }
 
@@ -303,7 +302,7 @@ internal static unsafe partial class Sync
                 float damage = 1f;
                 if (kind == "raft") Il2Cpp.Invoke(_raftRelease, o, (nint)(&damage));
                 else if (kind == "bridge") Il2Cpp.Invoke(_bridgePop, o, *(nint*)(o + (*(int*)(o + _bridgePoppedOff) == 0 ? _bridgeLeftOff : _bridgeRightOff)));
-                else if (kind == "target") Il2Cpp.Invoke(Il2Cpp.Method(_targetClass, "bka", 0), o);
+                else if (kind == "target") Il2Cpp.Invoke(Il2Cpp.Method(_targetClass, "TakeHit", 0), o);
                 else Il2Cpp.Invoke(req.TryGetProperty("wake", out _) ? _wildWake : _wildExplode, o);
                 return true;
             }
