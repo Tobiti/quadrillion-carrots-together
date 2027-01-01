@@ -48,7 +48,6 @@ static unsafe class Lists
         Il2Cpp.TryBind();
         Il2Cpp.LoadImages();
         Qcmp.Names.Load();
-        Il2Cpp.CheckLayout();
         foreach (var text in new[] { "", "M\u00F6hre \U0001F955" }) Same("a text", Il2Cpp.ReadString(Il2Cpp.NewString(text)), text);
         var length = (delegate* unmanaged<nint, uint>)Il2Cpp.Export("il2cpp_array_length");
         int[] numbers = [.. Enumerable.Range(5, 1000)];

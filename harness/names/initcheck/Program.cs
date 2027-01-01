@@ -12,6 +12,7 @@ unsafe static class X{
   Q("Hooks").GetField("Api",BF)!.SetValue(null,Marshal.PtrToStructure((nint)raw,apiT));
   void Run(Type t,MethodInfo m,object?[] p){ int k=T.Count; try{ m.Invoke(null,p); Console.WriteLine($"ok   {t.Name}.{m.Name} hooks+{T.Count-k}"); }catch(Exception e){ var x=e.InnerException??e; Console.WriteLine($"FAIL {t.Name}.{m.Name}: {x.GetType().Name} {x.Message}"); } Console.Out.Flush(); }
   foreach(var n in new[]{"TryBind"}){var m=Q("Il2Cpp").GetMethod(n,BF); if(m!=null) Run(Q("Il2Cpp"),m,m.GetParameters().Length==0?[]:[M]);}
+  Run(Q("Il2Cpp"),Q("Il2Cpp").GetMethod("CheckLayout",BF)!,[]);
   Run(Q("Il2Cpp"),Q("Il2Cpp").GetMethod("LoadImages",BF)!,[]); Run(Q("Names"),Q("Names").GetMethod("Load",BF)!,[]); Run(Q("Unity"),Q("Unity").GetMethod("Init",BF)!,[]);
   foreach(var tn in new[]{"Sync","Menu","Unity","Chat","ChatUi","Avatar","RemoteAvatar","Probe"}){ var t=Q(tn); if(t==null) continue; foreach(var m in t.GetMethods(BF).Where(m=>m.Name.StartsWith("Init")&&m.GetParameters().Length==0).OrderBy(m=>m.Name=="Init"?0:1)) Run(t,m,[]); }
   Objectives(Q);
