@@ -493,11 +493,10 @@ OFFLINE_TESTS = ["install", "setup", "setupover", "setupgame"]
 GAME_TESTS = SHARED_TESTS + OWN_LAUNCH_TESTS
 
 # For two groups. These use what there is only once: real keys and mouse, the window in front, qcmp.ini, the mods folder or Steam.
-# A new test that does belongs here.
-ONLY_ONE = {"tool", "avatar", "purchases", "flight", "robotcarry", "pause", "chat", "ipjoin", "door", "menu", "handover", "lang",
-            "ownbody", "mods", "modemotes", "content", "steam", "difficulty", "pad", "update"}
+# A new test that does belongs here. Most don't have to: pad.py plays with a controller.
+ONLY_ONE = {"tool", "chat", "ipjoin", "door", "menu", "lang", "ownbody", "mods", "modemotes", "content", "steam", "pad"}
 THREE_GAMES = {"trio", "lever", "looks"}  # with two more beside them the memory wouldn't do
-SECOND_GROUP = {"robotrest", "toughness", "race"}  # of OWN_LAUNCH_TESTS, so that both groups take about as long
+SECOND_GROUP = {"robotrest"}  # of OWN_LAUNCH_TESTS, so that both groups take about as long
 
 
 def in_groups(names: list[str]) -> tuple[list, list, list]:

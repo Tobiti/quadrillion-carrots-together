@@ -193,10 +193,10 @@ def main() -> int:
     root = Path(tempfile.mkdtemp(prefix="qcmp-groups-"))
     try:
         scratch_copy(root)
-        names = ["presence", "economy", "robots", "beacon", "reconnect", "tool", "flight", "door", "mods", "worlds", "robotrest", "race", "trio", "install"]
+        names = ["presence", "economy", "robots", "beacon", "reconnect", "tool", "chat", "door", "mods", "worlds", "robotrest", "race", "trio", "install"]
         r = Run(root, "suite", "--no-build", "--groups", "2", *names)
         by = {g: [n for n in r.tests if r.tests[n][0] == g] for g in (0, 1, 2)}
-        check(by == {1: ["tool", "flight", "door", "mods", "worlds"], 2: ["presence", "economy", "robots", "beacon", "reconnect", "robotrest", "race"], 0: ["trio", "install"]},
+        check(by == {1: ["tool", "chat", "door", "mods", "worlds", "race"], 2: ["presence", "economy", "robots", "beacon", "reconnect", "robotrest"], 0: ["trio", "install"]},
               f"who did what: {by}")
         check(any(overlap(r.tests[a], r.tests[b]) for a in by[1] for b in by[2]), f"side by side ({r.seconds:.0f} s)")
         check(not any(overlap(r.tests["trio"], r.tests[n]) for n in by[1] + by[2]), "three games only when both are done")

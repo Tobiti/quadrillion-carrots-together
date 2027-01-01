@@ -171,6 +171,8 @@ Read in the game's code:
   control port reads the next command, never in the same frame as the press.
 - Buttons: RT uses the tool, X interacts (held: lifts a robot), A jumps, B crouches and goes back, LB/RB change the tool, left stick
   pressed sprints, Y upgrades, Start the pause menu, Select the map, down on the cross carrot vision and the journal.
+- Bare hands count a button only in the frame it goes down: one hit a press, until the first upgrade (`ToolStats.HoldToHarvest`, read in
+  `Tool.cig`) makes holding it enough. So a held trigger alone never pulls a carrot in a new world: `Pad.use_tool` presses and holds.
 - Free while the player walks around (action maps Player and HUD): the cross but for down, the right stick's press, the left trigger.
   The emote wheel uses up (`Controller.cs`).
 - The maps (Player, UI, HUD, Safe) are switched by `InputMapChanger` (TryMyGames.UIManager): `OnInputChanged` sets each one as the

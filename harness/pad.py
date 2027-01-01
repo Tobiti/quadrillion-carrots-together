@@ -45,8 +45,39 @@ class Pad:
         self.c.call("pad", on=False)
 
     def press(self, button: str, ms: int = 80) -> None:
-        self.hold(ms, [button])
+        self.hold(ms, [button]) if button != "rt" else self.hold(ms, rt=1)
         time.sleep(ms / 1000 + 0.08)  # the game has to see that it is let go, too
+
+    def use_tool(self, done, timeout: float = 25) -> bool:
+        """Uses the tool on what the player looks at until done(). Bare hands do one hit a press until an upgrade is bought
+        (ToolStats.HoldToHarvest), other tools work while the trigger is held: both in turns."""
+        end = time.time() + timeout
+        while time.time() < end:
+            for _ in range(15):
+                self.press("rt")
+            if done():
+                return True
+            self.hold(1500, rt=1)
+            time.sleep(1.6)
+            if done():
+                return True
+        return False
+
+    def pause_menu(self, want: bool) -> bool:
+        """Opens the pause menu or closes it."""
+        shown = lambda: self.c.call("state")["mp"]["panel_visible"]
+        if shown() == want:
+            return True
+        self.let_go()
+        time.sleep(0.1)  # the game may have to get to know the controller first
+        for button in ("start", "start") if want else ("b", "start"):
+            self.press(button)
+            end = time.time() + 4
+            while time.time() < end:
+                if shown() == want:
+                    return True
+                time.sleep(0.1)
+        return False
 
     def _aim(self, p: dict, to: list) -> tuple:
         x, y, z = (b - a for a, b in zip(p["pos"], to))
@@ -110,13 +141,11 @@ class Pad:
         return self.hold(300, buttons, left=(math.sin(ahead), math.cos(ahead)),
                          right=(max(-1.0, min(1.0, yaw / self.speed[0] * 4)), 0))["player"]
 
-    def until(self, pred, timeout: float, **held) -> bool:
-        """Holds that until pred(what the pad answers)."""
-        end = time.time() + timeout
-        while time.time() < end:
-            if pred(self.hold(300, **held)):
-                self.let_go()
-                return True
-            time.sleep(0.1)
-        self.let_go()
-        return False
+
+def all_off(*ctls) -> None:
+    """At the end of a test: the next ones have the keyboard and real controllers. It doesn't matter if a game is gone by then."""
+    for ctl in ctls:
+        try:
+            Pad(ctl).off()
+        except OSError:
+            pass

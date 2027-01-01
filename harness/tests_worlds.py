@@ -7,6 +7,7 @@ import time
 
 import qc
 import winshot
+from pad import Pad
 from tests import (HOST_CTRL, CLIENT_CTRL, SHARED_ENV, _sell_point, _begin_client, _carrots, _carrots_converge, _check, _converge, _dist,
                    _in_gameplay, _inv, _joined, _log, _new_game, _open_gates, _peer, _repaired, _sold, _start_client, _start_host, _to_menu, _wait, _world, start_pair)
 from tests_movers import _boxes, _flight, _robots
@@ -396,7 +397,7 @@ def _take_over(hp, h, cp) -> bool:
         return _mp(h).get("panel_buttons") or []
 
     had = _inv(h)
-    winshot.key(winshot.main_window(hp.pid), 0x1B)  # Escape: the pause menu
+    Pad(h).pause_menu(True)
     ok = _check(bool(_wait(lambda: take in buttons())), f"what the client had is on offer ({buttons()})")
     h.call("mp_button", label=take)  # opens the screen: the list is only there while that is
     ok &= _check(bool(_wait(lambda: _mp(h).get("panel_open"))), "the screen opens")

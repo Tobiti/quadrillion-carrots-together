@@ -8,6 +8,7 @@ import time
 
 import qc
 import winshot
+from pad import Pad, all_off
 from tests import HOST_CTRL, _carrots, _dist, _joined, _log, _new_game, _open_gates, _peer, _stand_up, _world, start_pair
 
 
@@ -69,20 +70,15 @@ def test_flight(keep: bool = False) -> bool:
             if a["lying"] == 0 or (a["lying"], a["lying_hash"], a["ground_hash"]) != (b["lying"], b["lying_hash"], b["ground_hash"]):
                 _log("FAIL: lying / in-ground carrots differ after the dig")
                 ok = False
-        # Each walks onto the landed carrots and picks some up with the tool (real mouse input).
-        for who, proc, taker, other, at in (("host", hp, h, c, spot), ("client", cp, c, h, [spot[0], spot[1], spot[2] + 4])):
+        # Each walks onto the landed carrots and picks some up with the tool.
+        for who, taker, other, at in (("host", h, c, spot), ("client", c, h, [spot[0], spot[1], spot[2] + 4])):
             before = _flight(taker, at)["lying"]
             taker.call("teleport", pos=[at[0] - 1.5, at[1] + 0.5, at[2]])
             taker.call("look", yaw=90.0, pitch=55.0)
             time.sleep(1.0)
+            Pad(taker).use_tool(lambda: _flight(taker, at)["lying"] < before)
+            time.sleep(1.5)
             a = _flight(taker, at)
-            for burst in range(6):
-                win = winshot.main_window(proc.pid)
-                winshot.mash(win, 30) if burst % 2 == 0 else winshot.hold_mouse(win, 3.0)
-                time.sleep(1.5)
-                a = _flight(taker, at)
-                if a["lying"] < before:
-                    break
             _log(f"{who} picked up {before - a['lying']} landed carrots with the tool")
             if a["lying"] >= before:
                 _log(f"FAIL: {who}'s tool picked up no landed carrots")
@@ -122,6 +118,7 @@ def test_flight(keep: bool = False) -> bool:
         _log(f"FAIL: {e}")
         ok = False
     finally:
+        all_off(h, c)
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")
@@ -908,22 +905,17 @@ def test_robotcarry(keep: bool = False) -> bool:
             else:
                 _log(f"no drop along the camera's aim in {len(tries)} directions: {res}")
         if not res.get("placed"):
-            # As a player does: look at the ground in front and press the keys (E, then the mouse).
-            cw = winshot.main_window(cp.pid)
-            for how in ("E", "click"):
+            # As a player does: look at the ground in front and press the buttons (to use things, then the tool's).
+            for how in ("x", "rt"):
                 c.call("look", pitch=40.0)
                 time.sleep(0.5)
-                winshot.focus(cw)
-                if how == "E":
-                    winshot.key(cw, 0x45)
-                else:
-                    winshot.mash(cw, 1)
+                Pad(c).press(how)
                 time.sleep(2.0)
                 if not _robots(c)[0][rid].get("carried"):
                     res = {"placed": True, "by": how}
                     drop = _robots(c)[0][rid]["pos"]
                     break
-            _log(f"put down with real input: {res}")
+            _log(f"put down with the controller: {res}")
         if not res.get("placed"):
             _log("FAIL: the game wouldn't let the client put the robot down anywhere nearby")
             ok = False
@@ -948,6 +940,7 @@ def test_robotcarry(keep: bool = False) -> bool:
         _log(f"FAIL: {e}")
         ok = False
     finally:
+        all_off(c)
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")
@@ -960,17 +953,13 @@ def test_pause(keep: bool = False) -> bool:
     hp, cp, h, c = start_pair()
     try:
         c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
-        hw = winshot.main_window(hp.pid)
+        pad = Pad(h)
 
         def paused_menu(want: bool) -> bool:
-            for _ in range(4):
-                if h.call("state")["mp"]["panel_visible"] == want:
-                    return True
-                winshot.key(hw, 0x1B)
-                if _wait_for(lambda: h.call("state")["mp"]["panel_visible"] == want, 4):
-                    time.sleep(0.5)
-                    return True
-            _log(f"note: the pause menu didn't {'open' if want else 'close'} with Esc")
+            if pad.pause_menu(want):
+                time.sleep(0.5)
+                return True
+            _log(f"note: the pause menu didn't {'open' if want else 'close'}")
             return False
 
         def report(what):
@@ -980,7 +969,7 @@ def test_pause(keep: bool = False) -> bool:
             return w['time_scale']
 
         if not paused_menu(True):
-            _log("FAIL: Esc didn't open the host's pause menu")
+            _log("FAIL: the host's pause menu didn't open")
             ok = False
         ts = report("host pause menu open with the client here")
         if ts != 1:
@@ -995,7 +984,7 @@ def test_pause(keep: bool = False) -> bool:
             h.wait_for(lambda s: not s["net"]["peers"], "client gone", 30)
             time.sleep(1)
             if not paused_menu(True):
-                _log("FAIL: Esc didn't open the pause menu the second time")
+                _log("FAIL: the pause menu didn't open the second time")
                 ok = False
             ts = report("host pause menu open alone")
             if ts != 0:
@@ -1008,6 +997,7 @@ def test_pause(keep: bool = False) -> bool:
         _log(f"FAIL: {e}")
         ok = False
     finally:
+        all_off(h)
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")

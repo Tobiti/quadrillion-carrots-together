@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 import groups
 import qc
 import winshot
+from pad import Pad, all_off
 
 HOST_CTRL, CLIENT_CTRL = qc.CTRL, qc.CTRL + 1
 
@@ -386,7 +387,7 @@ def test_carrots(keep: bool = False) -> bool:
 
 
 def test_tool(keep: bool = False) -> bool:
-    """Real input: each player holds the mouse button on carrots with the starting tool; both worlds must agree."""
+    """Each player uses the starting tool on carrots, the host with the real mouse, the client by controller; both worlds must agree."""
     global NEAR
     ok = True
     hp, cp, h, c = start_pair()
@@ -408,15 +409,20 @@ def test_tool(keep: bool = False) -> bool:
             time.sleep(0.3)
             before = sum(m["collected"] for m in ctl.call("carrots")["managers"])
             inv_before = _world(ctl).get("carrots")
-            # The starting hand pulls one carrot slowly; keep holding in bursts until one comes out.
+            # The starting hand pulls one carrot slowly; keep going in bursts until one comes out.
             after = before
-            for burst in range(6):
-                winshot.mash(winshot.main_window(proc.pid), 30) if burst % 2 == 0 else winshot.hold_mouse(winshot.main_window(proc.pid), 3.0)
+            if ctl is c:
+                Pad(c).use_tool(lambda: sum(m["collected"] for m in c.call("carrots")["managers"]) > before)
                 time.sleep(1.5)
                 after = sum(m["collected"] for m in ctl.call("carrots")["managers"])
-                if after > before:
-                    break
-            _log(f"{who}: {burst + 1} mouse bursts (last: {'clicks' if burst % 2 == 0 else 'hold'})")
+            else:
+                for burst in range(6):
+                    winshot.mash(winshot.main_window(proc.pid), 30) if burst % 2 == 0 else winshot.hold_mouse(winshot.main_window(proc.pid), 3.0)
+                    time.sleep(1.5)
+                    after = sum(m["collected"] for m in ctl.call("carrots")["managers"])
+                    if after > before:
+                        break
+                _log(f"{who}: {burst + 1} mouse bursts (last: {'clicks' if burst % 2 == 0 else 'hold'})")
             inv_after = _world(ctl).get("carrots")
             _log(f"{who} pulled with the tool: dug {after - before}, inventory carrots {inv_before} -> {inv_after}")
             winshot.capture_png(winshot.main_window(proc.pid), str(qc.RUNS / who / "tool.png"))
@@ -430,6 +436,7 @@ def test_tool(keep: bool = False) -> bool:
         _log(f"FAIL: {e}")
         ok = False
     finally:
+        all_off(c)
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")
@@ -1269,9 +1276,8 @@ def test_inventory(keep: bool = False) -> bool:
 
 # ---------------------------------------------------------------- buying and picking up
 
-def _press_e_at(proc, ctl, target, stand_dist: float = 1.8, eye: float = 1.6) -> bool:
-    """Real input: stand next to target (trying four sides), look at it and press E. True if something happened
-    according to done()."""
+def _press_x_at(ctl, target, stand_dist: float = 1.8, eye: float = 1.6):
+    """Stands next to target, looks at it and presses the controller's button to use things, from one of four sides at a time."""
     import math
     for side in range(4):
         a = math.radians(side * 90)
@@ -1284,7 +1290,7 @@ def _press_e_at(proc, ctl, target, stand_dist: float = 1.8, eye: float = 1.6) ->
         pitch = math.degrees(math.atan2(p[1] + eye - target[1], math.hypot(dx, dz)))
         ctl.call("look", yaw=yaw, pitch=pitch)
         time.sleep(0.3)
-        winshot.key(winshot.main_window(proc.pid), ord("E"), hold=0.12)
+        Pad(ctl).press("x", 120)
         yield side
 
 
@@ -1305,12 +1311,12 @@ def test_purchases(keep: bool = False) -> bool:
         coins0 = _world(h)["coins"]
         tools0 = _objects(h)["tools_unlocked"]
         how = None
-        for side in _press_e_at(hp, h, slot["interact_pos"]):
+        for side in _press_x_at(h, slot["interact_pos"]):
             if _wait(lambda: slot["tool"] in _objects(h)["tools_unlocked"], timeout=4):
-                how = f"real E press (side {side})"
+                how = f"the button to use things (side {side})"
                 break
         if how is None:
-            _log("  E press didn't buy it (blocked view?); using the slot's Interact")
+            _log("  the button didn't buy it (blocked view?); using the slot's Interact")
             h.call("buy_tool", tool=slot["tool"])
             if _wait(lambda: slot["tool"] in _objects(h)["tools_unlocked"], timeout=6):
                 how = "Interact call"
@@ -1346,12 +1352,12 @@ def test_purchases(keep: bool = False) -> bool:
         else:
             hk0, ck0 = _world(h)["keys"], _world(c)["keys"]
             how = None
-            for side in _press_e_at(cp, c, pillar["interact_pos"], stand_dist=1.6):
+            for side in _press_x_at(c, pillar["interact_pos"], stand_dist=1.6):
                 if _wait(lambda: _world(c)["keys"] > ck0, timeout=4):
-                    how = f"real E press (side {side})"
+                    how = f"the button to use things (side {side})"
                     break
             if how is None:
-                _log("  E press didn't take it; using the pillar's Interact")
+                _log("  the button didn't take it; using the pillar's Interact")
                 c.call("claim_pillar", field=35)
                 if _wait(lambda: _world(c)["keys"] > ck0, timeout=6):
                     how = "Interact call"
@@ -1369,6 +1375,7 @@ def test_purchases(keep: bool = False) -> bool:
         _log(f"FAIL: {e}")
         ok = False
     finally:
+        all_off(h, c)
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")

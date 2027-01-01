@@ -74,7 +74,7 @@ class PadPlayer(soak.Player):
         if not self.pad.look_at(at, within=5):
             return self.done(what, False, "looking at it")
         had, tool = _world(self.c)["carrots"], self.c.call("state")["player"]["tool"]
-        self.pad.until(lambda _: _world(self.c)["carrots"] > had, seconds, rt=1)
+        self.pad.use_tool(lambda: _world(self.c)["carrots"] > had, seconds)
         return self.done(what, (got := _world(self.c)["carrots"] - had) > 0, f"tool {tool}: {got} carrots")
 
     def dig(self):
@@ -126,22 +126,14 @@ class PadPlayer(soak.Player):
         tool = lambda: self.c.call("state")["player"]["tool"]
         return self.done("change_tool", bool(_wait(lambda: tool() != before, 2, 0.1)), f"{before} -> {tool()}")
 
-    def _menu(self, want: bool) -> bool:
-        for button in ("start",) if want else ("b", "start"):
-            if self.c.call("state")["mp"]["panel_visible"] != want:
-                self.pad.press(button)
-            if _wait(lambda: self.c.call("state")["mp"]["panel_visible"] == want, 2, 0.1):
-                return True
-        return False
-
     def pause(self):
-        opened = self._menu(True)
+        opened = self.pad.pause_menu(True)
         time.sleep(self.r.uniform(0.3, 2))
-        return self.done("pause", self._menu(False) and opened, "" if opened else "didn't open")
+        return self.done("pause", self.pad.pause_menu(False) and opened, "" if opened else "didn't open")
 
     def end(self) -> None:
         self.pad.let_go()
-        self._menu(False)
+        self.pad.pause_menu(False)
         self.did.append(f"{time.strftime('%H:%M:%S')} {self.tag} in all: {self.way:.0f} m, " + ", ".join(f"{k} {self.worked[k]}/{n}" for k, n in sorted(self.tried.items())))
         print("  " + self.did[-1], flush=True)
 

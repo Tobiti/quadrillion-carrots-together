@@ -12,6 +12,7 @@ from pathlib import Path
 
 import qc
 import winshot
+from pad import Pad
 from tests import _check, _log, _mp, _start_client, _start_host, _wait, _world
 
 
@@ -92,7 +93,7 @@ def test_update(keep: bool = False) -> bool:
         hub = setupshot.GitHub("99.0", setup=b"a newer setup" * 100_000)
         h.call("update_test", url=hub.url + "/latest", folder=str(folder))
 
-        winshot.key(winshot.main_window(hp.pid), 0x1B)  # Escape: the pause menu
+        Pad(h).pause_menu(True)
         ok &= _check(bool(_wait(lambda: buttons()[-1:] == ["Look for updates"])), f"the last line of the Play tab ({buttons()})")
         h.call("mp_button", label="Look for updates")
         _wait(lambda: _mp(h).get("panel_open"))

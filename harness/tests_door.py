@@ -6,6 +6,7 @@ import time
 
 import qc
 import winshot
+from pad import Pad
 from tests import CLIENT_CTRL, HOST_CTRL, _check, _continue_game, _in_gameplay, _kill_proc, _log, _mp, _new_game, _real_click, _stand_up, _to_menu, _wait, _wait_for_field
 from tests_chat import PROTOCOL, other_versions_turned_away
 from tests_safety import _joined, _mod_log
@@ -168,7 +169,7 @@ def test_door(keep: bool = False) -> bool:
         ok &= _check(bool(back) and not any("password" in s for s in shown), f"after a crash of the host it is back without being asked ({shown})")
 
         name = _wait(lambda: next((p["name"] for p in h.call("state")["net"]["peers"] if p.get("name")), None), 10)
-        winshot.key(winshot.main_window(hp.pid), 0x1B)  # Escape: the pause menu
+        Pad(h).pause_menu(True)
         ok &= _check(bool(_wait(lambda: REMOVES in buttons(h))), f"the host can remove a player ({buttons(h)})")
         h.call("mp_button", label=REMOVES)
         _wait(lambda: _mp(h).get("panel_open"))
