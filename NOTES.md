@@ -91,6 +91,10 @@ and takes out what isn't so any more.
   giant carrot and the luck of bare hands use; a blast that is replayed has no tool, so no luck. Keys: `AddKey` from field pillars (and loose
   keys, which this build has none of). Mandragoras: catching one. Ultimate points: the three kinds of stones and holes that take a mandragora.
   Each of them that is there once is settled when two players do it at the same moment (column `Twice` in Messages.cs).
+- `StatisticsSave` also counts some of what the mod replays for others, so Tally.cs counts in hooks of its own, and only when `!_applyingRemote`.
+  `RecordPlayerPull(pos, Tool)` runs once for each carrot, from `RemoveCarrotAt` (only when it is a pull) and `DigUpInRadius`; its count per tool needs
+  a tool, and a replayed blast has none. A replayed dropped dig is no pull, but `RecordPickup(ToolType)` counts if the tool that stands in can pick up.
+  Fields finished and chests opened for others count in every game. Robots pull and collect only in the host's game.
 
 ## Carrots: two players at once
 - Each game simulates the rolling and flying itself, so a carrot can get into a sell point in one game only, or in several.
