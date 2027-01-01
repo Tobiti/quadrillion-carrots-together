@@ -12,6 +12,8 @@
   <ItemGroup>
     <Compile Include="../../src/qcmp/Reliable.cs" />
     <Compile Include="../../src/qcmp/Net.cs" />
+    <Compile Include="../../src/qcmp/Breaks.cs" />
+    <Compile Include="../../src/qcmp/LogPack.cs" />
     <Compile Include="../../src/qcmp/Bundle.cs" />
     <Compile Include="../../src/qcmp/Transport.cs" />
     <Compile Include="../../src/qcmp/Guard.cs" />

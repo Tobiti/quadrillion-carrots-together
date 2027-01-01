@@ -16,8 +16,8 @@ names, when that has a higher version. `harness/` drives two copies of the game 
    `python harness/qc.py undeploy` puts everything back). By hand: put `version.dll` next to
    `Quadrillion_Carrots.exe` and `qcmp.dll` + `qcmp.ini` into a `QCMP` folder beside it.
 3. `python harness/qc.py build` also makes `build/QCMP-Setup.exe` (src/installer);
-   `python harness/qc.py package` makes `build/QCMP-mod.zip` for players. Deploying over a settings file from
-   before Steam multiplayer (it had `role = off`) upgrades it and keeps the old one as `qcmp.ini.old`.
+   `python harness/qc.py package` makes `build/QCMP-mod.zip` for players. Neither touches a `qcmp.ini` that is there: when the mod starts, it adds the settings
+   of `dist/qcmp.ini` that the player's own doesn't have (`OldFiles.Settings`). So a new setting needs its lines there, and no more.
 4. Releasing: change `VERSION` (MAJOR.MINOR.PATCH, in a fork a fourth number: see below), add a `CHANGELOG.md` entry, build, test, package, commit and
    tag `v<version>`. Pushing the tag to GitHub builds the setup and the zip there, runs every check that needs no game, and only if
    none fails publishes those very files as a Release with that version's changelog (`.github/workflows/release.yml`; the workflow is
@@ -40,6 +40,10 @@ the setup, which deletes the note as its answer, waits until the game has closed
 the folder, the names and the note stay as they are, and a release needs both files, `QCMP-Setup.exe` and `QCMP-mod.zip`.
 Both only take a file when it is in a release of that repository, every server on the way is GitHub's, and GitHub's checksum
 fits (src/qcmp/Releases.cs). If the repository is renamed or moves, GitHub's answer names the new one and players have to get the next version by hand.
+
+After an update of the game the mod stays off (`Mod.Boot`) and asks whether to look for a newer version; yes starts the setup.
+The setup compares the game's `GameAssembly.dll` with the build that the newest version is for, and says so if they don't fit. It
+reads that on the release's page, in the line that `qc.made_for()` makes from `names.txt`. Without the line it says nothing.
 
 **In a fork**, put your own repository there, or the setups you give out replace your version with the one they find here. The
 setup and its text then say whose mod it is and whose fork; leave the credits and the [licence](../LICENSE) as they are. Give your
@@ -89,7 +93,7 @@ settings and the mod switched off; `test install` deploys and undeploys into a s
 uninstalls with QCMP-Setup.exe in a scratch folder, `test setupover` does so over other versions of the mod and with releases that are of no use.
 `test setupgame` has the setup started as by the game's **Update now**, and `test update` presses that in the game, with a friend connected.
 `dotnet run -c Release --project harness/updatecheck` checks without the game what it makes of every kind of answer, file and redirect. None of them asks GitHub.
-`python harness/setupshot.py FOLDER` drives the setup's window (install, repair, update, a damaged download) on a hidden
+`python harness/setupshot.py FOLDER` drives the setup's window (install, repair, update, a damaged download, another build of the game) on a hidden
 desktop and photographs it. `python harness/film.py movie out.webp 4 walk run wave hug` draws the players' animations
 without the game, with the code and the meshes that the mod uses; harness/avatarcheck checks them.
 `harness\hookcheck\check.cmd <dotnet.exe>` checks the hooks of `build\version.dll` without the game: every kind of argument, and
@@ -109,8 +113,10 @@ The mod gives each test game a controller of its own for that (`{"cmd":"pad"}`, 
 `python harness/padplay.py MINUTES SEED` has three players play by controller only and compares their worlds after every round, as
 `harness/soak.py` does for players who do far more, but by commands.
 `dotnet run -c Release --project harness/emotecheck` checks their messages and thousands of cut-off gifts without the game,
-the emotes that mods bring, that files of older versions (`OldFiles.cs`) keep everyone's inventory, and the copies of the host's world
-(`WorldCopies.cs`): which ones stay, and saves, full disks and crashes in the middle of one. `test copies` puts one back. `test modemotes` plays
+the emotes that mods bring, that files of older versions (`OldFiles.cs`) keep everyone's inventory and settings, the copies of the
+host's world (`WorldCopies.cs`): which ones stay, and saves, full disks and crashes in the middle of one; and that nothing personal is
+left in the logs that players pack for others (`LogPack.cs`). A name or typed address that gets into the log goes through
+`Log.Private` first, or it can't be taken out. `test copies` puts a copy of the world back. `test modemotes` plays
 mods' emotes with two players: the wheel's pages, sounds, messages between mods.
 `test avatar` checks the other player's figure (walk, crouch, jump, pulling, held tools) and saves screenshots of each pose.
 `test worlds` has the host change worlds under a friend and a friend start one of their own while waiting, `test handover`

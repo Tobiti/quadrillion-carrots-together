@@ -95,6 +95,7 @@ internal sealed class Net : IDisposable
 
     /// <summary>Client: the host session we're connected to (0 = never connected).</summary>
     public uint HostSession { get; private set; }
+    public readonly Breaks Breaks = new();
     /// <summary>Client: how often the connection to the host was lost and made again.</summary>
     public int Reconnects { get; private set; }
     /// <summary>Client: the host said goodbye (it stopped hosting or quit).</summary>
@@ -209,7 +210,7 @@ internal sealed class Net : IDisposable
     public Net(ITransport transport, bool isHost, ulong hostAddr, string name)
     {
         _transport = transport;
-        _name = name;
+        _name = Log.Private(name);
         IsHost = isHost;
         _hostEp = hostAddr;
         _door = new Door(transport.Person);
@@ -334,7 +335,11 @@ internal sealed class Net : IDisposable
         List<Peer>? gone = null;
         foreach (var p in Peers.Values)
             if (NowMs - p.LastHeardMs > TimeoutMs) (gone ??= new()).Add(p);
-        if (gone != null) foreach (var p in gone) Gone(p, "timed out");
+        if (gone != null) foreach (var p in gone)
+        {
+            if (p.EndPoint is { } ep) Breaks.GivenUp(_transport.Person(ep), Who(p), p.LastHeardMs);
+            Gone(p, "timed out");
+        }
         if (!IsHost && MyId != 0 && NowMs - _lastStateFromHostMs > TimeoutMs)
             LoseHost("lost the host (nothing heard for " + TimeoutMs / 1000 + " s), re-handshaking");
     }
@@ -348,6 +353,22 @@ internal sealed class Net : IDisposable
             _lastBadMs = NowMs;
             Log.Warn($"bad packet from {_transport.Describe(from)}: {e.Message}");
         }
+    }
+
+    private static string Who(Peer p) => $"player {p.Id} ({p.Name})";
+
+    /// <summary>Host: a packet from this player.</summary>
+    private void Heard(Peer p)
+    {
+        if (NowMs - p.LastHeardMs > Breaks.LongMs) Breaks.Heard(Who(p), NowMs - p.LastHeardMs);
+        p.LastHeardMs = NowMs;
+    }
+
+    /// <summary>Client: the same of the host.</summary>
+    private void HeardHost()
+    {
+        Breaks.Heard("the host", NowMs - _lastStateFromHostMs);
+        _lastStateFromHostMs = NowMs;
     }
 
     private void Gone(Peer p, string why)
@@ -453,10 +474,10 @@ internal sealed class Net : IDisposable
     internal static string CleanName(string name) => Chat.Trim(Chat.Clean(name), 32);
 
     /// <summary>Host: answers a Hello of someone who may not come in (yet).</summary>
-    private void TurnAway(ulong ep, string who, Refusal why, Action<BinaryWriter>? more = null)
+    private void TurnAway(ulong ep, (string Name, string Version) who, Refusal why, Action<BinaryWriter>? more = null)
     {
         // Each reason once in the log, not one for each Hello: they knock every second.
-        if (why == Refusal.WrongPassword || Due(ep, why.ToString(), 60000)) Log.Info($"net: {who} turned away: " + why switch
+        if (why == Refusal.WrongPassword || Due(ep, why.ToString(), 60000)) Log.Info($"net: {Log.Private(who.Name)} at {_transport.Describe(ep)} (QCMP {who.Version}) turned away: " + why switch
         {
             Refusal.OtherMods => "not the same mods",
             Refusal.Password => "there's a password",
@@ -475,7 +496,7 @@ internal sealed class Net : IDisposable
         string name = _transport.Describe(ep), version = "?";
         try
         {
-            name = CleanName(hello.ReadString());
+            name = Log.Private(CleanName(hello.ReadString()));
             version = CleanName(hello.ReadString());
         }
         catch (Exception) { } // 0.x has no version in it
@@ -515,7 +536,7 @@ internal sealed class Net : IDisposable
                 uint connection = r.ReadUInt32();
                 var signed = r.ReadBytes(r.ReadByte());
                 var peer = PeerAt(ep);
-                var who = $"{name} at {_transport.Describe(ep)} (QCMP {modVersion})";
+                var who = (name, modVersion);
                 // Before the mods: strangers needn't know which ones we have.
                 switch (peer == null ? _door.Ask(ep, signed, NowMs) : Door.Answer.In)
                 {
@@ -532,10 +553,11 @@ internal sealed class Net : IDisposable
                 if (peer == null)
                 {
                     if (FreeId() is not byte id) { TurnAway(ep, who, Refusal.Full); return; }
-                    peer = new Peer { Id = id, Name = name, EndPoint = ep, Version = modVersion, Connection = connection };
+                    peer = new Peer { Id = id, Name = name, EndPoint = ep, Version = modVersion, Connection = connection, LastHeardMs = NowMs };
+                    Breaks.Back(_transport.Person(ep), NowMs);
                     Peers[peer.Id] = peer;
                     _door.LetIn(ep);
-                    Log.Info($"net: player {peer.Id} ({name}, QCMP {modVersion}) joined from {_transport.Describe(ep)}");
+                    Log.Info($"net: player {peer.Id} ({Log.Private(name)}, QCMP {modVersion}) joined from {_transport.Describe(ep)}");
                 }
                 else if (peer.Connection != connection)
                 {
@@ -543,7 +565,7 @@ internal sealed class Net : IDisposable
                     (peer.Connection, peer.Link) = (connection, new ReliableLink());
                     peer.Bundle = new Bundle(); // what it holds was for the old connection
                 }
-                peer.LastHeardMs = NowMs;
+                Heard(peer);
                 Send(ep, Build(MsgType.Welcome, w => { w.Write(peer.Id); w.Write(SessionId); w.Write(Mod.Version); }));
                 SendNames();
                 break;
@@ -568,6 +590,7 @@ internal sealed class Net : IDisposable
                 MyId = id;
                 Peers.Remove(id); // our own name got here before the Welcome
                 HostSession = session;
+                if (reconnect && !newSession && !HostLeft) HeardHost();
                 HostLeft = Lost = false;
                 _lastStateFromHostMs = NowMs;
                 if (reconnect)
@@ -637,7 +660,7 @@ internal sealed class Net : IDisposable
             case MsgType.Name when !IsHost:
             {
                 var id = r.ReadByte();
-                var name = CleanName(r.ReadString());
+                var name = Log.Private(CleanName(r.ReadString()));
                 if (id == 0 || id != MyId) GetOrAdd(id).Name = name; // before the Welcome MyId is 0 too
                 break;
             }
@@ -650,13 +673,14 @@ internal sealed class Net : IDisposable
                     var peer = PeerAt(ep);
                     if (peer == null) { ResetUnknown(ep); return; } // unknown sender: must Hello first
                     if (peer.Id != s.Id) return;
+                    Heard(peer);
                     Apply(peer, s);
                     Broadcast(data, except: peer);
                 }
                 else
                 {
                     if (s.Id == MyId) return;
-                    _lastStateFromHostMs = NowMs;
+                    if (Connected) HeardHost();
                     Apply(GetOrAdd(s.Id), s);
                 }
                 break;
@@ -689,7 +713,7 @@ internal sealed class Net : IDisposable
                 else link = _hostLink;
                 var ready = new List<(byte origin, byte[] payload)>();
                 link.Receive(data, ready);
-                if (from != null) from.LastHeardMs = NowMs;
+                if (from != null) Heard(from);
                 var ack = new byte[5];
                 ack[0] = (byte)MsgType.Ack;
                 BitConverter.TryWriteBytes(ack.AsSpan(1), link.Delivered);
@@ -720,7 +744,7 @@ internal sealed class Net : IDisposable
                     from = PeerAt(ep);
                     if (from == null) { ResetUnknown(ep); return; }
                     if (from.Id != origin) return;
-                    from.LastHeardMs = NowMs;
+                    Heard(from);
                 }
                 else if (origin == MyId) return;
                 if (!Guard.Stream(origin, payload)) { Refuse(origin, "a stream packet"); return; }
@@ -846,6 +870,7 @@ internal sealed class Net : IDisposable
             if (IsHost) Broadcast(bye, null); else if (Connected) Send(_hostEp, bye);
         }
         catch { }
+        Breaks.Sum(hostAway: Lost && !HostLeft);
         _transport.Dispose();
     }
 }

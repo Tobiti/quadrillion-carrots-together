@@ -120,11 +120,11 @@ internal static class Session
         {
             if (_lastAddress.Length == 0)
                 try { var f = Path.Combine(_cfg.SaveDir.Length > 0 ? _cfg.SaveDir : _modDir, "last-address.txt"); if (File.Exists(f)) _lastAddress = File.ReadAllText(f).Trim(); } catch { }
-            return _lastAddress;
+            return Log.Private(_lastAddress);
         }
         set
         {
-            _lastAddress = value;
+            _lastAddress = Log.Private(value);
             try { File.WriteAllText(Path.Combine(_cfg.SaveDir.Length > 0 ? _cfg.SaveDir : _modDir, "last-address.txt"), value); } catch (Exception e) { Log.Error("saving the address", e); }
         }
     }
@@ -183,6 +183,7 @@ internal static class Session
             if (!int.TryParse(text[(colon + 1)..], out port) || port is <= 0 or > 65535) { LastError = Trf($"'{text}': the port after ':' must be a number up to 65535."); return; }
             host = text[..colon];
         }
+        Log.Private(host);
         UdpTransport? t = null;
         try
         {
@@ -481,7 +482,7 @@ internal static class Session
             LastError = Tr("That game has ended (the host left)");
             return;
         }
-        var name = Net.CleanName(Steam.LobbyData(lobby, "host_name"));
+        var name = Log.Private(Net.CleanName(Steam.LobbyData(lobby, "host_name")));
         if (name.Length > 0) HostName = name;
         // From here on the world on disk is the host's, never the player's own save.
         _clientWorld = true;

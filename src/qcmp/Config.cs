@@ -177,15 +177,7 @@ internal sealed class Config
     /// <summary>Changes these values in qcmp.ini and nothing else in it (keys it doesn't have go at the end).</summary>
     public static void SetValues(string ini, IEnumerable<(string key, string value)> changes)
     {
-        string text = "";
-        // Without a byte order mark, one byte is one character: whatever the encoding, the rest goes back as it was.
-        Encoding encoding = Encoding.Latin1;
-        if (File.Exists(ini))
-        {
-            using var r = new StreamReader(ini, encoding, detectEncodingFromByteOrderMarks: true);
-            text = r.ReadToEnd();
-            encoding = r.CurrentEncoding;
-        }
+        var (text, encoding) = File.Exists(ini) ? OldFiles.ReadText(ini) : ("", Encoding.Latin1);
         var newline = text.Contains('\n') && !text.Contains("\r\n") ? "\n" : "\r\n";
         var lines = text.Split('\n').ToList();
         foreach (var (key, plain) in changes)

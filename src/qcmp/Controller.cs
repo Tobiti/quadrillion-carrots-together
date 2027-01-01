@@ -2,8 +2,8 @@ namespace Qcmp;
 
 /// <summary>
 /// The player's controller, for the emote wheel: read through the game's Input System, whatever make it is. While the wheel is open
-/// the game's own actions are off. Switching off the device, as the chat does with keyboard and mouse, would leave nothing to
-/// read. Main thread.
+/// or somebody types, the game's own actions are off. Switching off the device, as the chat does with keyboard and mouse, would
+/// leave nothing to read. Main thread.
 /// </summary>
 internal static unsafe class Controller
 {
@@ -68,7 +68,7 @@ internal static unsafe class Controller
     /// <summary>all: also the buttons that only count while the wheel is open.</summary>
     public static PadWheel.Keys Down(nint pad, int opener, bool all)
     {
-        var down = Pressed(Opener(pad, opener)) ? PadWheel.Keys.Open : 0;
+        var down = opener >= 0 && Pressed(Opener(pad, opener)) ? PadWheel.Keys.Open : 0;
         if (!all) return down;
         if (Pressed(Part(pad, "get_buttonSouth"))) down |= PadWheel.Keys.Choose;
         if (Pressed(Part(pad, "get_buttonEast"))) down |= PadWheel.Keys.Close;
@@ -125,7 +125,7 @@ internal static unsafe class Controller
         return input != 0 && Il2Cpp.Flag(_requested, input, Il2Cpp.NewString("Player"));
     }
 
-    /// <summary>Every frame while the wheel is open. The game switches its maps itself, and may do so in between.</summary>
+    /// <summary>Every frame while the wheel is open, or somebody types. The game switches its maps itself, and may do so in between.</summary>
     public static void KeepGameOff()
     {
         var actions = Il2Cpp.Invoke(_actions, 0);
@@ -144,7 +144,12 @@ internal static unsafe class Controller
     {
         if (!GameIsOff) return;
         GameIsOff = false;
+        var maps = Off.ToArray();
         Off.Clear();
-        if (Il2Cpp.Invoke(_uiInput, 0) is not 0 and var input) *(byte*)(input + _dirtyOff) = 1;
+        nint input = 0;
+        try { input = Il2Cpp.Invoke(_uiInput, 0); }
+        catch (Exception e) { Log.Error("controller: the game's input", e); }
+        if (input != 0) *(byte*)(input + _dirtyOff) = 1;
+        else foreach (var map in maps) Il2Cpp.Invoke(Il2Cpp.Method(Il2Cpp.ObjectClass(map), "Enable", 0), map); // or the player could do nothing any more
     }
 }

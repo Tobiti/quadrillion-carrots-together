@@ -150,6 +150,31 @@ def test_emotepad(keep: bool = False) -> bool:
                     _wait(lambda: _em(c)["walks"], 3)
             ok &= _check(_em(c)["walks"], f"{menu} is closed again")
 
+        # While the player types, the controller is the chat's: nothing of it gets to the game, and B closes the line like Esc.
+        ok &= _check(bool(_wait(lambda: _em(c)["free"] and me()["flags"] & AIRBORNE == 0, 5)), "walking again")
+        was = me()
+        c.call("emote_key", vk=VK_RETURN)
+        ok &= _check(bool(_wait(lambda: _chat(c)["open"] and _em(c)["actions_off"], 3)), "Enter opens the chat, and the game's own actions are off")
+        pad.hold(600, left=(0, 1), right=(1, 0))
+        time.sleep(0.7)
+        for button in ("a", "up", "lb"):
+            pad.press(button)
+        now = me()
+        ok &= _check(turned(was, now) < 0.5 and abs(now["pos"][0] - was["pos"][0]) + abs(now["pos"][2] - was["pos"][2]) < 0.1 and not now["flags"] & AIRBORNE and now["tool"] == was["tool"],
+                     f"the player neither walked, turned, jumped nor changed the tool: {was} {now}")
+        ok &= _check(_chat(c)["open"] and not _em(c)["open"], "the line is still open, and no wheel")
+        pad.press("b", 300)
+        ok &= _check(not _chat(c)["open"] and not me()["flags"] & CROUCHED, "B closes it, and the player doesn't crouch")
+        ok &= back("after B in the chat")
+        was = me()
+        pad.hold(300, right=(1, 0))
+        time.sleep(0.5)
+        ok &= _check(turned(was, me()) > 5, f"and the stick turns the view: {turned(was, me()):.0f} degrees")
+        c.call("emote_key", vk=VK_RETURN)
+        _wait(lambda: _chat(c)["open"], 3)
+        c.call("emote_key", vk=VK_ESCAPE)
+        ok &= back("after Esc in the chat")
+
         # The keyboard as before, with a controller there.
         c.call("emote_key", vk=_em(c)["vk"])
         ok &= _check(bool(_wait(lambda: _em(c)["open"] and not _em(c)["by_pad"], 3)) and "and click" in _em(c)["wheel_text"], "the key still opens the wheel for the mouse")
