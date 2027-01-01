@@ -13,6 +13,7 @@ internal static unsafe partial class Sync
 {
     private static Net? _net; // kept: Attach and Detach
     private static bool _applyingRemote; // kept: true within one call
+    private static byte _remoteBy = Nobody; // kept: so is this: the player whose event it is, if it is one
 
     private static nint _inventoryClass, _fieldClass;
     private static int _invCoinsOff, _invCarrotsOff, _invKeysOff, _fieldIdOff, _fieldTargetOff;
@@ -108,6 +109,7 @@ internal static unsafe partial class Sync
         net.ShouldRelay = p => Messages.Event(p[0]) is { Way: Way.Everyone };
         net.OnStream = OnStream;
         net.OnReconnected = OnHostReconnected;
+        net.InItsWorld = () => Mod.AutoJoin && _join == JoinState.Idle && !_resync && JoinStatus == "joined";
         Emotes.Start(net);
     }
 
@@ -115,7 +117,7 @@ internal static unsafe partial class Sync
 
     private static void Send(Ev kind, Action<BinaryWriter> body)
     {
-        if (_net == null || _applyingRemote || _loadingDepth > 0 || !InHostsWorld) return;
+        if (_net == null || _applyingRemote || _loadingDepth > 0 || !InHostsWorld || Messages.Event((byte)kind) == null) return; // unknown: that part is off
         var ms = new MemoryStream(16);
         using (var w = new BinaryWriter(ms))
         {
@@ -127,8 +129,18 @@ internal static unsafe partial class Sync
         EventsSent++;
         if (kind == Ev.CoinsDelta && BitConverter.ToSingle(payload, 1) is < 0 and var paid) CoinsPaid -= paid;
         NoteDeed(kind, payload);
-        if (ChangesInventory(kind)) _nextInvCheckMs = 0;
+        if (ChangesInventory(kind)) _nextInvCheckMs = _nextShareMs = 0;
     }
+
+    /// <summary>While something from another player is applied: what this sends is news of our own.</summary>
+    private static void SendNews(Action send)
+    {
+        bool was = _applyingRemote;
+        _applyingRemote = false;
+        try { send(); } finally { _applyingRemote = was; }
+    }
+
+    private static void SendFromHost(Ev kind, Action<BinaryWriter> body) => SendNews(() => Send(kind, body));
 
     [UnmanagedCallersOnly]
     private static void EarnCoinsHook(nint self, float amount, nint method)
@@ -218,7 +230,7 @@ internal static unsafe partial class Sync
             case By.ModsTalk: Mods.Receive(origin, payload); return;
             case By.CarrotCheck: ApplyCarrotCheck(origin, kind, r); return;
         }
-        _applyingRemote = true;
+        (_applyingRemote, _remoteBy) = (true, origin);
         try
         {
             switch (kind)
@@ -256,7 +268,7 @@ internal static unsafe partial class Sync
             EventsApplied++;
             if (by is By.World or By.Interactables) WorldEventsApplied++;
         }
-        finally { _applyingRemote = false; }
+        finally { (_applyingRemote, _remoteBy) = (false, Nobody); }
     }
 
     private static bool ApplyToWorld(By by, byte origin, Ev kind, BinaryReader r) => by switch
@@ -269,7 +281,7 @@ internal static unsafe partial class Sync
         By.Flight => ApplyFlightEvent(kind, r),
         By.Loot => ApplyLootEvent(origin, kind, r),
         By.Boxes => ApplyBoxEvent(origin, kind, r),
-        By.Robots => ApplyRobotEvent(kind, r),
+        By.Robots => ApplyRobotEvent(origin, kind, r),
         By.Elevators => ApplyElevatorEvent(kind, r),
         By.Propellers => ApplyPropellerEvent(kind, r),
         By.Beacons => ApplyBeaconEvent(origin, kind, r),
@@ -438,6 +450,7 @@ internal static unsafe partial class Sync
                     {
                         case "auto_join": Mod.AutoJoin = prop.Value.GetBoolean(); break;
                         case "timeout": Net.TimeoutMs = (int)(prop.Value.GetDouble() * 1000); break;
+                        case "hold": Net.HoldMs = (int)(prop.Value.GetDouble() * 1000); break;
                         case "field_settle": StuckFieldSeconds = prop.Value.GetSingle(); break;
                         case "field_settle_big": BigGapSeconds = prop.Value.GetSingle(); break;
                         case "sim_kbps": UdpTransport.SimKbps = prop.Value.GetDouble(); break;
@@ -449,6 +462,8 @@ internal static unsafe partial class Sync
                         case "hold_reports": HoldReports = prop.Value.GetBoolean(); break;
                         case "carrots_unreadable": UnreadableForTest = prop.Value.GetBoolean(); break;
                         case "save_slow_ms": Saves.SlowMs = prop.Value.GetInt32(); break;
+                        case "skip_intro": Intro.Skip = prop.Value.GetBoolean(); break;
+                        case "lang": Lang.Fixed = prop.Value.GetString()!; break;
                     }
                 w.WriteBoolean("auto_join", Mod.AutoJoin);
                 w.WriteNumber("timeout_ms", Net.TimeoutMs);

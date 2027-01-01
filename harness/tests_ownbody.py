@@ -5,7 +5,7 @@ import time
 
 import qc
 import winshot
-from tests import HOST_CTRL, _check, _new_game, _wait
+from tests import _check, _new_game, _tune, _wait, one_game
 
 TOOLS = {1: "fork", 2: "vacuum", 3: "grenade launcher", 4: "air strike", 6: "rake", 7: "boomerang"}
 
@@ -14,12 +14,10 @@ def test_ownbody(keep: bool = False) -> bool:
     ok = True
     ini = qc.GAME_DIR / "QCMP" / "qcmp.ini"
     before = ini.read_bytes()
-    qc.kill_all()
-    time.sleep(1)
+    (qc.RUNS / "ownbody").mkdir(parents=True, exist_ok=True)
     try:
-        p = qc.launch("host", HOST_CTRL, "ownbody", width=1280, height=720, extra_env={"QCMP_SKIP_INTRO": "0"})
-        h = qc.Ctl(HOST_CTRL).connect(120)
-        h.wait_for(lambda s: s.get("scene") == "Menu", "main menu", timeout=120)
+        p, h = one_game("host")
+        _tune(h, skip_intro=False)
         win = winshot.main_window(p.pid)
         body = lambda: h.call("state").get("own_body")
         shot = lambda name: winshot.capture_png(win, str(qc.RUNS / "ownbody" / f"{name}.png"))

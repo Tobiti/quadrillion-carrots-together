@@ -195,7 +195,7 @@ def checks() -> tuple[bool, str]:
         good &= ok
         print(f"{name}: {'ok' if ok else f'FAILED (exit code {done.returncode})'}")
         for line in said.splitlines():
-            if not ok and not line.startswith("ok") or line.startswith("option "): print("  " + line)
+            if not ok and not line.startswith("ok") or line.startswith(("option ", "off ")): print("  " + line)
         log += f"\n{name}, exit code {done.returncode}\n{done.stdout}"
     return good, log
 
@@ -241,6 +241,8 @@ def main() -> int:
     print(f"\nAll of it: {file}")
     if not settled: print(f"Settle what isn't clear in names.txt (take \"{OPEN}\" away in front of the right row, delete the others about it), then run this again.\n"
                            "If a class isn't found, its methods can't be: take back names.txt (git checkout) and run this with --same.")
+    if good and re.search("^off ", log, re.M):
+        print("The mod starts without what is \"off\" above (src/qcmp/Groups.cs) and tells the players. Friends need a mod that lacks the same.")
     if not good: print("Don't start the game with the mod yet: a check failed.")
     if settled and good: print("Ready for the first start with the mod.")
     return 0 if settled and good else 1

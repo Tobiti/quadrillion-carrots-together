@@ -104,8 +104,8 @@ internal static unsafe partial class Sync
     }
 
     /// <summary>Carrots that another game may sell, and this one may not (MaySell): another player dug them up or touched them
-    /// last.</summary>
-    private static readonly HashSet<(nint manager, int pid)> FlungElsewhere = new();
+    /// last. Which one (Nobody: not known).</summary>
+    private static readonly Dictionary<(nint manager, int pid), byte> FlungElsewhere = new();
     private static nint _trySellCarrotOrig;
     public static long CarrotSales, CarrotSalesBlocked;
 
@@ -360,7 +360,7 @@ internal static unsafe partial class Sync
                 var name = r.ReadString();
                 int pid = r.ReadInt32();
                 var pose = ReadPose(r);
-                PendingMoves[(name, pid)] = (pose, NotLaunched.Remove((name, pid)), Unity.RealTime + 20f);
+                PendingMoves[(name, pid)] = (pose, NotLaunched.Remove((name, pid)), _remoteBy, Unity.RealTime + 20f);
                 return true;
             }
         }

@@ -111,7 +111,9 @@ internal static unsafe class Saves
     public static string Map(string path)
     {
         var dir = Session.SaveRedirect;
-        if (dir.Length == 0 || !Session.RedirectAll && !Path.GetFileName(path).StartsWith("World", StringComparison.OrdinalIgnoreCase)) return path;
+        bool world = Path.GetFileName(path).StartsWith("World", StringComparison.OrdinalIgnoreCase);
+        if (dir.Length == 0 || !Session.RedirectAll && !world) return path;
+        if (!world && Session.OwnSaves.Length > 0) dir = Session.OwnSaves; // a test game in another's world: as for any player, only that is elsewhere
         var full = Path.GetFullPath(path);
         var root = Path.GetFullPath(_persistent);
         if (full.StartsWith(root + @".recovery\", StringComparison.OrdinalIgnoreCase)) return Path.Combine(dir, "recovery") + full[(root.Length + 9)..];

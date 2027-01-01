@@ -11,7 +11,7 @@ import qc
 import tests
 import winshot
 from pad import AIRBORNE, CROUCHED, Pad
-from tests import _both, _carrots_converge, _check, _dist, _log, _peer, _wait, start_pair
+from tests import _side_by_side, _carrots_converge, _check, _dist, _log, _peer, _wait, start_pair
 
 
 def _in_front() -> int:
@@ -78,7 +78,7 @@ def test_pad(keep: bool = False) -> bool:
         tests.NEAR = h.call("state")["player"]["pos"]
         winshot.focus(winshot.user32.GetShellWindow())  # the desktop
         ok &= _check(_in_front() not in (hp.pid, cp.pid), "another window is in front")
-        _both(lambda: _play("host", h, 93.0, results), lambda: _play("client", c, 0.0, results))
+        _side_by_side(lambda: _play("host", h, 93.0, results), lambda: _play("client", c, 0.0, results))
         ok &= all(results["host"]) and all(results["client"])
         ok &= _check(_in_front() not in (hp.pid, cp.pid), "and still is")
         ok &= _carrots_converge(h, c, "after both dug")

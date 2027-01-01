@@ -20,7 +20,8 @@ internal sealed class Breaks
         Log.Info($"net: the connection to {who} was away for {afterMs / 1000} s (more than {LongMs / 1000} s: {Count} so far in this session)");
     }
 
-    /// <summary>Given up. Whoever comes back is a new player to Net, so it's the person that counts.</summary>
+    /// <summary>Not heard for too long: given up, or its place is kept (Net.HoldMs). Who was given up comes back as a
+    /// new player to Net, so it's the person that counts.</summary>
     public void GivenUp(ulong person, string who, long heardMs) => _away[person] = (who, heardMs);
 
     public void Back(ulong person, long nowMs)

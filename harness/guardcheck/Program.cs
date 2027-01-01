@@ -80,6 +80,17 @@ Check(!Event(0, 34, w => w.I(7).I(int.MinValue)), "a count without an absolute v
 Check(!Event(2, 62, w => w.I(0 << 24 | 17).Vec().Rot().I(250).S(0)) && !Event(2, 62, w => w.I(2 << 24 | 17).Vec().Rot().I(-1).S(0)), "a box in the host's name, a box with less than nothing");
 Check(!Event(2, 20, w => w.Raw(6, 0xFF)), "a text that never says how long it is");
 
+// ---------------------------------------------------------------- a part of the mod that is off (Groups.cs)
+
+{
+    static bool Known(Message m, bool stream) => (stream ? Messages.Stream(m.Number) : Messages.Event(m.Number)) == m;
+    byte[] hit = new W(2).B((byte)Ev.BossHit).Also(w => w.Parts(Messages.Of(Ev.BossHit).Layout)).Data;
+    bool before = Guard.Event(2, hit);
+    Messages.Without(By.Boss);
+    Check(before && !Guard.Event(2, hit), "a message of the boss is refused once that part is off");
+    Check(Messages.Events.All(m => Known(m, false) == (m.By != By.Boss)) && Messages.Streams.All(m => Known(m, true) == (m.By != By.Boss)), "and no other message is");
+}
+
 // ---------------------------------------------------------------- several messages in one packet (Bundle.cs)
 
 {

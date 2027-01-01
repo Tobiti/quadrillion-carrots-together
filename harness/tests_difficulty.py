@@ -7,7 +7,7 @@ import time
 import qc
 import winshot
 from pad import Pad
-from tests import CLIENT_CTRL, HOST_CTRL, _check, _dist, _log, _new_game, _peer, _skip, _wait, _wait_intro, _world, start_pair
+from tests import _side_by_side, _check, _dist, _log, _new_game, _not_busy, _peer, _shared_reset, _skip, _wait, _world, start_pair
 from tests_movers import _creatures, _robots
 
 KEYS = ("coin_multiplier", "price_multiplier", "tool_damage", "creature_toughness", "player_speed", "robot_speed")
@@ -68,19 +68,10 @@ def _level(h, name) -> None:
 
 def test_toughness(keep: bool = False) -> bool:
     """The mandragora part alone (both players stay on their chair)."""
-    ok = False
+    ok, h = False, None
     try:
-        qc.kill_all()
-        time.sleep(1)
-        qc.launch("host", HOST_CTRL, "host")
-        time.sleep(2)
-        qc.launch("client", CLIENT_CTRL, "client", extra_env={"QCMP_JOIN": "0"})
-        h, c = qc.Ctl(HOST_CTRL).connect(120), qc.Ctl(CLIENT_CTRL).connect(120)
-        for name, ctl in (("host", h), ("client", c)):
-            ctl.wait_for(lambda s: s.get("scene") == "Menu", f"{name} main menu", timeout=120)
-            _new_game(ctl, name)
-        for name, ctl in (("host", h), ("client", c)):
-            _wait_intro(name, ctl)
+        _, _, h, c = _shared_reset()
+        _side_by_side(lambda: (_new_game(h, "host"), _not_busy(h, "host")), lambda: (_new_game(c, "client"), _not_busy(c, "client")))
         player = h.call("state")["player"]
         _log(f"sitting: {player['sitting']}, speed {player['speed']}, at most {[(n, _level(h, n), h.call('state')['player']['max_speed'])[::2] for n in LEVELS]}")
         ok = _toughness(h, c, lambda name: _level(h, name))

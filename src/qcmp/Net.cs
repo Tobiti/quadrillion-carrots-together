@@ -8,13 +8,14 @@ internal enum MsgType : byte
     Welcome = 2,   // host -> client: yourId, host session id, host mod version
     State = 3,     // any: playerId, seq, pos, yaw, pitch, flags, tool
     Bye = 4,       // any: playerId
-    Name = 5,      // host -> clients: playerId, name
+    Name = 5,      // host -> clients: playerId, name, whether its connection is away (Net.HoldMs)
     Event = 6,     // reliable game events, packed: first seq, count, then per event origin, len, payload
-    Ack = 7,       // cumulative ack: seq
+    Ack = 7,       // cumulative ack: seq; client -> host also: the last event it has said itself
     Reset = 8,     // host -> unknown sender: "I don't know you (any more), say Hello again"
     Reject = 9,    // host -> client with another protoVersion: the host's, and its mod version in words. Never changes: older versions, the original and later ones read it
     Look = 10,     // any, every second and when it changes: playerId, how its animal is dressed; host relays
     TurnedAway = 11, // host -> client: why it can't come in (Net.Refusal), then for the password: the number to sign with it (Door.cs); for other mods: the host's list
+    Back = 12,     // host -> client that was away (Net.HoldMs): is that still you? client -> host: playerId, the connection from its Hello. Both: the last event so far
     Stream = 20,   // unreliable world state stream (moving boxes, robots, ...): origin, payload; host relays
     Bundle = 21,   // any: several of the others in one packet, in order, each behind its length (Bundle.cs)
 }
@@ -40,6 +41,7 @@ internal sealed class Peer
     public bool HasState;
     public Look? Look;               // null until its first Look message
     public long LastHeardMs;
+    public bool Away;                 // nothing heard for a while, but its place is kept (Net.HoldMs)
     public ReliableLink Link = new(); // host side: reliable channel to this client
     // Host side, from Join.cs. It can ask again while the world it asked for before is still being written.
     public bool AsksWorld;            // waits for the host to be in gameplay
@@ -47,6 +49,7 @@ internal sealed class Peer
     public bool AwaitsFile;           // it has the marker, the world file is being written
     public bool HasWorld;             // it was sent this world
     public string? PlayerId;          // whose inventory is its own (Players.cs)
+    public readonly Dictionary<string, byte[]> Shared = []; // what it was told the others have (CarryOn.cs)
     public bool SharesLoot;           // host side: it asked for the boss's shared carrots (Loot.cs)
     public Bundle Bundle = new();     // host side: what goes to it at the end of this frame (Net._toHost is the client's)
 }
@@ -59,13 +62,19 @@ internal sealed class Net : IDisposable
 {
     /// <summary>Another number whenever the messages change: only games with the same one play together. This fork counts from 101.
     /// The original (17 in its 1.0.2) doesn't get that far, so that none of its versions, now or later, is taken for one of ours.</summary>
-    public const byte ProtocolVersion = 102;
+    public const byte ProtocolVersion = 103;
     public const int MaxClients = 16;
     /// <summary>Host: how many of them may play at once (max_players, without the host).</summary>
     public static int ClientLimit = MaxClients;
     /// <summary>Silence after which a player (or, on a client, the host) counts as gone.</summary>
     public static int TimeoutMs = 15000;
-
+    /// <summary>A player in the host's world keeps their place for longer, until nothing was heard for this long (0: no longer). Both
+    /// sides leave everything as it is: what there is to say waits in the link, which hands on everything once and in order however
+    /// late that is, and everyone plays on in the same world. What each message is worth by then says the column Gap in Messages.cs.
+    /// Whichever of the two gives it up throws its link away, so that the other can't go on with it either, and the world is loaded again.</summary>
+    public static int HoldMs = 120_000;
+    /// <summary>More than that doesn't wait for one player: then it is given up too. Bytes, as ReliableLink counts them.</summary>
+    private const int MaxWaiting = 4 * 1024 * 1024;
     private readonly ITransport _transport;
     private readonly string _name;
     private readonly ulong _hostEp;
@@ -82,6 +91,12 @@ internal sealed class Net : IDisposable
     public bool IsHost { get; }
     public byte MyId { get; private set; }
     public bool Connected => IsHost || MyId != 0;
+    /// <summary>Client: nothing is heard of the host, but we go on in its world for a while (HoldMs). Still Connected.</summary>
+    public bool Away { get; private set; }
+    /// <summary>Connected, and the other side hears us too, as far as we know.</summary>
+    public bool InTouch => Connected && !Away;
+    /// <summary>Client: how long ago the host was heard last.</summary>
+    public long HostSilentMs => NowMs - _lastStateFromHostMs;
     public readonly Dictionary<byte, Peer> Peers = new();
     public long PacketsIn, PacketsOut;
     /// <summary>For the tests: how many events and streams of each kind came from others since the game started.</summary>
@@ -101,7 +116,8 @@ internal sealed class Net : IDisposable
     /// <summary>Client: the host said goodbye (it stopped hosting or quit).</summary>
     public bool HostLeft { get; private set; }
     /// <summary>Client: the connection to the host was lost (timeout, host reset or goodbye) and not made again yet.</summary>
-    public bool Lost { get; private set; }
+    public bool Lost => _lost || Away;
+    private bool _lost;
     /// <summary>Client: the host's mod version (from Welcome).</summary>
     public string HostVersion { get; private set; } = "";
     public enum Refusal : byte { None, OtherVersion, OtherMods, Password, WrongPassword, Removed, Full } // sent as numbers
@@ -147,6 +163,9 @@ internal sealed class Net : IDisposable
     /// (it restarted) rather than the same one we lost.</summary>
     public Action<bool>? OnReconnected;
 
+    /// <summary>Client: whether we are in the host's world, and so can go on there after a break. Null: no.</summary>
+    public Func<bool>? InItsWorld;
+
     /// <summary>Main thread callback for reliable game events from other players: (originPlayerId, payload).</summary>
     public Action<byte, byte[]>? OnEvent;
 
@@ -159,7 +178,7 @@ internal sealed class Net : IDisposable
     /// <summary>Unreliable, unordered: latest-state data that is resent anyway (poses). Host relays client streams.</summary>
     public void SendStream(byte[] payload)
     {
-        if (!Connected) return;
+        if (!InTouch) return;
         var data = StreamPacket(payload);
         if (IsHost) Broadcast(data, except: null);
         else Send(_hostEp, data);
@@ -171,23 +190,39 @@ internal sealed class Net : IDisposable
         if (!Connected) return;
         if (IsHost)
         {
-            foreach (var p in Peers.Values)
-                if (p.EndPoint != null) p.Link.Enqueue(MyId, payload);
+            foreach (var p in Peers.Values) Queue(p, MyId, payload);
         }
-        else _hostLink.Enqueue(MyId, payload);
+        else Queue(_hostLink, Away, MyId, payload);
     }
+
+    /// <summary>Every event goes through here. away: of the one it is for, or of ourselves.</summary>
+    private static void Queue(ReliableLink link, bool away, byte origin, byte[] payload)
+    {
+        var gap = Messages.Event(payload[0])?.Gap;
+        if (away && gap == Gap.Skip) return;
+        link.Enqueue(origin, payload);
+        if (gap == Gap.Reload) link.LastReload = link.LastOut;
+    }
+
+    private static void Queue(Peer p, byte origin, byte[] payload)
+    {
+        if (p.EndPoint != null) Queue(p.Link, p.Away, origin, payload);
+    }
+
+    /// <summary>Whether a connection that has been silent for so long is kept, once the player is in the world.</summary>
+    private static bool Holds(ReliableLink link, long silentMs) =>
+        silentMs <= HoldMs && link.LastReload <= link.Acked && link.Waiting <= MaxWaiting;
 
     /// <summary>Host only: sends a game event to one client.</summary>
     public void SendEventTo(byte peerId, byte[] payload)
     {
-        if (IsHost && Peers.TryGetValue(peerId, out var p) && p.EndPoint != null)
-            p.Link.Enqueue(MyId, payload);
+        if (IsHost && Peers.TryGetValue(peerId, out var p)) Queue(p, MyId, payload);
     }
 
     /// <summary>Host only: an unreliable stream packet to one client.</summary>
     public void SendStreamTo(byte peerId, byte[] payload)
     {
-        if (IsHost && Peers.TryGetValue(peerId, out var p) && p.EndPoint != null)
+        if (IsHost && Peers.TryGetValue(peerId, out var p) && p.EndPoint != null && !p.Away)
             Send(p.EndPoint.Value, StreamPacket(payload));
     }
 
@@ -290,7 +325,7 @@ internal sealed class Net : IDisposable
         if (IsHost)
         {
             foreach (var p in Peers.Values)
-                if (p.EndPoint != null)
+                if (p.EndPoint != null && !p.Away)
                     foreach (var pkt in p.Link.Flush(NowMs)) Send(p.EndPoint.Value, pkt);
             if (NowMs - _lastBacklogLogMs >= 3000)
             {
@@ -301,7 +336,7 @@ internal sealed class Net : IDisposable
                                  $"window {p.Link.Window}, round trip {p.Link.RttMs} ms, {p.Link.Resends} resent");
             }
         }
-        else if (MyId != 0)
+        else if (InTouch)
         {
             foreach (var pkt in _hostLink.Flush(NowMs)) Send(_hostEp, pkt);
         }
@@ -332,16 +367,53 @@ internal sealed class Net : IDisposable
             else Send(_hostEp, LookPacket(MyId, _lookSent));
         }
 
+        if (IsHost) LookForSilence(); else LookForHost();
+    }
+
+    /// <summary>Host: players of whom nothing was heard for too long.</summary>
+    private void LookForSilence()
+    {
         List<Peer>? gone = null;
         foreach (var p in Peers.Values)
-            if (NowMs - p.LastHeardMs > TimeoutMs) (gone ??= new()).Add(p);
+        {
+            if (NowMs - p.LastHeardMs <= TimeoutMs) continue;
+            if (!p.HasWorld || !Holds(p.Link, NowMs - p.LastHeardMs)) { (gone ??= new()).Add(p); continue; }
+            if (p.Away) continue;
+            GivenUp(p); // Breaks has it from here on: it counts when they are back
+            (p.Away, p.Last.Flags) = (true, 0); // nobody stands around here any more
+            Log.Info($"net: nothing heard of {Who(p)} for {TimeoutMs / 1000} s, its place is kept for now");
+            SendName(p);
+        }
         if (gone != null) foreach (var p in gone)
         {
-            if (p.EndPoint is { } ep) Breaks.GivenUp(_transport.Person(ep), Who(p), p.LastHeardMs);
-            Gone(p, "timed out");
+            GivenUp(p);
+            Gone(p, "timed out" + (p.Away ? $" ({(NowMs - p.LastHeardMs) / 1000} s, {p.Link.Unacked} events waiting)" : ""));
         }
-        if (!IsHost && MyId != 0 && NowMs - _lastStateFromHostMs > TimeoutMs)
-            LoseHost("lost the host (nothing heard for " + TimeoutMs / 1000 + " s), re-handshaking");
+    }
+
+    private void GivenUp(Peer p) { if (p.EndPoint is { } ep) Breaks.GivenUp(_transport.Person(ep), Who(p), p.LastHeardMs); }
+
+    /// <summary>Client: nothing heard of the host for too long, or of another player.</summary>
+    private void LookForHost()
+    {
+        if (MyId != 0 && HostSilentMs > TimeoutMs)
+        {
+            if (InItsWorld?.Invoke() != true || !Holds(_hostLink, HostSilentMs))
+            {
+                LoseHost($"lost the host (nothing heard for {HostSilentMs / 1000} s), re-handshaking");
+                return;
+            }
+            if (Away) return;
+            Away = true;
+            foreach (var p in Peers.Values) p.Last.Flags = 0; // what they do now isn't known
+            Log.Info($"net: nothing heard of the host for {TimeoutMs / 1000} s, going on in its world for now");
+            return;
+        }
+        // The host says who is away, and that gets here a little later. While it isn't heard itself, nobody is missed.
+        if (MyId != 0 && HostSilentMs > 1000) return;
+        List<Peer>? gone = null;
+        foreach (var p in Peers.Values) if (NowMs - p.LastHeardMs > (p.Away ? HoldMs : TimeoutMs) + 2000) (gone ??= []).Add(p);
+        if (gone != null) foreach (var p in gone) Gone(p, "timed out");
     }
 
     private void Take(ulong from, byte[] data)
@@ -360,16 +432,35 @@ internal sealed class Net : IDisposable
     /// <summary>Host: a packet from this player.</summary>
     private void Heard(Peer p)
     {
-        if (NowMs - p.LastHeardMs > Breaks.LongMs) Breaks.Heard(Who(p), NowMs - p.LastHeardMs);
+        if (p.Away)
+        {
+            Log.Info($"net: {Who(p)} is back and goes on in this world, {p.Link.Unacked} events waited");
+            Breaks.Back(_transport.Person(p.EndPoint!.Value), NowMs);
+            p.Away = false;
+            p.Link.Resume();
+            SendName(p);
+        }
+        else if (NowMs - p.LastHeardMs > Breaks.LongMs) Breaks.Heard(Who(p), NowMs - p.LastHeardMs);
         p.LastHeardMs = NowMs;
     }
 
     /// <summary>Client: the same of the host.</summary>
     private void HeardHost()
     {
-        Breaks.Heard("the host", NowMs - _lastStateFromHostMs);
+        Breaks.Heard("the host", HostSilentMs);
         _lastStateFromHostMs = NowMs;
+        if (!Away) return;
+        Away = false;
+        _hostLink.Resume();
+        foreach (var p in Peers.Values) p.LastHeardMs = NowMs; // nobody was heard
+        Log.Info($"net: the host is there again, going on in its world, {_hostLink.Unacked} events waited");
     }
+
+    /// <summary>Host: this player is in the game, and not away.</summary>
+    public bool Here(byte id) => Peers.TryGetValue(id, out var p) && !p.Away;
+
+    /// <summary>For OnEvent: this one was said before or during a break that is over now. Such events come all at once.</summary>
+    public bool Late { get; private set; }
 
     private void Gone(Peer p, string why)
     {
@@ -388,18 +479,18 @@ internal sealed class Net : IDisposable
         if (Player(turn) is not { } p) Broadcast(LookPacket(0, _lookSent), except: null);
         else if (p.Look is { } worn) Broadcast(LookPacket(p.Id, worn), except: p);
         if (turn != 0) return;
-        var named = Player(round % (Peers.Count + 1));
-        SendName(named?.Id ?? 0, named?.Name ?? _name);
+        if (Player(round % (Peers.Count + 1)) is { } named) SendName(named); else SendName(0, _name, away: false);
     }
 
     /// <summary>Host: tells everyone the names of everyone.</summary>
     private void SendNames()
     {
-        SendName(0, _name);
-        foreach (var p in Peers.Values) SendName(p.Id, p.Name);
+        SendName(0, _name, away: false);
+        foreach (var p in Peers.Values) SendName(p);
     }
 
-    private void SendName(byte id, string name) => Broadcast(Build(MsgType.Name, w => { w.Write(id); w.Write(name); }), except: null);
+    private void SendName(Peer p) => SendName(p.Id, p.Name, p.Away);
+    private void SendName(byte id, string name, bool away) => Broadcast(Build(MsgType.Name, w => { w.Write(id); w.Write(name); w.Write(away); }), except: null);
 
     private long _lastStateFromHostMs, _lookSentMs;
     private int _looksRepeated;
@@ -412,7 +503,7 @@ internal sealed class Net : IDisposable
     {
         Log.Info("net: " + why);
         MyId = 0;
-        Lost = true;
+        (_lost, Away) = (true, false);
         Peers.Clear();
         _toHost = new Bundle(); // what it holds was for the old connection
         _lastHelloMs = 0;
@@ -463,8 +554,12 @@ internal sealed class Net : IDisposable
         return null;
     }
 
+    public bool Has(ulong ep) => PeerAt(ep) != null;
+
+    /// <summary>Host: a place that is kept goes to someone else only if there is no other, and first that of whoever is away longest.</summary>
     private byte? FreeId()
     {
+        if (Peers.Count >= ClientLimit && Peers.Values.Where(p => p.Away).MinBy(p => p.LastHeardMs) is { } away) Gone(away, "had its place kept, which someone else needs");
         for (int id = 1; id <= MaxClients && Peers.Count < ClientLimit; id++)
             if (!Peers.ContainsKey((byte)id)) return (byte)id;
         return null;
@@ -525,6 +620,13 @@ internal sealed class Net : IDisposable
         if (!IsHost && ep != _hostEp) return; // a client only talks with its host
         using var r = new BinaryReader(new MemoryStream(data), Encoding.UTF8);
         var type = (MsgType)r.ReadByte();
+        // Someone else can have got the address meanwhile: nothing counts before they have said which connection they are. In a bundle
+        // each message is looked at on its own.
+        if (IsHost && type is not (MsgType.Hello or MsgType.Back or MsgType.Bye or MsgType.Bundle) && PeerAt(ep) is { Away: true } silent)
+        {
+            if (Due(ep, "back", 500)) Send(ep, Build(MsgType.Back, w => w.Write(silent.Link.LastOut)));
+            return;
+        }
         switch (type)
         {
             case MsgType.Hello when IsHost:
@@ -536,6 +638,11 @@ internal sealed class Net : IDisposable
                 uint connection = r.ReadUInt32();
                 var signed = r.ReadBytes(r.ReadByte());
                 var peer = PeerAt(ep);
+                if (peer is { Away: true } && peer.Connection != connection) // it gave up too, or is someone else
+                {
+                    Gone(peer, "has a new connection");
+                    peer = null;
+                }
                 var who = (name, modVersion);
                 // Before the mods: strangers needn't know which ones we have.
                 switch (peer == null ? _door.Ask(ep, signed, NowMs) : Door.Answer.In)
@@ -591,7 +698,7 @@ internal sealed class Net : IDisposable
                 Peers.Remove(id); // our own name got here before the Welcome
                 HostSession = session;
                 if (reconnect && !newSession && !HostLeft) Breaks.Heard("the host", NowMs - _lastStateFromHostMs);
-                HostLeft = Lost = false;
+                HostLeft = _lost = false;
                 _lastStateFromHostMs = NowMs;
                 if (reconnect)
                 {
@@ -657,11 +764,28 @@ internal sealed class Net : IDisposable
             case MsgType.Reset when !IsHost:
                 if (MyId != 0) LoseHost("the host doesn't know us any more, reconnecting");
                 break;
+            case MsgType.Back when IsHost:
+            {
+                var (id, connection, last) = (r.ReadByte(), r.ReadUInt32(), r.ReadUInt32());
+                if (PeerAt(ep) is not { } peer || peer.Id != id || peer.Connection != connection) { ResetUnknown(ep); break; }
+                if (peer.Away) peer.Link.LateUpTo = last;
+                Heard(peer);
+                break;
+            }
+            case MsgType.Back:
+                if (MyId == 0) break;
+                _hostLink.LateUpTo = r.ReadUInt32();
+                Send(_hostEp, Build(MsgType.Back, w => { w.Write(MyId); w.Write(_connection); w.Write(_hostLink.LastOut); }));
+                break;
             case MsgType.Name when !IsHost:
             {
                 var id = r.ReadByte();
                 var name = Log.Private(CleanName(r.ReadString()));
-                if (id == 0 || id != MyId) GetOrAdd(id).Name = name; // before the Welcome MyId is 0 too
+                bool away = r.ReadBoolean();
+                if (id != 0 && id == MyId) break; // before the Welcome MyId is 0 too
+                var p = GetOrAdd(id);
+                (p.Name, p.Away) = (name, away);
+                if (away) p.Last.Flags = 0;
                 break;
             }
             case MsgType.State:
@@ -714,24 +838,32 @@ internal sealed class Net : IDisposable
                 var ready = new List<(byte origin, byte[] payload)>();
                 link.Receive(data, ready);
                 if (from != null) Heard(from);
-                var ack = new byte[5];
+                var ack = new byte[IsHost ? 5 : 9];
                 ack[0] = (byte)MsgType.Ack;
                 BitConverter.TryWriteBytes(ack.AsSpan(1), link.Delivered);
+                if (!IsHost) BitConverter.TryWriteBytes(ack.AsSpan(5), link.LastOut);
                 Send(ep, ack);
+                uint seq = link.Delivered - (uint)ready.Count;
                 foreach (var (o, pl) in ready)
                 {
+                    Late = ++seq <= link.LateUpTo;
                     if (from != null && o != from.Id) continue; // a client speaks for itself only, never for the host or another player
                     if (!Guard.Event(o, pl)) { Refuse(o, pl.Length > 0 ? $"event {pl[0]}" : "an empty event"); continue; }
+                    var gap = Messages.Event(pl[0])!.Gap;
+                    if (Late && gap == Gap.Skip) continue; // from before it was known that the line is cut
                     EventsHeard[pl[0]]++;
                     if (IsHost && (ShouldRelay == null || ShouldRelay(pl)))
                     {
                         // Relay to every other client, keeping the original author.
                         foreach (var p in Peers.Values)
-                            if (p != from && p.EndPoint != null) p.Link.Enqueue(o, pl);
+                            if (p != from) Queue(p, o, pl);
                     }
+                    // What we said during the break comes to them after they said this, and would undo it there.
+                    if (from != null && gap == Gap.SayBack && seq <= from.Link.UnawareUpTo) Queue(from, MyId, pl);
                     try { OnEvent?.Invoke(o, pl); }
                     catch (Exception e) { Log.Error("event handler", e); }
                 }
+                Late = false;
                 break;
             }
             case MsgType.Stream:
@@ -764,8 +896,11 @@ internal sealed class Net : IDisposable
             {
                 if (!Connected) return;
                 var upTo = r.ReadUInt32();
-                if (IsHost) PeerAt(ep)?.Link.OnAck(upTo, NowMs);
-                else _hostLink.OnAck(upTo, NowMs);
+                if (!IsHost) { _hostLink.OnAck(upTo, NowMs); break; }
+                var last = r.ReadUInt32();
+                if (PeerAt(ep) is not { } acks) break;
+                acks.Link.OnAck(upTo, NowMs);
+                if (acks.Link.UnawareUpTo == uint.MaxValue && upTo >= acks.Link.SaidUpTo) acks.Link.UnawareUpTo = last;
                 break;
             }
             case MsgType.Bye:
@@ -782,6 +917,7 @@ internal sealed class Net : IDisposable
                 {
                     if (id == 0)
                     {
+                        if (HostLeft) return; // it says so more than once
                         LoseHost("the host stopped hosting");
                         HostLeft = true;
                         TurnedAway(Refusal.None);
@@ -810,12 +946,16 @@ internal sealed class Net : IDisposable
         if (p.HasState && (ushort)(p.Last.Seq - s.Seq) < 1000) { p.LastHeardMs = NowMs; return; }
         p.Last = s;
         p.HasState = true;
+        p.Away = false;
         p.LastHeardMs = NowMs;
     }
 
+    private long _lastKnockMs;
+
     public void SendLocalState(Vec3 pos, float yaw, float pitch, byte flags, byte tool = 255)
     {
-        if (!Connected) return;
+        if (!Connected || Away && NowMs - _lastKnockMs < 500) return; // away: only so that the host hears us once it can
+        _lastKnockMs = NowMs;
         var s = new PlayerState { Id = MyId, Seq = ++_seq, Pos = pos, Yaw = yaw, Pitch = pitch, Flags = flags, Tool = tool };
         var data = Build(MsgType.State, w => WriteState(w, s));
         if (IsHost) Broadcast(data, except: null);
@@ -826,7 +966,7 @@ internal sealed class Net : IDisposable
     {
         if (!IsHost) return;
         foreach (var p in Peers.Values)
-            if (p != except && p.EndPoint != null) Send(p.EndPoint.Value, data);
+            if (p != except && p.EndPoint != null && !p.Away) Send(p.EndPoint.Value, data);
     }
 
     private static byte[] Build(MsgType type, Action<BinaryWriter> body)
@@ -867,7 +1007,10 @@ internal sealed class Net : IDisposable
             if (IsHost) { foreach (var p in Peers.Values) if (p.EndPoint != null) foreach (var pkt in p.Link.Flush(NowMs)) Send(p.EndPoint.Value, pkt); }
             else if (Connected) foreach (var pkt in _hostLink.Flush(NowMs)) Send(_hostEp, pkt);
             var bye = Build(MsgType.Bye, w => w.Write(MyId));
-            if (IsHost) Broadcast(bye, null); else if (Connected) Send(_hostEp, bye);
+            // If it got lost, this place would be kept for us, and friends would wait for the host.
+            for (int i = 0; i < 3; i++)
+                if (!IsHost) { if (Connected) Send(_hostEp, bye); }
+                else foreach (var p in Peers.Values) if (p.EndPoint is { } ep) Send(ep, bye);
         }
         catch { }
         Breaks.Sum(hostAway: Lost && !HostLeft);

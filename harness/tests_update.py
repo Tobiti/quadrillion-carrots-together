@@ -13,7 +13,7 @@ from pathlib import Path
 import qc
 import winshot
 from pad import Pad
-from tests import _check, _log, _mp, _start_client, _start_host, _wait, _world
+from tests import _check, _continue_game, _log, _mp, _start_client, _start_host, _wait, _world, restart_host
 
 
 def test_setupgame(keep: bool = False) -> bool:
@@ -125,8 +125,10 @@ def test_update(keep: bool = False) -> bool:
         ok &= _check((folder / "QCMP-Setup.exe").read_bytes() == b"a newer setup" * 100_000 and not (folder / "game.txt").exists(), "the setup lies ready")
         ok &= _check(bool(_wait(lambda: not (c.call("state")["net"] or {}).get("connected"), 20)), "the friend's game knows that the host is gone")
 
-        hp, h = _start_host(fresh=False)
-        ok &= _check(abs(_world(h)["coins"] - coins) < 0.01, f"the world was saved: {_world(h)['coins']} coins, {coins} before")
+        hp, h = restart_host()
+        _continue_game(h)
+        # The game puts the coins in a moment after the player is there.
+        ok &= _check(bool(_wait(lambda: abs(_world(h)["coins"] - coins) < 0.01, 10)), f"the world was saved: {_world(h)['coins']} coins, {coins} before")
     except Exception as e:  # noqa: BLE001
         import traceback
         _log(f"FAIL: {e}\n{traceback.format_exc()}")

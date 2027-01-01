@@ -35,6 +35,11 @@ internal static class Names
         return build;
     }
 
+    /// <summary>For the tests, as if an update had changed the game. QCMP_SPOIL=Class.name=other,...: whoever asks for that method or field of
+    /// the class gets the other one, or none if there is no such.</summary>
+    public static readonly Dictionary<string, string> Spoiled = (Environment.GetEnvironmentVariable("QCMP_SPOIL") ?? "")
+        .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(s => s.Split('=')).ToDictionary(s => s[0], s => s[^1]);
+
     /// <summary>What this build calls a class ("Namespace.Name"), or null if the table doesn't rename it.</summary>
     public static string? Class(string fullName) => Classes.GetValueOrDefault(fullName);
 

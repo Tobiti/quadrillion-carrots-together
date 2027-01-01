@@ -74,8 +74,11 @@ Every build of the game calls most of its methods, and some classes, something e
    `dotnet run -c Release --project harness/names/disasm -- "<game folder>" Class.method` shows a method's code. If a method takes or returns
    something else now, the mod's code that calls or hooks it has to change too. If a class isn't found, look for it in the new list
    (`dump/classes-BUILD.txt`), take back `names.txt` (git) and run the command again with `--same OLD=NEW`.
-   What only other mods may use needn't be settled at once.
-4. Run the same again. It sees that `names.txt` is for this build and only checks. Go on when it says "Ready for the first start with the mod".
+   What only other mods may use needn't be settled at once. Nor what only the boss, the elevators, the propellers or the beacon need
+   (`src/qcmp/Groups.cs`): leave the `#? ` and the mod runs without that part, as the command says at its end (`off  Sync.InitBoss: ...`).
+   The Multiplayer menu tells the players, and who has that part can't play with who hasn't.
+4. Run the same again. It sees that `names.txt` is for this build and only checks. Go on when it says "Ready for the first start with the mod",
+   or that the mod starts without a part, if only names of that part are still not clear.
 5. If there are new kinds of things in saves, see that `WorldCheck.cs` lets them in (`harness/guardcheck` with a world of the new version).
 6. `python harness/qc.py test` with `presence`, `world` and `tool` first, then `boss`, `bossloot`, `bossjoin`, `expansion` and `objectives`, where most of the
    scrambled names are used, and then the whole suite. A round of `harness/soak.py` finds what no test has thought of.
@@ -115,11 +118,17 @@ needs a second Steam account, so that part is tested with a friend). `python har
 shared wallet, carrot digging, real mouse pulling, join-in-progress, gates/chests/upgrades, the other world objects (`test interactables`),
 per-player inventories (rejoin, host quitting) and buying tools/upgrades and taking field keys,
 flying carrots (`test flight`), carrot boxes (`test boxes`, `test boxjoin`), robots (`test robots`) and mandragoras (`test creatures`). Logs and screenshots go to `runs/`.
-`python harness/qc.py suite` builds, deploys and runs them all in about an hour. With `--groups 2` two groups of them run side by side
-with two games each, which should take about 35 minutes: the second has its own ports and `runs/group2`, and does without the keys, the mouse and the
-settings. A new test that needs one of those goes into `ONLY_ONE` in harness/qc.py, one with three games into `THREE_GAMES`. To press a
+`python harness/qc.py suite` builds, deploys and runs them all in less than an hour. With `--groups 2` two groups of them run side by side
+with two games each, which should take about half an hour: the second has its own ports and `runs/group2`, and does without the keys, the mouse and the
+settings. A new test that needs one of those goes into `ONLY_ONE` in harness/qc.py. To press a
 button or to walk no test needs them: `harness/pad.py` does so by controller, whatever window is in front. Real keys, clicks and typing are left
-to `chat`, `menu`, `ipjoin`, `door` and, for the tools, `tool`. Two groups take
+to `chat`, `menu`, `pausemenu`, `ipjoin`, `door` and, for the tools, `tool`.
+A game takes long to start, so the tests take turns with those that run (`SHARED` in harness/qc.py): one list for two players, one for a single big
+window, one for three players. A new test goes into one of these, about where its length belongs, as whichever group is free takes the next one. It
+starts with `start_pair()`, `_start_host()`, `two_players()`, `one_game()` or `three_games()` (harness/tests.py), which bring the games into the
+state of a fresh start: the main menu, the session of any role and port (`as_started`), the options and test knobs. Counters go on, so compare with what
+they were before. Only a crash, or something that is read when the game starts, needs `restart_host()` or an own start (`OWN_LAUNCH_TESTS`). Each test gets a
+fresh world, except for those in `SAME_WORLD`, which go on in that of the one before. Two groups take
 16 GB of free memory and may make Windows enlarge the page file; with less, all runs one after the other. A test that failed runs
 once more by itself at the end (not with `--once`, nor if more than five failed). If it gets through then, the summary says `only at the second
 attempt`: it isn't counted as passed, and the run has failed. Logs and pictures of the first attempt are in its `first-attempt`.
@@ -129,8 +138,10 @@ result, and the last line of the summary counts those tests. After a run of all 
 got from another (`NEVER CAME`): every game counts them (`{"cmd":"heard"}`) and is asked before it is closed.
 A run first looks whether what its tests need is there (`_prepare` in harness/qc.py): the example mods are built, without a setup or with
 mods of your own in the game's `QCMP\mods` it stops at once.
-`test reconnect` crashes and restarts the host, freezes the client and stops hosting; `test safety` checks bad
-settings and the mod switched off; `test install` deploys and undeploys into a scratch folder and checks the zip; `test setup` installs, updates and
+`test reconnect` crashes and restarts the host, freezes the client and stops hosting, with the way back through the main menu, as all other
+tests of a break have it (`hold` is 0 for them); `test hold` and `test holdthree` cut the line for up to a minute and go on in the same world; `test badnet` hosts on a port that is taken and joins a host
+that there isn't; `test safety` checks a bad role and the mod switched off; `test parts` plays without the boss and the elevators
+(`QCMP_SPOIL=Class.name=other,...` has the mod look for another method or field, as if an update had changed the game); `test install` deploys and undeploys into a scratch folder and checks the zip; `test setup` installs, updates and
 uninstalls with QCMP-Setup.exe in a scratch folder, `test setupover` does so over other versions of the mod and with releases that are of no use.
 `test setupgame` has the setup started as by the game's **Update now**, and `test update` presses that in the game, with a friend connected.
 `dotnet run -c Release --project harness/updatecheck` checks without the game what it makes of every kind of answer, file and redirect. None of them asks GitHub.
@@ -155,18 +166,21 @@ The mod gives each test game a controller of its own for that (`{"cmd":"pad"}`, 
 `harness/soak.py` does for players who do far more, but by commands.
 `dotnet run -c Release --project harness/emotecheck` checks their messages and thousands of cut-off gifts without the game,
 the emotes that mods bring, that files of older versions (`OldFiles.cs`) keep everyone's inventory and settings, the copies of the
-host's world (`WorldCopies.cs`): which ones stay, and saves, full disks and crashes in the middle of one; and that nothing personal is
+host's world (`WorldCopies.cs`): which ones stay, and saves, full disks and crashes in the middle of one; which friends' worlds can be
+gone on with (`FriendWorlds.cs`); and that nothing personal is
 left in the logs that players pack for others (`LogPack.cs`). A name or typed address that gets into the log goes through
 `Log.Private` first, or it can't be taken out. `test copies` puts a copy of the world back. `test modemotes` plays
 mods' emotes with two players: the wheel's pages, sounds, messages between mods.
 `test avatar` checks the other player's figure (walk, crouch, jump, pulling, held tools) and saves screenshots of each pose.
 `test worlds` has the host change worlds under a friend and a friend start one of their own while waiting, `test handover`
-has players leave with a robot and a box in their hands, and `test alone` goes on without the host. In `test friendhosts` a friend does that and then hosts the world. `test carrotcheck` makes one
+has players leave with a robot and a box in their hands, and `test alone` goes on without the host. In `test friendhosts` a friend does that and then hosts the world. In
+`test carryon` the host allowed it, its game is killed, and the world goes round: to a friend, and back to the host's own save. `test carrotcheck` makes one
 game forget some carrots and measures how long that lasts.
 `harness\modcheck\check.cmd <dotnet.exe>` checks the mod loader without the game.
 `python harness/forgetcheck.py` looks for everything that `Sync` keeps from one frame to the next. What is forgotten when another world is
 loaded, a session starts or ends, or a join begins is one table, `Forget.cs`. A new list goes into a `Forget...` method of its file that is
 in there, or says at its declaration why it is kept (`// kept: ...`). Whether it is the right moment, the check can't tell.
+It also finds what only a part of the mod looks up that may be missing (`Groups.cs`), when another file uses it.
 `dotnet run -c Release --project harness/linkcheck` checks the connection without the game: events over a network that loses and
 reorders packets, how late they are, who knows whom after joining, that the poses of boxes, robots and creatures come out as they
 went in, what a host's frame costs with many friends, and that the carrot check puts right what is wrong and nothing else.

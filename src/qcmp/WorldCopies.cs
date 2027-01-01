@@ -10,6 +10,7 @@ namespace Qcmp;
 ///   - Both files are of one moment: what the others have comes from Players.cs together with the play time of the save it goes
 ///     with, and the world is taken once it has that play time in it. So a save that is being written is waited for.
 ///   - A copy has its name once all of it is on the disk. Until then, and while it is deleted, the folder ends in ".part".
+///   - The player's own save that a friend's world replaces (CarryOn.cs) is copied to "replaced" in there, and that copy is never deleted.
 ///   - Only folders with such a name and nothing else in them than these files are ever deleted, file by file.
 /// All of that on another thread: a slow or full disk, or a file in use, costs the copy and not the game.
 /// No game calls here: harness/emotecheck (CopyChecks.cs) runs it without the game.
@@ -22,6 +23,18 @@ internal static class WorldCopies
     private const string World = "World.bin", Unfinished = ".part", NameFormat = "yyyy-MM-dd_HH-mm-ss";
 
     public static string PlayersFile(string runId) => $"qcmp-players-{runId}.json";
+
+    /// <summary>The run in such a name; null if it isn't one.</summary>
+    internal static string? RunOf(string name) =>
+        name.Split('-') is [_, _, { Length: 37 } id] && Guid.TryParseExact(id[..32], "N", out var run) && name == PlayersFile(run.ToString("N")) ? id[..32] : null;
+
+    /// <summary>The world in a save folder, and the file with what the others have that lies beside it.</summary>
+    internal static string WorldIn(string saves) => Path.Combine(saves, "Game", World);
+    internal static string PlayersBeside(string worldFile, string runId) => Path.Combine(Path.GetDirectoryName(worldFile)!, PlayersFile(runId));
+
+    // Both are in the file as they are in memory: 16 bytes that no other run has, and 8 that no other save of it has.
+    internal static bool Has(byte[] world, Guid run) => world.AsSpan().IndexOf(run.ToByteArray()) >= 0;
+    internal static bool Has(byte[] world, double at) => world.AsSpan().IndexOf(BitConverter.GetBytes(at)) >= 0;
 
     /// <summary>The newest save of the world that runs here, written or about to be. At: how long it was played by then (-1: an old
     /// save that doesn't say). Players: what PlayersFile has in it, null if nobody else was ever there.</summary>
@@ -95,14 +108,27 @@ internal static class WorldCopies
     internal static string Make(string worldFile, string folder, DateTime now)
     {
         var (world, save) = Read(worldFile);
+        return Make(world, save, folder, now, keepAll: false);
+    }
+
+    /// <summary>The same of a world that doesn't run here, before another one takes its place (CarryOn.cs). Nobody writes to it meanwhile.
+    /// It is nowhere else then, so it stays: they have a folder of their own. Throws if it can't be copied, or isn't there any more.</summary>
+    internal static string MakeOf(string worldFile, Guid run, string folder, DateTime now)
+    {
+        var world = ReadAll(worldFile);
+        if (!Has(world, run)) throw new IOException($"'{worldFile}' is another world by now");
+        var players = PlayersBeside(worldFile, run.ToString("N"));
+        return Make(world, new Save(run, -1, File.Exists(players) ? ReadAll(players) : null), folder, now, keepAll: true);
+    }
+
+    private static string Make(byte[] world, Save save, string folder, DateTime now, bool keepAll)
+    {
         var files = new List<(string Name, byte[] Data)> { (World, world) };
         if (save.Players != null) files.Add((PlayersFile(save.Run.ToString("N")), save.Players));
 
         Directory.CreateDirectory(folder);
         if (Copies(folder).Where(n => MadeAt(n) <= now).Max(StringComparer.Ordinal) is { } before && Same(Path.Combine(folder, before), files)) return "same as " + before;
-        string copy;
-        while (Path.Exists(copy = Path.Combine(folder, now.ToString(NameFormat, CultureInfo.InvariantCulture))) || Path.Exists(copy + Unfinished)) now = now.AddSeconds(1);
-
+        var copy = NewFolder(folder, ref now);
         var part = copy + Unfinished;
         try
         {
@@ -116,7 +142,7 @@ internal static class WorldCopies
             throw;
         }
         // The old ones go only now that there is a new one.
-        foreach (var old in Outdated(Copies(folder), now).Concat(Copies(folder, Unfinished)))
+        foreach (var old in (keepAll ? [] : Outdated(Copies(folder), now)).Concat(Copies(folder, Unfinished)))
             try
             {
                 var gone = Path.Combine(folder, old);
@@ -126,6 +152,14 @@ internal static class WorldCopies
             }
             catch (Exception e) when (IsDisk(e)) { Log.Warn($"world copy: {old} can't be deleted now: {e.Message}"); }
         return "made " + Path.GetFileName(copy);
+    }
+
+    /// <summary>A folder in there named after this moment, or after the next one that no folder has yet.</summary>
+    internal static string NewFolder(string folder, ref DateTime now)
+    {
+        string made;
+        while (Path.Exists(made = Path.Combine(folder, now.ToString(NameFormat, CultureInfo.InvariantCulture))) || Path.Exists(made + Unfinished)) now = now.AddSeconds(1);
+        return made;
     }
 
     /// <summary>The world as it was last saved, and what the others had then. It is there whole at any time, so what can take a while
@@ -145,13 +179,12 @@ internal static class WorldCopies
             try
             {
                 var world = ReadAll(worldFile);
-                // Both are in the file as they are in memory: 16 bytes that no other run has, and 8 that no other save of it has.
-                if (world.AsSpan().IndexOf(save.Run.ToByteArray()) >= 0)
+                if (Has(world, save.Run))
                 {
                     // There is such a file, but it couldn't be read when this world was loaded.
-                    var players = Path.Combine(Path.GetDirectoryName(worldFile)!, PlayersFile(save.Run.ToString("N")));
+                    var players = PlayersBeside(worldFile, save.Run.ToString("N"));
                     if (save.Players == null && File.Exists(players)) save = save with { Players = ReadAll(players) };
-                    if (save.At < 0 || world.AsSpan().IndexOf(BitConverter.GetBytes(save.At)) >= 0) return (world, save);
+                    if (save.At < 0 || Has(world, save.At)) return (world, save);
                     before = (world, save); // what the others have has the last saves in it, not only the newest
                 }
                 else if (last) throw new NotSaved(save);
@@ -164,7 +197,7 @@ internal static class WorldCopies
     /// <summary>Without keeping the game from replacing the file meanwhile, which File.ReadAllBytes would.</summary>
     internal static FileStream Open(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
-    private static byte[] ReadAll(string path)
+    internal static byte[] ReadAll(string path)
     {
         using var f = Open(path);
         var data = new byte[f.Length];
@@ -196,7 +229,7 @@ internal static class WorldCopies
             catch (Exception e) when (IsDisk(e) && Environment.TickCount64 - start < PatienceMs) { }
     }
 
-    private static bool IsDisk(Exception e) => e is IOException or UnauthorizedAccessException;
+    internal static bool IsDisk(Exception e) => e is IOException or UnauthorizedAccessException;
 
     // ---------------------------------------------------------------- which ones stay
 
@@ -227,7 +260,7 @@ internal static class WorldCopies
     }
 
     private static bool IsOurs(FileSystemInfo f) => f is FileInfo && !f.Attributes.HasFlag(FileAttributes.ReadOnly)
-        && (f.Name == World || f.Name.Split('-') is [_, _, { Length: 37 } id] && Guid.TryParseExact(id[..32], "N", out var run) && f.Name == PlayersFile(run.ToString("N")));
+        && (f.Name == World || RunOf(f.Name) != null);
 
     private static void Delete(string folder)
     {

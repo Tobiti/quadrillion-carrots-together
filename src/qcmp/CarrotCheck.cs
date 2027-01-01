@@ -60,7 +60,7 @@ internal static unsafe partial class Sync
     private static readonly Dictionary<(string name, int pid), (Follow kind, int field, float until)> Followed = new();
     /// <summary>Carrots another player moved (restore: that the host has and we don't): where they go, once they have
     /// landed here. Placed together, with one walk over the carrots.</summary>
-    private static readonly Dictionary<(string name, int pid), (Pose pose, bool restore, float until)> PendingMoves = new();
+    private static readonly Dictionary<(string name, int pid), (Pose pose, bool restore, byte by, float until)> PendingMoves = new();
     /// <summary>Carrots that lie there for the one who dug them up, but couldn't be knocked out here: the message about where they
     /// came to rest lays them down. Until then (or this time, if it never comes) the check leaves them alone: on the host they would
     /// look like gone for good.</summary>
@@ -215,7 +215,7 @@ internal static unsafe partial class Sync
             }
             // Last: moving a carrot changes the places found above.
             var lift = new HashSet<int>();
-            var place = new List<(int pid, Pose pose, bool restore)>();
+            var place = new List<(int pid, Pose pose, bool restore, byte by)>();
             foreach (var (key, p) in PendingMoves.Where(p => p.Key.name == name).ToList())
             {
                 if (moving.Contains(key.pid))
@@ -227,14 +227,15 @@ internal static unsafe partial class Sync
                 // Moved, but not lying here: picked up meanwhile. To put back, but lying here: nothing to do.
                 if (found.ContainsKey(key.pid) == p.restore) continue;
                 if (p.restore && (!IsCollected(m, key.pid) || _told.Any(t => t.pid == key.pid && t.manager == name))) continue;
-                place.Add((key.pid, p.pose, p.restore));
+                place.Add((key.pid, p.pose, p.restore, p.by));
                 if (!p.restore) lift.Add(key.pid);
             }
             var lifted = lift.Count > 0 ? RemoveFromChunks(m, lift) : new();
-            foreach (var (pid, pose, restore) in place)
+            foreach (var (pid, pose, restore, by) in place)
             {
                 if (!restore && !lifted.Contains(pid)) continue; // still planted here
                 RestoreLying(m, pid, pose);
+                if (!restore) FlungElsewhere[(m, pid)] = by; // who touched it last; lifting it made it nobody's
                 if (restore) CheckRestored++; else CarrotsMovedApplied++;
                 if (restore && CheckRestored == 1 && FindInChunks(m, [pid]).Count == 0 && !LooseMoving(m).Contains(pid))
                     Log.Warn($"carrot check: carrot {pid} was put back but isn't in the world");
@@ -515,7 +516,7 @@ internal static unsafe partial class Sync
             {
                 int pid = r.ReadInt32();
                 var pose = ReadPose(r);
-                PendingMoves.TryAdd((name, pid), (pose, true, Unity.RealTime + 20f));
+                PendingMoves.TryAdd((name, pid), (pose, true, Nobody, Unity.RealTime + 20f));
                 NotLaunched.Remove((name, pid)); // it lies here then: who dug it up only moves it
                 break;
             }

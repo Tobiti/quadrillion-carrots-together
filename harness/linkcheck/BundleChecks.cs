@@ -10,7 +10,7 @@ internal static class BundleChecks
 {
     private static readonly byte[] Box = [1, 1, .. new byte[24]];       // a stream: one box
     private static readonly byte[] Bye = [(byte)MsgType.Bye, 0];        // the host's goodbye: who takes it in is out
-    private static readonly byte[] NameX = [(byte)MsgType.Name, 3, 1, (byte)'x'];
+    private static readonly byte[] NameX = [(byte)MsgType.Name, 3, 1, (byte)'x', 0];
 
     private static byte[] Together(params byte[][] messages) => [(byte)MsgType.Bundle, .. messages.SelectMany(m => (byte[])[(byte)m.Length, (byte)(m.Length >> 8), .. m])];
 

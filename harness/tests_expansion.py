@@ -2,14 +2,13 @@
 
 Run through qc.py: python harness/qc.py test expansion|objectives|trio|boss|bossloot|bossjoin
 """
-import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 import qc
 import tests
 import winshot
-from tests import _blasts, _check, _dist, _log, _peer, _skip, _wait, start_pair
+from tests import _blasts, _check, _dist, _log, _open_gate, _peer, _skip, _wait, start_pair
 
 
 def _things(ctl) -> dict:
@@ -43,20 +42,9 @@ def test_objectives(keep: bool = False) -> bool:
         c.call("add_key")
         me = c.call("state")["player"]["pos"]
 
-        def opened(gate) -> bool:
-            for x, z in ((0, 0), (4, 0), (-4, 0), (0, 4), (0, -4)):  # it only opens from the side of a zone that is open
-                if x or z:
-                    c.call("teleport", pos=[gate["pos"][0] + x, gate["pos"][1] + 1, gate["pos"][2] + z])
-                    time.sleep(0.5)
-                c.call("interact", kind="gate", id=gate["id"])
-                if next(g for g in c.call("list", kind="gate")["items"] if g["id"] == gate["id"])["unlocked"]:
-                    _log(f"gate {gate['id']} opened from {x}, {z}, client: {get(c)['steps']}")
-                    return True
-            return False
-
         # Many gates lie between two zones that are both closed: those near the start don't.
         gates = sorted((g for g in c.call("list", kind="gate")["items"] if not g["unlocked"]), key=lambda g: _dist(g["pos"], me))
-        if not any(opened(g) for g in gates[:6]):
+        if not _open_gate(c, gates[:6]):
             _log("FAIL: none of the six nearest gates opens")
             ok = False
         same("a gate opened by the client")
@@ -124,7 +112,12 @@ def test_expansion(keep: bool = False) -> bool:
                 _log(f"FAIL: {kind}: the two games don't know the same ones ({len(a[kind])}, {len(b[kind])})")
                 ok = False
                 continue
-            for who, tag, i in ((c, "client", ids[0]), (h, "host", ids[1])):
+            hits = [(c, "client", ids[0]), (h, "host", ids[1])]
+            if kind == "raft":  # more of them, until one bursts for both
+                hits += [(c, "client", i) for i in ids[2:]]
+            for n, (who, tag, i) in enumerate(hits):
+                if n >= 2 and burst:
+                    break
                 before = [_blasts(x) for x in (h, c)]
                 who.call("expansion_hit", kind=kind, id=i)
                 if kind == "raft":
@@ -134,7 +127,9 @@ def test_expansion(keep: bool = False) -> bool:
                 time.sleep(1.5)
                 x, y = _state(h, kind, i), _state(c, kind, i)
                 _log(f"{kind} hit by the {tag}: host {x}, client {y}")
-                if x == "0" or x != y:
+                if kind == "raft" and "0" not in (x, y) and x != y:  # it fell in both, and each lets it fall by itself
+                    _log("it burst in one of them only")
+                elif x == "0" or x != y:
                     _log(f"FAIL: the {tag}'s {kind} isn't shared")
                     ok = False
                 if kind == "raft" and x == y == "gone":  # it burst when it landed; others stay as a platform or in the water
@@ -193,19 +188,10 @@ def test_expansion(keep: bool = False) -> bool:
     return bool(ok) if there or not ok else None
 
 
-def _start_three(prefix: str):
-    """A host and two friends who joined its world by IP, in small windows: (tag, process, control) of each. Whoever calls
-    this puts qcmp.ini back afterwards."""
-    env = {"QCMP_PORT": str(qc.IP_PORT), "QCMP_TIMEOUT": "8"}
-    games = []
-    for n, tag in enumerate(("host", "first", "second")):
-        shutil.rmtree(qc.RUNS / f"{prefix}-{tag}", ignore_errors=True)
-        games.append((tag, qc.launch("steam", tests.HOST_CTRL + n, f"{prefix}-{tag}", width=480, height=270, extra_env=env), qc.Ctl(tests.HOST_CTRL + n)))
-        time.sleep(2)
-    for tag, _, ctl in games:
-        ctl.connect(120).wait_for(lambda s: s.get("scene") == "Menu", f"{tag} main menu", timeout=120)
+def _start_three():
+    """A host and two friends who joined its world by IP, in small windows: (tag, process, control) of each."""
+    games = tests.three_games()
     h = games[0][2]
-    time.sleep(2)
     h.call("mp_host_ip")
     tests._new_game(h, "host")
     tests._stand_up("host", None, h)  # a friend who joins stands: for them that objective is done
@@ -237,13 +223,12 @@ def test_trio(keep: bool = False) -> bool:
             time.sleep(0.4)
         return False
 
-    ini = qc.GAME_DIR / "QCMP" / "qcmp.ini"
-    before = ini.read_bytes()
-    qc.kill_all()
     try:
-        players = [(tag, ctl) for tag, _, ctl in _start_three("trio")]
+        players = [(tag, ctl) for tag, _, ctl in _start_three()]
         ctls = [ctl for _, ctl in players]
         h = ctls[0]
+        hits_told = lambda: [ctl.call("heard")["events"].get("67", 0) for ctl in ctls]  # MandraDamage
+        told0 = hits_told()
 
         x = [_things(ctl)["wild"] for ctl in ctls]
         off = [i for i, v in x[0].items() if not v["removed"] and any(i not in o or _dist(v["place"], o[i]["place"]) > 1 for o in x[1:])]
@@ -260,12 +245,13 @@ def test_trio(keep: bool = False) -> bool:
                 if until(lambda: i in _creatures(who), 6):
                     break
             check(i in _creatures(who), f"{tag} finds mandragora {i[-6:]}")
+            apart = [(t, ctl) for t, ctl in others if ctl is not h]  # the host has it as long as any of them does: it runs it
             for x, z in ((95, 0), (-95, 0), (0, 95), (0, -95)):  # near it, not in its field: their games don't bring it up themselves
                 for far in (True, False):
                     for _, ctl in others:
                         ctl.call("teleport", pos=[at[0] + (400 if far else x), at[1] + 20, at[2] + (0 if far else z)])
-                    until(lambda: far and all(i not in _creatures(ctl) for _, ctl in others), 6 if far else 1.5)
-                out = [t for t, ctl in others if i in _creatures(ctl)]  # past 90 m a sleeping one stays away
+                    until(lambda: far and all(i not in _creatures(ctl) for _, ctl in apart), 6 if far else 1.5)
+                out = [t for t, ctl in apart if i in _creatures(ctl)]  # past 90 m a sleeping one stays away
                 if not out:
                     break
             scares = lambda: [ctl.call("entities", timeout_ms=15000)["screamers_shown"] for ctl in ctls]
@@ -306,7 +292,7 @@ def test_trio(keep: bool = False) -> bool:
                     who.call("creature", id=i, action="hit", damage=0.1, lethal=False)
                     time.sleep(0.1)
                     up += i in _creatures(away)
-                told = [ctl.call("heard")["events"].get("67", 0) for ctl in ctls]  # MandraDamage
+                told = [b - a for a, b in zip(told0, hits_told())]
                 check(told[0] and not any(told[1:]), f"the friends' hits are told to the host and nobody else: {told}")
                 check(apart and not up, f"a mandragora hit by the {tag} doesn't come up for the {t}, who is far away: {f'{up} of 10 times' if apart else 'none came up for the ' + tag + ' alone'}")
 
@@ -378,7 +364,6 @@ def test_trio(keep: bool = False) -> bool:
     finally:
         if not keep:
             qc.kill_all()
-        ini.write_bytes(before)
     _log("PASS" if ok else "FAIL")
     return ok
 
@@ -395,7 +380,7 @@ def test_boss(keep: bool = False) -> bool:
     hp, cp, h, c = start_pair()
     try:
         c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
-        b = h.call("boss")
+        b, was = h.call("boss"), c.call("boss")
         _log(f"boss: {b}")
         home, full = b["home"], b["max_health"]
         if abs(b["scale"] - 1.5) > 0.001:
@@ -437,10 +422,12 @@ def test_boss(keep: bool = False) -> bool:
             fail("it should go for both players")
         if far > 6:
             fail("the client's boss isn't where the host's is")
-        if not x["waves_sent"] or y["waves_felt"] != x["waves_sent"]:
-            fail(f"shock waves: {x['waves_sent']} sent, {y['waves_felt']} felt")
-        if x["carrots_out"] != y["carrots_out"]:
-            fail(f"exploding carrots: {x['carrots_out']} on the host, {y['carrots_out']} on the client")
+        sent, felt = x["waves_sent"] - b["waves_sent"], y["waves_felt"] - was["waves_felt"]
+        if not sent or felt != sent:
+            fail(f"shock waves: {sent} sent, {felt} felt")
+        out = x["carrots_out"] - b["carrots_out"], y["carrots_out"] - was["carrots_out"]
+        if out[0] != out[1]:
+            fail(f"exploding carrots: {out[0]} on the host, {out[1]} on the client")
         # Every game plays their blasts itself, and tells nobody. (One may be going off right now.)
         def once():
             sent, played = _since(before, h, c)
@@ -721,6 +708,7 @@ def test_bossjoin(keep: bool = False) -> bool:
         for _ in range(4):
             h.call("boss_hit", damage=150)
         cp, c = tests._begin_client()
+        before = c.call("boss")
         loading, early = 0, 0  # looks at the host while the client is connected but not in the world yet
 
         def in_world(s):
@@ -733,7 +721,7 @@ def test_bossjoin(keep: bool = False) -> bool:
             return tests._in_gameplay(s) and s["net"]["join"]["status"] == "joined"
 
         c.wait_for(in_world, "client joined", timeout=180)
-        joined = c.call("boss")
+        joined = {k: v - before.get(k, 0) for k, v in c.call("boss").items() if k in ("waves_felt", "carrots_out")}
         _log(f"while the client was loading: {loading} looks, {early} with more health")
         if early:
             fail("a player who isn't in the world yet makes the boss tougher")
@@ -782,17 +770,25 @@ def test_bossjoin(keep: bool = False) -> bool:
         if h.call("boss")["scale"] != 1:
             fail("the host's boss still counts the player who left")
         c.call("teleport", pos=[home[0] - 14, home[1] + 2, home[2]])
-        if not _wait(lambda: (b := c.call("boss"))["phase"] == "Fighting" and b["fighting"], 20):
+        fights = lambda b: b["phase"] == "Fighting" and b["fighting"]
+        if not _wait(lambda: fights(c.call("boss")), 20):
             fail("the boss of the player who left doesn't fight them")
 
-        # Once more next to it, while it is stunned: it gets up and fights on.
+        # Once more next to it, while it is stunned: it gets up and fights on. Far from home it goes back there first, and then fights
+        # whoever comes into the arena.
         tests._to_menu(c, "client")
         c.call("mp_join_ip", address="127.0.0.1")
         c.wait_for(tests._joined, "client joined again", timeout=180)
         c.call("teleport", pos=[home[0] - 14, home[1] + 2, home[2]])
         time.sleep(3)
         h.call("boss_stun")
-        leave("while it is stunned", lambda b: b["phase"] == "Stunned", lambda b: b["phase"] == "Fighting" and b["fighting"])
+        leave("while it is stunned", lambda b: b["phase"] == "Stunned", lambda b: fights(b) or b["phase"] == "Waiting")
+        if c.call("boss")["phase"] == "Waiting":
+            c.call("teleport", pos=[home[0] + 250, home[1] + 40, home[2]])
+            time.sleep(3)
+            c.call("teleport", pos=[home[0] - 14, home[1] + 2, home[2]])
+            if not _wait(lambda: fights(c.call("boss")), 20):
+                fail("gone home after the stun, the boss of the player who left doesn't fight them")
     except Exception as e:  # noqa: BLE001
         fail(str(e))
     finally:

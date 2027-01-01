@@ -51,8 +51,15 @@ internal static unsafe partial class Sync
         _saveSetHasSavedWorld = Il2Cpp.Method(save, "set_HasSavedWorld", 1);
         _menuScreenClass = Il2Cpp.Class(asm, "QuadrillionCarrots.UI", "MenuScreen");
         _menuContinue = Il2Cpp.Method(_menuScreenClass, "OnContinueButton", 0);
+        _checkingSavesOff = Il2Cpp.FieldOffset(_menuScreenClass, "_checkingSaves");
+        var state = Il2Cpp.Class(asm, "QuadrillionCarrots", "StateService");
+        _gameGetState = Il2Cpp.Method(game, "get_State", 0);
+        _stateLoadMenu = Il2Cpp.Method(state, "LoadMenu", 1);
+        _stateIsTransitioning = Il2Cpp.Method(state, "get_IsTransitioning", 0);
         _captureWorldOrig = Hooks.Install(Il2Cpp.Method(world, "CaptureWorldSave", 2),
             (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&CaptureWorldSaveHook, "WorldService.CaptureWorldSave");
+        _newGameOrig = Hooks.Install(Il2Cpp.Method(_menuScreenClass, "OnNewGameButton", 0), (nint)(delegate* unmanaged<nint, nint, void>)&NewGameHook, "MenuScreen.OnNewGameButton");
+        _newGamePlusOrig = Hooks.Install(Il2Cpp.Method(_menuScreenClass, "OnNewGamePlusButton", 0), (nint)(delegate* unmanaged<nint, nint, void>)&NewGamePlusHook, "MenuScreen.OnNewGamePlusButton");
         _loadWorldOrig = Hooks.Install(Il2Cpp.Method(world, "LoadAsync", 3),
             (nint)(delegate* unmanaged<nint, nint, int, nint, nint, nint, nint>)&LoadWorldHook, "WorldService.LoadAsync");
         _recoverSalesOrig = Hooks.Install(Il2Cpp.Method(world, "RecoverPendingSales", 1),
@@ -77,15 +84,34 @@ internal static unsafe partial class Sync
         return ((delegate* unmanaged<nint, nint, nint>)_recoverSalesOrig)(worldSave, method);
     }
 
+    private static nint _newGameOrig, _newGamePlusOrig;
+
+    [UnmanagedCallersOnly] private static void NewGameHook(nint self, nint method) => NewGame(_newGameOrig, self, method);
+    [UnmanagedCallersOnly] private static void NewGamePlusHook(nint self, nint method) => NewGame(_newGamePlusOrig, self, method);
+
+    /// <summary>Not while a friend's world is being opened: the new one would be saved in its place. Then these do nothing, as they do
+    /// while the game looks for saves.</summary>
+    private static void NewGame(nint orig, nint self, nint method)
+    {
+        if (Session.Opening) Log.Info("menu: no new game now, a friend's world is being opened");
+        else ((delegate* unmanaged<nint, nint, void>)orig)(self, method);
+    }
+
     private static nint _loadWorldOrig;
     private static bool _loadsHosts; // client: the last world that was loaded comes from the file the host sent. kept: set for every world
 
     /// <summary>A world is loaded. Of two presses in the menu the game takes the first: a player's New Game can win from our Continue.
-    /// The task it returns is larger than a register, so where it goes comes first.</summary>
+    /// Where a friend's world is saved (CarryOn.cs) there are no new games: the question whether to replace the save was there before that
+    /// world was chosen, and is answered only now. Then it is that world which is loaded. The task it returns is larger than a register, so where it goes comes first.</summary>
     [UnmanagedCallersOnly]
     private static nint LoadWorldHook(nint result, nint self, int mode, nint cancel, nint progress, nint method)
     {
         _loadsHosts = mode == 0 && _join == JoinState.Loading; // 0 = WorldLoadMode.Default: the saved world
+        if (mode != 0 && Session.InCarried)
+        {
+            Log.Warn("join: no new game in the place of a friend's world, loading that one");
+            mode = 0;
+        }
         return ((delegate* unmanaged<nint, nint, int, nint, nint, nint, nint>)_loadWorldOrig)(result, self, mode, cancel, progress, method);
     }
 
@@ -118,6 +144,15 @@ internal static unsafe partial class Sync
     private static void AskCaptureAgain()
     {
         foreach (var p in PeersWho(p => p.AwaitsCapture)) (p.AsksWorld, p.AwaitsCapture) = (true, false);
+    }
+
+    /// <summary>Saves go to another folder from now on. What was saved for those who are on their way in is in the old one, and what
+    /// is in the new one is older.</summary>
+    internal static void SavesMoved()
+    {
+        if (_net is not { IsHost: true }) return;
+        AskCaptureAgain();
+        if (PeersWho(p => p.AwaitsFile).Count > 0) AskAgain("the world is saved elsewhere now");
     }
 
     private static bool WorldReady()
@@ -156,7 +191,8 @@ internal static unsafe partial class Sync
     }
 
     private static bool _resync;
-    private static nint _gameGetState, _stateLoadMenu;
+    private static nint _gameGetState, _stateLoadMenu, _stateIsTransitioning;
+    private static int _checkingSavesOff;
 
     /// <summary>
     /// Client: connected to the host again after losing it. Events from the gap are lost both ways (and a restarted
@@ -190,16 +226,22 @@ internal static unsafe partial class Sync
         WorldBytesReceived = 0;
     }
 
+    /// <summary>What brings the game from the main menu into a world and back (0: it isn't there yet).</summary>
+    private static nint GameState() => Il2Cpp.Invoke(_gameGetState, 0);
+
     private static void LoadMenu()
     {
-        if (_gameGetState == 0)
-        {
-            _gameGetState = Il2Cpp.Method(Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "Game"), "get_State", 0);
-            _stateLoadMenu = Il2Cpp.Method(Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "StateService"), "LoadMenu", 1);
-        }
-        var state = Il2Cpp.Invoke(_gameGetState, 0);
         byte fadeImmediate = 0;
-        if (state != 0) Il2Cpp.Invoke(_stateLoadMenu, state, (nint)(&fadeImmediate));
+        if (GameState() is not 0 and var state) Il2Cpp.Invoke(_stateLoadMenu, state, (nint)(&fadeImmediate));
+    }
+
+    /// <summary>The game would ignore New Game, Continue and LoadMenu now. It is on its way into a world, which ends with the
+    /// intro and the player on the chair, or back to the main menu, or that one still looks for saves.</summary>
+    internal static bool Busy(bool atMenu)
+    {
+        var state = GameState();
+        if (state == 0 || Il2Cpp.Flag(_stateIsTransitioning, state)) return true;
+        return atMenu && (Unity.FindAny(_menuScreenClass) is var menu && (menu == 0 || *(byte*)(menu + _checkingSavesOff) != 0));
     }
 
     /// <summary>As the game's autosave does: if a save is being written, this one starts once that is done.</summary>
@@ -261,22 +303,19 @@ internal static unsafe partial class Sync
         {
             if (_continueAtFrame != 0 && Unity.FrameCount >= _continueAtFrame)
             {
-                var menu = Unity.FindAny(_menuScreenClass);
-                if (menu == 0) _continueAtFrame = Unity.FrameCount + 30; // a world of their own is loading: left again above
-                else
+                _continueAtFrame = 0;
+                if (PressContinue())
                 {
-                    _continueAtFrame = 0;
-                    Il2Cpp.Invoke(_menuContinue, menu);
                     Log.Info("join: pressed Continue");
                     _continuePressedMs = NowMs;
                 }
+                else _continueAtFrame = Unity.FrameCount + 30; // a world of their own is loading: left again above
             }
             // The menu can ignore Continue when it has only just come back: still there after 8 s, press it again.
             if (_continueAtFrame == 0 && scene == "Menu" && NowMs - _continuePressedMs > 8000)
             {
                 _continuePressedMs = NowMs;
-                var menu = Unity.FindAny(_menuScreenClass);
-                if (menu != 0) { Il2Cpp.Invoke(_menuContinue, menu); Log.Warn("join: still at the main menu, pressed Continue again"); }
+                if (PressContinue()) Log.Warn("join: still at the main menu, pressed Continue again");
             }
             if (_continueAtFrame == 0 && inGameplay && WorldReady())
             {
@@ -304,8 +343,7 @@ internal static unsafe partial class Sync
             foreach (var p in asking) (p.AsksWorld, p.AwaitsCapture) = (false, true);
             Log.Info($"join: saving the world for player(s) {Ids(asking)}");
             _fileDeadlineMs = NowMs + 10000; // the capture happens inside SaveAsync itself, or once an autosave under way is written
-            KeepTimeRunning();
-            SaveWorld();
+            SaveNow();
         }
         if (capture && NowMs > _fileDeadlineMs)
         {
@@ -454,9 +492,10 @@ internal static unsafe partial class Sync
                     peer.HasWorld = peer.SharesLoot = false; // it left the one it had
                     if (WorldReady()) ReleaseHeldBy(id => id == origin);
                     // A copied QCMP folder has the same id: while both are here, the second one gets an inventory of its own.
-                    var pid = Chat.Trim(r.ReadString(), 64);
+                    var pid = Chat.Trim(r.ReadString(), 64).TrimStart(TokenMark);
                     // One that has gone quiet is this player's own connection from before a crash: it only ends after Net.TimeoutMs.
                     // shortcut: a copy that freezes for 5 s just then counts as gone, until ids are tied to a PC.
+                    foreach (var old in PeersWho(p => p.Id != origin && p.Away && p.PlayerId == pid)) _net.Drop(old.Id); // its place isn't needed any more
                     bool taken = _net.Peers.Values.Any(p => p.Id != origin && NowMs - p.LastHeardMs < 5000 && p.PlayerId == pid);
                     peer.PlayerId = taken ? $"{pid}-{origin}" : pid;
                     Log.Info($"join: player {origin} wants the world");
@@ -527,6 +566,7 @@ internal static unsafe partial class Sync
         var path = Mod.WorldSavePath;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (File.Exists(path)) File.Copy(path, path + ".before-join", overwrite: true);
+        ForgetOldShares(Path.GetDirectoryName(path)!);
         File.WriteAllBytes(path, data);
         var save = Il2Cpp.Invoke(_gameGetSave, 0);
         byte yes = 1;

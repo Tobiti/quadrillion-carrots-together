@@ -2,44 +2,37 @@
 figures. Sends real input to the foreground window."""
 
 import os
-import shutil
 import time
 import zipfile
 
 import qc
 import winshot
-from tests import CLIENT_CTRL, HOST_CTRL, _check, _log, _start_client, _start_host, _wait
+from tests import THREE, _check, _log, _mp, _start_client, _start_host, _tune, _wait, as_started, one_game, three_games
 
 ENTER, ESC, SPACE = 0x0D, 0x1B, 0x20
 
 
-def _mp(ctl) -> dict:
-    return ctl.call("state")["mp"]
+def _press(win, vk, wait=0.5) -> None:
+    winshot.key(win, vk)
+    time.sleep(wait)
+
+
+def _shot(win, name) -> None:
+    (qc.RUNS / "menu").mkdir(parents=True, exist_ok=True)
+    winshot.capture_png(win, str(qc.RUNS / "menu" / f"{name}.png"))
 
 
 def test_menu(keep: bool = False) -> bool:
+    """At the main menu, with a fresh save: the first test of the one big game."""
     ok = True
     ini = qc.GAME_DIR / "QCMP" / "qcmp.ini"
     before = ini.read_bytes()
-    qc.kill_all()
-    time.sleep(1)
-    shutil.rmtree(qc.RUNS / "menu", ignore_errors=True)
     try:
-        # Off the window before the game starts: later the game puts it back to the middle, and the line there is selected.
-        winshot.user32.SetCursorPos(0, 10_000)
-        p = qc.launch("steam", HOST_CTRL, "menu", width=1280, height=720)
-        c = qc.Ctl(HOST_CTRL).connect(120)
+        p, c = one_game("steam")
         win = winshot.main_window(p.pid)
-        winshot.move_window(win, 0, 40)
+        key, shot = (lambda vk, wait=0.5: _press(win, vk, wait)), (lambda name: _shot(win, name))
         c.wait_for(lambda s: s.get("scene") == "Menu" and (s.get("mp") or {}).get("panel_buttons"), "main menu", timeout=120)
         time.sleep(3)
-
-        def key(vk, wait=0.5):
-            winshot.key(win, vk)
-            time.sleep(wait)
-
-        def shot(name):
-            winshot.capture_png(win, str(qc.RUNS / "menu" / f"{name}.png"))
 
         def own(option) -> float:
             return c.call("state")["tweaks"][option]["own"]
@@ -91,19 +84,35 @@ def test_menu(keep: bool = False) -> bool:
         done = _wait(lambda: "The logs are in saves\\QCMP-logs-" in _mp(c)["panel_status"], 20)
         shot("logs")
         text = ""
-        for path in (qc.RUNS / "menu" / "saves").glob("QCMP-logs-*.zip"):
+        for path in (qc.RUNS / "one" / "saves").glob("QCMP-logs-*.zip"):
             with zipfile.ZipFile(path) as z:
                 text += "".join(name + "\n" + z.read(name).decode() for name in z.namelist())
         left = [w for w in ("private: ", "\\Users\\", os.environ["USERNAME"]) if w.lower() in text.lower()]
         ok &= _check(bool(done) and "log started: " in text and not left, f"the logs are packed for others, without who plays here ({len(text)} characters, left: {len(left)})")
         key(ESC, 1)
         ok &= _check(not _mp(c)["panel_open"], "Esc goes back to the main menu")
-        qc.kill_all()
-        time.sleep(2)
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e!r}")
+        ok = False
+    finally:
+        if not keep:
+            qc.kill_all()
+        ini.write_bytes(before)
+    _log("PASS" if ok else "FAIL")
+    return ok
 
+
+def test_pausemenu(keep: bool = False) -> bool:
+    """The screen over the pause menu of a running game, and the figures as others see them."""
+    ok = True
+    ini = qc.GAME_DIR / "QCMP" / "qcmp.ini"
+    before = ini.read_bytes()
+    try:
+        qc.kill_all()
         hp, h = _start_host(fresh=True)
         cp, c = _start_client()
         win = winshot.main_window(hp.pid)
+        key, shot = (lambda vk, wait=0.5: _press(win, vk, wait)), (lambda name: _shot(win, name))
         key(ESC, 1.2)
         ok &= _check(_mp(h)["panel_visible"], "Esc in the game: the pause menu")
         shot("pause")
@@ -139,7 +148,6 @@ def test_menu(keep: bool = False) -> bool:
     finally:
         if not keep:
             qc.kill_all()
-            time.sleep(1)
         ini.write_bytes(before)
     _log("PASS" if ok else "FAIL")
     return ok
@@ -147,18 +155,10 @@ def test_menu(keep: bool = False) -> bool:
 
 def test_looks(keep: bool = False) -> bool:
     """How players dress reaches everyone: at once, through the host to other clients, and to those who join later.
-    Three copies in the main menu, no real keys."""
+    Three copies in the main menu, no real keys. The first test of the three games: they are dressed as they started."""
     ok = True
     ini = qc.GAME_DIR / "QCMP" / "qcmp.ini"
     before = ini.read_bytes()
-    qc.kill_all()
-    time.sleep(1)
-
-    def start(role, port, tag, **env):
-        qc.launch(role, port, tag, width=640, height=360, extra_env=env)
-        ctl = qc.Ctl(port).connect(120)
-        ctl.wait_for(lambda s: s.get("scene") == "Menu", f"{tag} main menu", timeout=120)
-        return ctl
 
     def look(ctl, player):
         return next((p.get("look") for p in ctl.call("state")["net"]["peers"] if p["id"] == player), None)
@@ -167,19 +167,22 @@ def test_looks(keep: bool = False) -> bool:
         return bool(_wait(lambda: look(ctl, player) == want, within))
 
     try:
-        h = start("host", HOST_CTRL, "looks-host", QCMP_LOOK="1 0 3 0 0 0 0 0 0 0")
-        a = start("client", CLIENT_CTRL, "looks-a", QCMP_JOIN="0", QCMP_LOOK="2 1 0 0 0 0 0 0 0 0")
-        ok &= _check(sees(h, 1, "2 1 0 0 0 0 0 0 0 0", 20), "the host sees how the client is dressed")
+        h, a, b = (ctl for _, _, ctl in three_games())
+        for ctl in (a, b):
+            _tune(ctl, auto_join=False)
+        as_started(h, "host")
+        as_started(a, "client")
+        ok &= _check(sees(h, 1, THREE["first"], 20), "the host sees how the client is dressed")
         a.call("wear", look="3 2 5 0 1 2 4 0 3 6")
         began = time.perf_counter()
         while look(h, 1) != "3 2 5 0 1 2 4 0 3 6" and time.perf_counter() - began < 5:
             time.sleep(0.01)
         took = time.perf_counter() - began
         ok &= _check(took < 0.5, f"a change is there at once ({took * 1000:.0f} ms)")
-        b = start("client", CLIENT_CTRL + 1, "looks-b", QCMP_JOIN="0", QCMP_LOOK="5 0 0 0 0 0 0 0 0 0")
+        as_started(b, "client")
         ok &= _check(sees(b, 1, "3 2 5 0 1 2 4 0 3 6", 20), "someone who joins later sees the look chosen before")
-        ok &= _check(sees(a, 2, "5 0 0 0 0 0 0 0 0 0"), "the first client sees the newcomer")
-        ok &= _check(sees(a, 0, "1 0 3 0 0 0 0 0 0 0") and sees(b, 0, "1 0 3 0 0 0 0 0 0 0"), "both see the host")
+        ok &= _check(sees(a, 2, THREE["second"]), "the first client sees the newcomer")
+        ok &= _check(sees(a, 0, THREE["host"]) and sees(b, 0, THREE["host"]), "both see the host")
         a.call("wear", look="0 1 0 2 0 1 7 0 6 3")
         ok &= _check(sees(b, 1, "0 1 0 2 0 1 7 0 6 3", 1), "a change goes through the host to the other client")
         try:
@@ -194,7 +197,6 @@ def test_looks(keep: bool = False) -> bool:
     finally:
         if not keep:
             qc.kill_all()
-            time.sleep(1)
         ini.write_bytes(before)
     _log("PASS" if ok else "FAIL")
     return ok

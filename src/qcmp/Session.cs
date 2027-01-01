@@ -7,10 +7,11 @@ namespace Qcmp;
 ///   - role = host | client in qcmp.ini: plain UDP, started at boot (LAN, VPN, port forwarding, the test harness).
 ///   - role = steam (default): nothing at boot; the in-game Multiplayer panel hosts a Steam lobby or joins a
 ///     friend's, and Steam Networking Messages carries the traffic through Valve's relays (no port forwarding).
-/// Also owns the save redirect: a client's world is the host's, so its saves go to QCMP\client-save.
+/// Also owns the save redirect: a client's world is the host's, so its saves go to QCMP\client-save. What becomes of that world when
+/// the host is gone is in CarryOn.cs.
 /// Main thread only.
 /// </summary>
-internal static class Session
+internal static partial class Session
 {
     public enum Phase { Idle, CreatingLobby, Hosting, JoiningLobby, Client }
 
@@ -38,6 +39,7 @@ internal static class Session
         Saves.Guard(dir, _cfg.SaveAll);
         SaveRedirect = dir;
         RedirectAll = _cfg.SaveAll;
+        Sync.SavesMoved();
     }
 
     public static void SetSavesFrom(Config cfg)
@@ -190,9 +192,7 @@ internal static class Session
         {
             ulong addr = UdpTransport.Address(host, port);
             t = new UdpTransport(0);
-            _clientWorld = true;
-            SetSaves(_cfg.SaveDir.Length > 0 ? _cfg.SaveDir : ClientSaveDir);
-            Directory.CreateDirectory(SaveRedirect);
+            SavesForJoining(byIp: true);
             Start(new Net(t, false, addr, MyName));
             State = Phase.Client;
             IpSession = true;
@@ -212,7 +212,7 @@ internal static class Session
     private static void IpTick()
     {
         if (!IpSession || Net == null || State != Phase.Client) return;
-        if (Net.Connected)
+        if (Net.InTouch)
         {
             LastError = "";
             _ipJoinStartMs = 0;
@@ -247,6 +247,7 @@ internal static class Session
         bool removed = Net!.Refused == Net.Refusal.Removed;
         Log.Info($"session: {host} {(removed ? "removed us" : "stopped hosting")}");
         Leave();
+        if (removed) Sync.ForgetShared();
         LastError = removed ? Trf($"{host} removed you from the game. You can keep playing their world on your own; your own save comes back at the main menu.")
             : Trf($"{host} stopped hosting. You can keep playing their world on your own; your own save comes back at the main menu.");
     }
@@ -298,6 +299,8 @@ internal static class Session
         CancelPending();
         if (Net != null)
         {
+            try { Sync.ShareInventories(now: true); } // the last word: one of them may go on with this world
+            catch (Exception e) { Log.Error("session: telling the others what everyone has", e); }
             Net.Dispose();
             Net = null;
             Sync.Detach();
@@ -323,6 +326,7 @@ internal static class Session
         if (SteamMode) SteamTick(scene);
         IpTick();
         CopyTick();
+        CarryOnTick(scene);
         Tweaks.Tick();
         if (Chat.FieldDone is string typed)
         {
@@ -341,7 +345,7 @@ internal static class Session
         }
 
         // Back at the main menu after playing in someone else's world: saves go home again.
-        if (_clientWorld && Net == null && State == Phase.Idle && scene == "Menu")
+        if (_clientWorld && !_opening && Net == null && State == Phase.Idle && scene == "Menu")
         {
             _clientWorld = false;
             SetSaves(_cfg.SaveDir);
@@ -354,7 +358,7 @@ internal static class Session
     public static string Why(Exception e) => (e.HResult & 0xFFFF0000) == 0x80070000 ? new System.ComponentModel.Win32Exception(e.HResult & 0xFFFF).Message : e.Message;
 
     /// <summary>A copy of the world from before friends come in. Not of a friend's world that goes on here after they left: that isn't
-    /// the player's own, and the next one they join replaces it.</summary>
+    /// the player's own.</summary>
     private static void CopyTick()
     {
         if (State != Phase.Hosting || _clientWorld || WorldCopies.Idle || !Mod.InGameplay) return;
@@ -375,7 +379,7 @@ internal static class Session
             if (lobby != Lobby) Join(lobby, Tr("a friend"));
         }
 
-        if (PendingLobby != 0 && State == Phase.Idle && scene == "Menu")
+        if (PendingLobby != 0 && State == Phase.Idle && scene == "Menu" && !_clientWorld) // else saves go home first, see Tick
         {
             _call = Steam.JoinLobby(PendingLobby);
             HostName = PendingName;
@@ -394,13 +398,15 @@ internal static class Session
         long now = Environment.TickCount64;
         if (Net != null && State == Phase.Client)
         {
-            if (Net.Connected) LastError = "";
+            if (Net.InTouch) LastError = "";
             else if (HostSteamId != 0)
                 LastError = Net.Lost ? Trf($"Lost the connection to {HostName}. Reconnecting...") : Trf($"Can't reach {HostName}. Still trying...");
             // The host stopped hosting or quit: it said goodbye, or it isn't in the lobby any more (Steam would
-            // otherwise hand the lobby to one of us, and friends would try to join a player who isn't hosting).
+            // otherwise hand the lobby to one of us, and friends would try to join a player who isn't hosting). One who was only away
+            // for a while can be missing there too, as Steam takes whoever loses the connection out of the lobby: as long as Net keeps
+            // the connection (Net.HoldMs) they may come back.
             bool gone = Net.HostLeft;
-            if (!gone && now - _lastHostCheckMs > 2000)
+            if (!gone && !Net.Connected && Net.HostSilentMs > 5000 && now - _lastHostCheckMs > 2000)
             {
                 _lastHostCheckMs = now;
                 try { var m = Lobby != 0 ? Steam.LobbyMembers(Lobby) : []; gone = m.Count > 0 && !m.Contains(HostSteamId); }
@@ -437,7 +443,8 @@ internal static class Session
         Steam.SetLobbyData(lobby, "host_id", Steam.MySteamId.ToString());
         Steam.SetRichPresence("connect", $"+connect_lobby {lobby}");
         Steam.SetRichPresence("status", Tr("Hosting a multiplayer game"));
-        var t = new SteamTransport { Allow = who => Lobby != 0 && Steam.LobbyMembers(Lobby).Contains(who) };
+        // Steam takes whoever loses the connection out of the lobby, but here their place may still be kept.
+        var t = new SteamTransport { Allow = who => Lobby != 0 && (Steam.LobbyMembers(Lobby).Contains(who) || Net?.Has(who) == true) };
         Start(new Net(t, true, 0, MyName));
         State = Phase.Hosting;
         HostSteamId = Steam.MySteamId;
@@ -488,10 +495,7 @@ internal static class Session
         }
         var name = Log.Private(Net.CleanName(Steam.LobbyData(lobby, "host_name")));
         if (name.Length > 0) HostName = name;
-        // From here on the world on disk is the host's, never the player's own save.
-        _clientWorld = true;
-        SetSaves(_cfg.SaveDir.Length > 0 ? _cfg.SaveDir : ClientSaveDir);
-        Directory.CreateDirectory(SaveRedirect);
+        SavesForJoining(byIp: false);
         Steam.SetRichPresence("connect", $"+connect_lobby {lobby}");
         Steam.SetRichPresence("status", Trf($"Playing with {HostName}"));
         Start(new Net(new SteamTransport(), false, HostSteamId, MyName));
@@ -510,6 +514,16 @@ internal static class Session
             case "mp_leave": Leave(); break;
             case "mp_invite": Invite(); break;
             case "mp_host_ip": HostByIp(); break;
+            case "mp_start":
+                // {"cmd":"mp_start","role":"steam","port":1234,"host":"127.0.0.1"}: as if the game had just started with these in qcmp.ini
+                // and no password, so that the tests needn't start it for that.
+                Leave();
+                (LastError, HostName, _lastAddress) = ("", "", ""); // the last one is read from its file again
+                (_cfg.Role, _cfg.Port) = (req.GetProperty("role").GetString()!, req.GetProperty("port").GetInt32());
+                (_cfg.HostAddress, _cfg.Password) = (req.GetProperty("host").GetString()!, "");
+                _savesApart = req.TryGetProperty("apart", out var apart) && apart.GetBoolean();
+                Init(_cfg, _modDir);
+                break;
             case "mp_join_ip": JoinByIp(req.GetProperty("address").GetString() ?? ""); break;
             case "mp_type_address":
             case "mp_type_password":
@@ -518,6 +532,11 @@ internal static class Session
                 else Menu.OpenPasswordBox();
                 foreach (var ch in req.GetProperty("text").GetString() ?? "") Chat.TypeForTest(ch);
                 if (req.TryGetProperty("enter", out var en) && en.GetBoolean()) Chat.EnterForTest();
+                break;
+            case "mp_go_on": GoOn(); break;
+            case "mp_go_home": GoHome(); break;
+            case "mp_open_world":
+                if (FriendsWorlds(false).Find(f => Path.GetFileName(f.Folder) == req.GetProperty("folder").GetString()) is { } theirs) OpenWorld(theirs);
                 break;
             case "mp_state": break;
             default: return false;
@@ -550,6 +569,7 @@ internal static class Session
         w.WriteBoolean("ip_session", IpSession);
         w.WriteString("last_address", LastAddress);
         w.WriteNumber("friends_in_lobbies", Friends.Count);
+        WriteCarryOn(w);
         Menu.WriteState(w);
         w.WriteEndObject();
     }

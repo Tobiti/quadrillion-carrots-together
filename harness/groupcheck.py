@@ -1,6 +1,6 @@
-"""Two groups of tests side by side (groups.py), without the game: a small program stands in for it, and tests that only look whether
-their own games are theirs. On a desktop of its own, with other ports, its own game folder, saves and screen settings: it can
-run while someone plays or tests. About a minute.
+"""Two groups of tests side by side (groups.py), without the game: a small program stands in for it, and tests that only get into a world
+as the real ones do (tests.py) and look whether their own games are theirs. On a desktop of its own, with other ports, its own game
+folder, saves and screen settings: it can run while someone plays or tests. About three minutes.
 
     python harness/groupcheck.py
 """
@@ -19,7 +19,8 @@ import setupshot
 CSC = Path(os.environ["WINDIR"]) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
 KEY = r"Software\qcmp-groupcheck"
 GAME = r"""
-using System; using System.Diagnostics; using System.IO; using System.Net; using System.Net.Sockets; using System.Threading; using System.Windows.Forms;
+using System; using System.Diagnostics; using System.IO; using System.Net; using System.Net.Sockets; using System.Text.RegularExpressions;
+using System.Threading; using System.Windows.Forms;
 class Game : Form {
     static string Env(string n) { return Environment.GetEnvironmentVariable("QCMP_" + n) ?? ""; }
     static int Pid = Process.GetCurrentProcess().Id;
@@ -37,12 +38,48 @@ class Game : Form {
             tcp.Start();
             new Thread(() => { while (true) { var c = tcp.AcceptTcpClient(); new Thread(() => Talk(c)) { IsBackground = true }.Start(); } }) { IsBackground = true }.Start();
         } catch (SocketException) { Say("port-taken"); return; }
+        new Thread(() => { while (true) { lock (Now) Join(); Thread.Sleep(20); } }) { IsBackground = true }.Start();
         Application.Run(new Game { Text = "the game" });
+    }
+
+    // As much of the game and the mod as the tests need to get into a world: on its way from one to another it ignores what it is told.
+    static readonly object Now = new object();
+    static string scene = "Menu", role = Env("ROLE"), position = "[0,0,0]";
+    static bool byIp, autoJoin = Env("JOIN") != "0", sitting, joined;
+    static int world;
+    static DateTime until = DateTime.UtcNow.AddSeconds(0.3);
+    static bool Busy { get { return DateTime.UtcNow < until; } }
+    static void Go(string to, bool sits, bool joins) {
+        scene = to; sitting = sits; joined = joins; until = DateTime.UtcNow.AddSeconds(0.3); position = "[0,0,0]";
+        if (to != "Menu") world++;
+    }
+    static void Join() { if (role == "client" && (autoJoin || byIp) && scene == "Menu" && !Busy) Go("World", false, true); }
+    static string Is(bool b) { return b ? "true" : "false"; }
+    static string Word(string line, string key) { return Regex.Match(line, "\"" + key + "\": *\"?([^\",}]*)").Groups[1].Value; }
+    static string Answer(string line) {
+        string cmd = Word(line, "cmd");
+        if (cmd == "new_game" || cmd == "to_menu" || cmd == "stand" || cmd == "call") {
+            bool fits = !Busy && (cmd == "to_menu" || cmd == "stand") == (scene != "Menu");
+            if (!fits) Say("ignored " + cmd + " " + scene);
+            else if (cmd == "to_menu") { Go("Menu", false, false); if (byIp) { byIp = false; role = "steam"; } }
+            else if (cmd == "stand") sitting = false;
+            else Go("World", cmd == "new_game", false);
+        }
+        if (cmd == "tune" && line.Contains("auto_join")) autoJoin = Word(line, "auto_join") == "true";
+        if (cmd == "mp_start") { role = Word(line, "role"); byIp = false; }
+        if (cmd == "mp_host_ip" || cmd == "mp_join_ip") { role = cmd == "mp_host_ip" ? "host" : "client"; byIp = true; }
+        if (cmd == "teleport") position = Regex.Match(line, @"\[.*?\]").Value;
+        string peer = "{\"id\":1,\"in_game\":true}";
+        return "{\"ok\":true,\"scene\":\"" + scene + "\",\"busy\":" + Is(Busy) + ",\"pid\":" + Pid + ",\"world\":" + world + ",\"events\":{\"1\":2},\"streams\":{\"7\":1}"
+            + (scene == "Menu" ? "" : ",\"player\":{\"pos\":" + position + ",\"sitting\":" + Is(sitting) + "}")
+            + ",\"mp\":{\"steam_mode\":" + Is(role == "steam" || byIp) + ",\"ip_session\":" + Is(byIp) + ",\"error\":\"\",\"panel_open\":false}"
+            + (role == "steam" ? "" : ",\"net\":{\"role\":\"" + role + "\",\"connected\":true,\"peers\":[" + peer + "," + peer + "],\"join\":{\"status\":\"" + (joined ? "joined" : "") + "\"}}") + "}";
     }
     static void Talk(TcpClient c) {
         try {
             var r = new StreamReader(c.GetStream()); var w = new StreamWriter(c.GetStream()) { AutoFlush = true, NewLine = "\n" };
-            while (r.ReadLine() != null) w.WriteLine("{\"ok\":true,\"scene\":\"Menu\",\"pid\":" + Pid + ",\"events\":{\"1\":2},\"streams\":{\"7\":1}}");
+            string line;
+            while ((line = r.ReadLine()) != null) { string answer; lock (Now) answer = Answer(line); w.WriteLine(answer); }
         } catch (IOException) { }
     }
 }
@@ -52,27 +89,53 @@ TESTS = '''
 
 from pathlib import Path
 
+import tests_expansion
+
 
 def _say(what):
     (Path(os.environ["GROUPCHECK"]) / f"{time.time_ns() // 1000000} {os.getpid()} {what}").touch()
 
 
+def _games_for(name):
+    """(process, control) of each game, in a world or not, as tests of this kind get them."""
+    if name in qc.SHARED["three"]:
+        return [(p, ctl) for _, p, ctl in (three_games() if name == "looks" else tests_expansion._start_three())]
+    if name in qc.SHARED["one"]:
+        p, h = one_game("host")
+        _new_game(h, "one")
+        return [(p, h)]
+    if name in qc.OWN_LAUNCH_TESTS:
+        qc.kill_all()
+        return [(p, qc.Ctl(HOST_CTRL + n).connect(20)) for n in (0, 1) for p in [qc.launch("client" if n else "host", HOST_CTRL + n, ("host", "client")[n])]]
+    if name == "robots":  # a crash
+        cp = shared_games()[1]
+        cp.kill(), cp.wait()
+    if name == "door":
+        hp, cp, h, c = two_players()
+        h.call("mp_host_ip"), c.call("mp_join_ip", address="127.0.0.1")
+        hp, h = restart_host("steam")
+        _continue_game(h)
+    elif name in ("race", "chat", "reconnect"):
+        hp, h = _start_host(fresh=name == "race")
+        cp, c = _start_client()
+        assert _joined(c.call("state"))
+        if name == "reconnect":
+            h.call("mp_start", role="steam", port=1, host=""), c.call("mp_start", role="steam", port=1, host="")
+    else:
+        hp, cp, h, c = start_pair()
+        states = [x.call("state") for x in (h, c)]
+        assert [s["net"]["role"] for s in states] == ["host", "client"] and not any(s["player"]["sitting"] for s in states)
+    return [(hp, h), (cp, c)]
+
+
 def _stand_in(name):
     def test(keep=False):
         _say(f"begin {name} {groups.GROUP}")
-        games, ok = [], True
+        ok = True
         try:
-            if name in qc.SHARED_TESTS:
-                hp, cp, h, c = shared_games()
-                if name == "economy":  # a crash
-                    cp.kill(), cp.wait()
-                    hp, cp, h, c = shared_games()
-                games = [(hp, h), (cp, c)]
-            elif name not in qc.OFFLINE_TESTS:
-                qc.kill_all()
-                for n in range(3 if name in qc.THREE_GAMES else 2):
-                    p = qc.launch("client" if n else "host", HOST_CTRL + n, ("host", "client", "third")[n])
-                    games.append((p, qc.Ctl(HOST_CTRL + n).connect(20)))
+            games = _games_for(name) if name not in qc.OFFLINE_TESTS else []
+            if games:
+                _say(f"world {name} {games[0][0].pid}-{games[0][1].call('state')['world']}")
             if name == os.environ.get("GROUPCHECK_DAMAGE"):
                 (qc.realsaves.BASE / "Quadrillion Carrots" / "Game" / "World.bin").write_text("damaged")
             for _ in range(8):
@@ -83,8 +146,8 @@ def _stand_in(name):
             _say(f"end {name} {groups.GROUP}")
         if name == "robots":
             _skip("half of it")
-        if name == "beacon":  # bad luck at the first attempt
-            ok &= len(list(Path(os.environ["GROUPCHECK"]).glob("* begin beacon *"))) > 1
+        if name == "economy":  # bad luck at the first attempt
+            ok &= len(list(Path(os.environ["GROUPCHECK"]).glob("* begin economy *"))) > 1
         return None if name == "race" else ok and name != "door"
     return test
 
@@ -160,7 +223,7 @@ class Run:
         setupshot.start([sys.executable, __file__, "--inside", str(root), str(out), *args], "qcgroups", 0x08000000)
         done = out.with_suffix(".code")
         while not done.exists():
-            if time.time() - began > 150:
+            if time.time() - began > 300:
                 check(False, f"{args} ends")
                 print(out.read_text(encoding="utf-8", errors="replace") if out.exists() else "(nothing was printed)")
                 raise SystemExit(1)
@@ -169,6 +232,7 @@ class Run:
         self.code, self.text, self.seconds = int(done.read_text()), out.read_text(encoding="utf-8", errors="replace"), time.time() - began
         self.events = sorted((int(ms), int(pid), what.split()) for ms, pid, what in (p.name.split(" ", 2) for p in journal.iterdir()))
         self.tests, self.again = {}, {}  # name: (group, from, to), and that of a second attempt
+        self.worlds = dict(reversed([what[1:] for _, _, what in self.events if what[0] == "world"]))  # name: game and world, of the first attempt
         for ms, _, (kind, *more) in self.events:
             if kind in ("begin", "end"):
                 to = self.again if more[0] in self.again or kind == "begin" and more[0] in self.tests else self.tests
@@ -193,40 +257,50 @@ def overlap(a, b) -> bool:
 
 def main() -> int:
     # The lists first: every test in one place, and what there is only once never in the second group.
-    shared, all_ = qc.SHARED_TESTS, qc.GAME_TESTS + qc.OFFLINE_TESTS
-    first, second, last = qc.in_groups(all_)
-    check(sorted(first + second + last) == sorted(all_), f"every test is in one of them: {len(first)}, {len(second)} and {len(last)} afterwards")
-    check(not qc.ONLY_ONE & set(second) and qc.THREE_GAMES <= set(last), "what needs the keys, the mouse or the settings is in the first, three games come afterwards")
-    check([n in shared for n in first] == sorted((n in shared for n in first), reverse=True) and second[[n in shared for n in second].index(False) - 1] == "reconnect",
-          "the tests on the shared games come first, and reconnect is the last of them")
+    all_ = qc.GAME_TESTS + qc.OFFLINE_TESTS
+    (hands, none, rest), (late, three, no_rest) = qc.in_groups(all_)
+    check(sorted(hands + " ".join(rest).split() + late + three) == sorted(all_) and not none + no_rest and len(set(all_)) == len(all_),
+          f"every test is in one of them: {len(hands)} and {len(' '.join(rest).split())}, then {len(late)} beside {len(three)}")
+    check(not qc.ONLY_ONE & set(" ".join(rest).split()) and qc.ONLY_ONE & set(three) == {"looks"} and late[0] in qc.OFFLINE_TESTS,
+          "what needs the keys, the mouse or the settings is in the first group; only looks is beside it, while that one has tests without a game")
+    check(" ".join(qc.SAME_WORLD) in rest, "those that share a world are one piece")
 
     setupshot.enter_desktop("qcgroups")
     root = Path(tempfile.mkdtemp(prefix="qcmp-groups-"))
     try:
         scratch_copy(root)
-        names = ["presence", "economy", "robots", "beacon", "reconnect", "tool", "chat", "door", "mods", "worlds", "robotrest", "race", "trio", "install"]
+        names = ["presence", "economy", "hatch", "robots", "beacon", "reconnect", "tool", "chat", "door", "mods", "worlds", "robotrest", "race", "trio", "looks", "menu", "lang", "install"]
         r = Run(root, "suite", "--no-build", "--groups", "2", *names)
         by = {g: [n for n in r.tests if r.tests[n][0] == g] for g in (0, 1, 2)}
-        check(by == {1: ["tool", "chat", "door", "mods", "worlds", "race"], 2: ["presence", "economy", "robots", "beacon", "reconnect", "robotrest"], 0: ["trio", "install"]},
-              f"who did what: {by}")
+        common = ["presence", "economy", "hatch", "worlds", "race", "robotrest", "robots", "reconnect", "beacon"]  # in the order of qc.SHARED
+        check(not by[0] and by[1][:4] == ["mods", "door", "tool", "chat"] and by[1][-3:] == ["install", "menu", "lang"] and by[2][-2:] == ["looks", "trio"], f"who did what: {by}")
+        check([n for n in r.tests if n in common] == common and by[2][:3] == common[:3], "the rest in its order")
+        check(len(by[1]) > 7, "and the first group helps with it")
         check(any(overlap(r.tests[a], r.tests[b]) for a in by[1] for b in by[2]), f"side by side ({r.seconds:.0f} s)")
-        check(not any(overlap(r.tests["trio"], r.tests[n]) for n in by[1] + by[2]), "three games only when both are done")
-        fronts = [(ms, int(more[0])) for ms, _, (kind, *more) in r.events if kind == "front"]
+        second = ("install", "menu", "lang", "looks", "trio")
+        check(min(r.tests[n][1] for n in second) > max(t[2] for n, t in r.tests.items() if n not in second), "three games only when all of the first round is done")
+        check(r.worlds["presence"] == r.worlds["economy"] != r.worlds["hatch"] and len({w for n, w in r.worlds.items() if n != "economy"}) == len(r.worlds) - 1,
+              f"a test that may goes on in the same world, but not after one that failed, and no other: {r.worlds}")
+        check(len({w.split("-")[0] for n, w in r.worlds.items() if n in ("menu", "lang")}) == len({w.split("-")[0] for n, w in r.worlds.items() if n in ("looks", "trio")}) == 1, "one big game for two tests, three small ones for two")
+        check(not [e for e in r.events if e[2][0] == "ignored"], f"nothing was asked of a game that couldn't: {[e[2] for e in r.events if e[2][0] == 'ignored']}")
+        fronts = [(ms, int(more[0])) for ms, _, (kind, *more) in r.events if kind == "front" and ms < max(t[2] for t in r.tests.values())]
         check(not [1 for ms, group in fronts for n in by[1] if n in qc.ONLY_ONE and group == 2 and r.tests[n][1] < ms < r.tests[n][2]],
               f"no window of the second group came up during a test with the keys ({len(fronts)} windows)")
+        # mods 2, each pair 2, the one that crashed 2 and door's 1, and the one and three of the second round.
+        check(len(fronts) == 2 + 4 + 2 + 1 + 1 + 3, "no game was started more often than that")
         check(not [e for e in r.events if e[2][0] == "port-taken"], "no port was taken twice")
-        check("RESULT beacon FAIL" in r.text and "RESULT door FAIL" in r.text and "11/14 passed" in r.text and r.code == 1, "one summary for all, with the two that fail")
-        check(list(r.again) == ["beacon", "door"] and min(a for _, a, _ in r.again.values()) > max(b for _, _, b in r.tests.values())
-              and "AGAIN beacon: passed, but only" in r.text and "AGAIN door: failed" in r.text and "; 1 only at the second attempt (beacon)" in r.text,
+        check("RESULT economy FAIL" in r.text and "RESULT door FAIL" in r.text and f"{len(names) - 3}/{len(names)} passed" in r.text and r.code == 1, "one summary for all, with the two that fail")
+        check(sorted(r.again) == ["door", "economy"] and min(a for _, a, _ in r.again.values()) > max(b for _, _, b in r.tests.values())
+              and "AGAIN economy: passed, but only" in r.text and "AGAIN door: failed" in r.text and "; 1 only at the second attempt (economy)" in r.text,
               "they run once more after all others, and what passes only then isn't counted as passed")
         check("RESULT race SKIP" in r.text and "1 found nothing to test; 1 of them left something out" in r.text and "(skipped: half of it)" in r.text, "and with what was left out")
-        check(all(f"RESULT {n} PASS" in r.text for n in names if n not in ("beacon", "door", "race")), "the others pass: nobody closed their games or answered for them")
+        check(all(f"RESULT {n} PASS" in r.text for n in names if n not in ("economy", "door", "race")), "the others pass: nobody closed their games or answered for them")
         logs = next((root / "runs").glob("suite-*"))
         check(all((logs / "console.log").read_text(encoding="utf-8").count(f"RESULT {n} ") == 1 for n in names), "and one console.log")
         said = (logs / "console.log").read_text(encoding="utf-8")
         quiet = qc.never_came(said)
-        # The shared games three times (the crash) less the one that was gone, and every test with its own.
-        check(said.count("\nHEARD ") == 2 + 3 + 2 * 5 + 3 and "event 2 (FieldCollect)" in quiet and "stream 1 (Boxes)" in quiet and not [q for q in quiet if q.startswith(("event 1 ", "stream 7 "))],
+        # All of them less the one that crashed.
+        check(said.count("\nHEARD ") == len(fronts) - 1 and "event 2 (FieldCollect)" in quiet and "stream 1 (Boxes)" in quiet and not [q for q in quiet if q.startswith(("event 1 ", "stream 7 "))],
               f"every game says what it heard before it is closed: {said.count('HEARD ')} did, {len(quiet)} kinds never came")
         check(r.monitor == 5 and r.saves == SAVES, "the player's screen settings are back, the saves untouched")
         if failed:

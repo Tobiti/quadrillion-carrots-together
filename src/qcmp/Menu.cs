@@ -16,7 +16,7 @@ internal static unsafe partial class Menu
     private static readonly Unity.Color Dark = new(0.224f, 0.365f, 0.247f); // the game's text on light backgrounds
 
     private enum Tab { Play, Character, Difficulty, Options, Mods }
-    private enum View { Main, HostChoice, Join, Absent, Remove, Update } // steps of the Play tab
+    private enum View { Main, HostChoice, Join, Absent, Remove, Update, Replace, FriendWorlds } // steps of the Play tab
     private enum Kind { Button, Switch, Choice }
 
     /// <summary>A line of a tab. A Switch has two choices (off, on).</summary>
@@ -138,7 +138,7 @@ internal static unsafe partial class Menu
         for (int i = Option.MaxPlayers; i < Option.All.Length; i++) AddOption(i);
         AddButton(Tr("Reset to default"), () => Tweaks.Reset(Option.MaxPlayers, Option.All.Length - 1));
         AddButton(Tr("Pack the logs for sending"), PackLogs);
-        return Saved(Tr("The two numbers of players count for games you host.") + _packing switch
+        return Saved(Tr("The two numbers of players count for games you host.") + "\n" + Tr("If you let friends go on hosting, they can take over your world when you stop or your game crashes, and you can take it back later.") + _packing switch
         {
             null => "",
             { IsCompleted: false } => "\n" + Tr("Packing the logs..."),
@@ -189,6 +189,7 @@ internal static unsafe partial class Menu
         if (_view == View.Absent && absent.Count == 0) _view = View.Main;
         var removable = net is { IsHost: true } ? net.Peers.Values.ToList() : [];
         if (_view == View.Remove && removable.Count == 0) _view = View.Main;
+        if (_view == View.Replace && !Session.CanGoHome && !Session.Copying || _view == View.FriendWorlds && (!inMenu || Session.State != Session.Phase.Idle)) _view = View.Main;
         if (_view == View.Remove)
         {
             status = Tr("Choose who has to leave. They can't come back until you let them, or host anew.");
@@ -205,12 +206,24 @@ internal static unsafe partial class Menu
         {
             status = UpdatePage(inMenu, items);
         }
+        else if (_view == View.Replace)
+        {
+            status = ReplacePage(items);
+        }
+        else if (_view == View.FriendWorlds)
+        {
+            status = FriendWorldsPage(items);
+        }
+        else if (Session.Opening)
+        {
+            status = Tr("Loading the world...");
+        }
         else if (!Session.SteamMode)
         {
             status = net == null ? (Session.LastError.Length > 0 ? Session.LastError : Tr("Multiplayer is off (role = off in QCMP\\qcmp.ini)."))
                 : net.IsHost ? ErrorLine + Trf($"Hosting over UDP. {Players(net)}")
                 : WhyNot(net, Tr("The host"), items)
-                ?? (!net.Connected ? (net.Lost ? Tr("Lost the host. Reconnecting over UDP...") : Tr("Looking for the host over UDP..."))
+                ?? (!net.InTouch ? (net.Lost ? Tr("Lost the host. Reconnecting over UDP...") : Tr("Looking for the host over UDP..."))
                 : Sync.JoinStatus == "rejoining" ? Tr("Reconnected: reloading the host's world...")
                 : Trf($"Connected over UDP. {Players(net)}"));
         }
@@ -248,7 +261,7 @@ internal static unsafe partial class Menu
                 break;
             case Session.Phase.Client:
                 status = WhyNot(net!, Session.HostName, items)
-                    ?? (!net!.Connected ? (Session.LastError.Length > 0 ? Session.LastError : Trf($"Connecting to {Session.HostName}..."))
+                    ?? (!net!.InTouch ? (Session.LastError.Length > 0 ? Session.LastError : Trf($"Connecting to {Session.HostName}..."))
                     : Sync.JoinStatus switch
                     {
                         "joined" or "idle" when !inMenu => Trf($"Playing in {Session.HostName}'s world. {Players(net)}"),
@@ -266,6 +279,7 @@ internal static unsafe partial class Menu
         }
         if (_view == View.Main)
         {
+            status += CarryOnRows(inMenu, items);
             if (absent.Count > 0) items.Add((Tr("Take over an absent player's things"), () => _view = View.Absent));
             if (removable.Count > 0) items.Add((Tr("Remove a player"), () => _view = View.Remove));
             if (net is { IsHost: true, Removed: > 0 }) items.Add((Tr("Let removed players back in"), net.LetRemovedBack));
@@ -276,6 +290,8 @@ internal static unsafe partial class Menu
 
         if (net != null && !net.IsHost && net.Connected && net.HostVersion != Mod.Version)
             status += "\n" + Trf($"The host has mod version {net.HostVersion}, you have {Mod.Version}.");
+        if (Groups.Told is { Length: > 0 } missing && _view == View.Main)
+            status += (status.Length > 0 ? "\n" : "") + Trf($"Missing in this version of the multiplayer mod since the game's last update: {missing}");
         // Names and versions in here come from other PCs: they are shown as they are, not as formatting.
         foreach (var (label, action) in items) AddButton(Plain(label), action);
         return $"{Plain(status)}\n<size=75%><alpha=#99>Quadrillion Carrots Together {Mod.Version}";
@@ -328,6 +344,48 @@ internal static unsafe partial class Menu
             _ => null,
         };
     }
+
+    // ---------------------------------------------------------------- going on with a friend's world (CarryOn.cs)
+
+    private static string CarryOnRows(bool inMenu, List<(string label, Action action)> items)
+    {
+        if (inMenu)
+        {
+            if (Session.State == Session.Phase.Idle && !Session.Opening && Session.FriendsWorlds(again: false).Count > 0) items.Add((Tr("Go on with a friend's world"), () => _view = View.FriendWorlds));
+            return "";
+        }
+        Action ask = () => _view = View.Replace;
+        if (Session.CanGoOn)
+        {
+            items.RemoveAll(i => i.label == Tr("Host a game")); // the next host's world would replace this one
+            items.Insert(0, (Tr("Go on hosting this world"), Session.CanGoHome ? ask : Session.GoOn));
+            return "\n" + Tr("You may go on hosting this world: the others can join you, and everyone keeps what they had.");
+        }
+        if (Session.CanGoHome) items.Add((Tr("Make this my own save again"), ask));
+        return "";
+    }
+
+    private static string ReplacePage(List<(string label, Action action)> items)
+    {
+        if (Session.Copying) return Tr("Copying your own save first...");
+        items.Add((Session.CanGoOn ? Tr("Go on hosting this world") : Tr("Make this my own save again"), Session.GoHome));
+        items.Add((Tr("Back"), Back));
+        return ErrorLine + Tr("This is your own world, as your friends went on with it. It takes the place of the save you have, which is copied to QCMP\\world-copies\\replaced first.") +
+               "\n" + Trf($"Yours: {Described(Session.OwnSave!)}") + "\n" + Trf($"This one: {Played(WorldCopies.Newest?.At ?? -1)}");
+    }
+
+    private static string FriendWorldsPage(List<(string label, Action action)> items)
+    {
+        var worlds = Session.FriendsWorlds(again: true).Take(10).ToList();
+        foreach (var w in worlds)
+            items.Add((w.Own == null ? Trf($"{w.Of}'s world: {Described(w)}") : Trf($"Your own world, as friends went on with it: {Described(w)}"), () => { Back(); Session.OpenWorld(w); }));
+        items.Add((Tr("Back"), Back));
+        return ErrorLine + Tr("You may go on with these worlds. Choose one: it is loaded, and you can host it like your own. Your own save stays as it is.") +
+               (worlds.Find(w => w.Own != null)?.Own is { } own ? "\n" + Trf($"Yours: {Described(own)}") : "");
+    }
+
+    private static string Described(FriendWorlds.Found world) => (world.At < 0 ? "" : Played(world.At) + ", ") + Trf($"saved {world.Saved.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}");
+    private static string Played(double seconds) => seconds < 0 ? "?" : Trf($"played for {(int)(seconds / 3600)} h {(int)(seconds / 60) % 60} min");
 
     // ---------------------------------------------------------------- a newer version
 
@@ -428,7 +486,7 @@ internal static unsafe partial class Menu
             var refused = WhyNot(net, Session.HostName, items);
             items.Add((Tr("Leave"), Session.Leave));
             if (refused != null) return refused;
-            return !net.Connected ? (Session.LastError.Length > 0 ? Session.LastError : Trf($"Connecting to {Session.HostName}..."))
+            return !net.InTouch ? (Session.LastError.Length > 0 ? Session.LastError : Trf($"Connecting to {Session.HostName}..."))
                 : Sync.JoinStatus switch
                 {
                     "joined" or "idle" when !inMenu => Trf($"Playing in {Session.HostName}'s world. {Players(net)}"),
@@ -474,7 +532,7 @@ internal static unsafe partial class Menu
 
     private static string Players(Net net)
     {
-        var names = net.Peers.Values.Select(p => p.Name).ToList();
+        var names = net.Peers.Values.Select(p => p.Away ? Trf($"{p.Name} (no connection)") : p.Name).ToList();
         return names.Count == 0 ? Tr("Nobody else here yet.") : Trf($"With: {string.Join(", ", names)}.");
     }
 

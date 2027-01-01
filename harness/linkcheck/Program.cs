@@ -158,6 +158,7 @@ foreach (var (every, ms, loss, most) in new[] { (100, 60, 0.05, 400), (10, 20, 0
 }
 
 VersionChecks.Run(Check);
+HoldChecks.Run(Check);
 BundleChecks.Run(Check);
 PoseChecks.Run(Check);
 CarrotChecks.Run(Check);

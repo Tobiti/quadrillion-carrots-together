@@ -22,7 +22,7 @@ internal static unsafe partial class Sync
     {
         public int Known = -1;           // the floor we last set or saw, to tell new local calls apart
         public int Pending = -1;         // client: a floor called here that the host hasn't confirmed yet
-        public float PendingUntil;
+        public float PendingUntil, TellAgain;
         public int HostIndex = -1;       // client: the host's latest
         public bool HostEnabled;
         public Vec3 HostPos, HostVel;
@@ -91,7 +91,6 @@ internal static unsafe partial class Sync
     private static int Floor(nint el) => *(int*)(el + _elTargetIndexOff);
     private static bool LiftMoving(nint el) => *(byte*)(el + _elMovingOff) != 0;
     private static bool LiftEnabled(nint el) => Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_behaviourGetEnabled, el)) != 0;
-    private static void SetLiftEnabled(nint el, bool on) { byte b = on ? (byte)1 : (byte)0; Il2Cpp.Invoke(_behaviourSetEnabled, el, (nint)(&b)); }
     private static nint LiftBody(nint el) { var rb = *(nint*)(el + _elRigidbodyOff); return Unity.Alive(rb) ? rb : 0; }
     private static Vec3 BodyPos(nint rb) => Il2Cpp.UnboxValue<Vec3>(Il2Cpp.Invoke(_rbGetPos, rb));
     private static Vec3 BodyVel(nint rb) => Il2Cpp.UnboxValue<Vec3>(Il2Cpp.Invoke(_rbGetVel, rb));
@@ -134,7 +133,13 @@ internal static unsafe partial class Sync
                 SetFloor(el, s.HostIndex);
                 s.Known = Floor(el);
             }
-            if (s.HostEnabled && !LiftEnabled(el)) SetLiftEnabled(el, true);
+            if (s.HostEnabled && !LiftEnabled(el)) SetEnabled(el, true);
+            else if (!s.HostEnabled && LiftEnabled(el) && s.Pending < 0 && now >= s.TellAgain)
+            {
+                // Turned on here while the line was cut: that call didn't count, as it would have moved the lift much later.
+                s.TellAgain = now + 5f;
+                CallElevator(key, Floor(el), true);
+            }
             Reconcile(id, el, s, now);
         }
         HatchTick();
@@ -245,7 +250,7 @@ internal static unsafe partial class Sync
         bool enabled = r.ReadBoolean();
         var (_, lid, el) = Elevators().FirstOrDefault(x => x.key == key);
         if (el == 0) { Log.Warn($"elevator {key:x8} not found"); return true; }
-        if (enabled && !LiftEnabled(el)) SetLiftEnabled(el, true);
+        if (enabled && !LiftEnabled(el)) SetEnabled(el, true);
         SetFloor(el, index);
         if (Lifts.TryGetValue(key, out var s)) s.Known = Floor(el);
         _nextElevatorStream = 0; // tell everyone right away

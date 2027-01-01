@@ -1,46 +1,41 @@
-# Quadrillion Carrots multiplayer mod: investigation notes
+# How the game and the mod work
 
-## What the game is built with
-- Unity **6000.6.7f1**, **IL2CPP** backend (`GameAssembly.dll` + `global-metadata.dat` **v108**), D3D12, URP.
-- Gameplay code in `Assembly-CSharp.dll` (plus `TryMyGames.*` studio libs). Notable libs: ECM2 (character controller), DOTween, UniTask, Addressables, Newtonsoft.Json, Unity Input System, Steamworks.NET 2025.163 (`steam_api64.dll`).
-- Identifiers in metadata point at the core loop: a player `_character` with `_characterMovement`, `_fields` / `_currentField`, `_carrots`, `_carrotsPerPull`, `_collectedCarrots`, upgrades, explosive carrots, mandragoras, saves (`_cachedSaveId`, `_lastSaveTime`). There's even a `_multiplayerSupport` field somewhere (to check).
+What can't be seen in the mod's code: how the game behaves, read in its own code or found out in tests, and why the mod does some things the way it
+does. How to build and test is in [docs/DEVELOPING.md](docs/DEVELOPING.md). Whoever learns something more writes it into the section it belongs to,
+and takes out what isn't so any more.
 
-## Mod loader status (Dec 2026)
-- Stock BepInEx 6 (be.793) fails on metadata v108: bundled Cpp2IL is too old, and the newer Cpp2IL needs Il2CppInterop ported to AsmResolver 6 ([BepInEx#1428](https://github.com/BepInEx/BepInEx/issues/1428), [Il2CppInterop#295](https://github.com/BepInEx/Il2CppInterop/issues/295)).
-- MelonLoader: no confirmed Unity 6000.6 support.
-- Cpp2IL `development` (e57e5d5) does support v108; built locally in `tools/cpp2il-bin` (with a local .NET 10 SDK in `tools/dotnet`).
+## The game
+- Unity **6000.6.11f1**, IL2CPP (`GameAssembly.dll`), D3D12, URP. What the mod is made for: build 27552034, the first line of `src/qcmp/names.txt`.
+- The gameplay is in `Assembly-CSharp.dll`, with the studio's `TryMyGames.*`. Also in there: ECM2 (moves the player), DOTween, UniTask, Addressables,
+  Newtonsoft.Json, Unity's Input System, Steamworks.NET (`steam_api64.dll`), and the Anti-Cheat Toolkit's types for numbers.
+- There is no mod loader for this build (BepInEx and MelonLoader didn't know its metadata, version 108, in December 2026), so the mod has its own: `version.dll`.
 
-## Proposed approach
-1. **Loader**: our own small native loader, no BepInEx. A proxy DLL (e.g. `winhttp.dll`) dropped next to the exe, removable at any time, no original files modified. It waits for `GameAssembly.dll`, then uses the exported IL2CPP C API (`il2cpp_class_from_name`, `il2cpp_class_get_method_from_name`, `il2cpp_runtime_invoke`, field get/set) to read and write game objects, and MinHook to hook methods (method pointers come from `MethodInfo`).
-2. **Sync model**: client-authoritative for each player's own character (position/rotation/animation at ~20 Hz, interpolated remote avatar), host-authoritative for world state (field progress, carrot pulls, unlocks); clients send intent events, host applies and broadcasts.
-3. **Transport**: an abstraction with UDP loopback/LAN first (needed for testing two instances on one PC under one Steam account), then Steam Networking Messages for real play over the internet.
-4. **Test harness**: launch two windowed instances (`-screen-fullscreen 0 -screen-width 960 -screen-height 540 -logFile <path>`, `steam_appid.txt` if needed), the mod exposes a local JSON control port per instance (dump state, move character, trigger actions), and a Python script asserts host and client agree.
+## Who decides what
+- Each player's game runs that player. The world is the host's: a client's game does at once what its player does, tells the host, and is put right
+  if another one was first.
+- Robots, creatures and the boss run in the host's game, the others show what it sends. A robot or box that a player carries is that player's as long. What flies and rolls is simulated by each game itself.
 
-## Class and method map
-Cpp2IL run against `GameAssembly.dll` gives the class/method map used to choose what to hook. Its output (`dump/`)
-is game-derived and stays out of the repository.
-
-## Steam networking branch (steam-net), paused 2026-12-06
-- Next: first `test steam --deploy` run timed out waiting for the control port (game didn't reach the mod's init or crashed): read runs/steam/*.log, fix, then rerun `test steam` and the UDP regression `test all`.
-- Then merge to master and write README play steps; a real join needs a second Steam account (a friend).
-
-## Movers (robots, mandragoras, boxes, flying carrots), merged 2026-12-07
-- Unreliable `MsgType.Stream=20` (host relays) carries poses: sub-types 1 boxes, 2 robots, 3 creatures. Movers events use ids 60-79.
+## What is sent
+- Unreliable `MsgType.Stream=20` (host relays) carries poses: sub-types 1 boxes, 2 robots, 3 creatures.
 - How they are written is in Poses.cs (linkcheck reads them back): a rotation in 6 bytes. What a robot plays and carries goes
   along for half a second after it changed and then once a second, and so does a creature's id (random and longer than the rest):
   a client waits up to a second for the id of one it doesn't know. While someone is still loading, everything is in each packet.
 - What goes to one player, or from a player to the host, in one frame goes out as one packet (`MsgType.Bundle=21`, Bundle.cs):
   with many friends nearly all that a host sends is what it passes on from the others. `Net.Frame()` in Mod.Tick is that frame. A
   new message needs nothing for it. Only a player's first Hello and the answers to strangers go alone.
+- Wallet: the host sends each client its total every 2 s with the last reliable seq it had sent; a client with nothing in
+  flight takes it (fixes float drift at huge amounts).
+
+## Boxes, robots, creatures
 - Boxes get net ids `(creator << 24) | counter`; the carrier owns and streams the pose, others hold it kinematic. A sale sets `Coins.Value` directly, so `WorldService.CompleteSale` sends the coin delta.
 - Robots are keyed by Fnv32(SaveId); clients skip `Robot.Update/LateUpdate`, disable the NavMeshAgent and replay two animator layers.
-- Mandragoras: `WorldService._mandragoras` stays empty in this build; the live ones are the `Actor` of `_mandragoraSpawns` entries (key = save id, `runtime/<guid>`, random per machine). A connected client skips `WorldService.SpawnMandragoras` and creates the host's creatures with `SpawnMandragora(pos, GetClosestSpawnArea(pos), id)` from the stream. The game only activates creatures within 90 m of its own player, so the host makes `Character.get_position` answer with another player's place while a creature near them thinks (PlayerPlace.cs, Creatures.cs).
-- Expansion (Expansion.cs): rafts, bridges, targets and wild exploding carrots are one-way changes, sent once by save id.
-  A wild carrot that wakes is told too (whom it runs at, from where); each game runs the chase, that player's game says when it goes off.
-- `WorldService.PlayExplosionVfx` has two overloads with the same effect (every caller read, build 27552034): with a normal for grenades and a
-  raft that bursts when it lands (without sound), without one for exploding carrots, wild or the boss's. What goes off in one game is sent
-  (`Ev.Explosion`); rafts and the boss's carrots go off in every game and aren't. `explosions_played` in the tests counts all of them.
-- Boss (Boss.cs): the host runs it (same position trick, another target every 8 s); clients follow phase, pose, animation
+- Mandragoras: `WorldService._mandragoras` stays empty; the live ones are the `Actor` of `_mandragoraSpawns` entries (key = save id, `runtime/<guid>`, random per machine). A connected client skips `WorldService.SpawnMandragoras` and creates the host's creatures with `SpawnMandragora(pos, GetClosestSpawnArea(pos), id)` from the stream. The game only activates creatures within 90 m of its own player, so the host makes `Character.get_position` answer with another player's place while a creature near them thinks (PlayerPlace.cs, Creatures.cs).
+- Drones: the game ships no `DroneSwarm` (not in the scene, not in loaded assets; only a `Robot_Drone` CollectorDrone prefab), so there is nothing to sync.
+- What is made while the scene `Intro` is the active one belongs to it and is gone with it. A host's mandragora that came up on the client in that
+  second stayed away for good (from one log: 58 ms after the intro began), so `OnCreatureStream` waits for the scene after it. Who joins has no intro.
+
+## Boss, rafts, explosions, lever
+- Boss (Boss.cs): the host runs it (with the same trick about the player's place as for creatures, another target every 8 s); clients follow phase, pose, animation
   and health, and send their hits. Health stays in the game's own units: hits are divided by 1.5^(players-1) (players: the host's boss_players at most), so the save
   and the health bar need no change. Carrots knocked out have no save id (next point). A client's boss has the phase of a fight but not the coroutine the game runs it with. Who leaves
   gets both sorted by the game itself: out of a jump to the ground (`BossShockwaveAttack.dth`), then on its way home (`drg`),
@@ -51,14 +46,107 @@ is game-derived and stays out of the repository.
   So a joiner empties `DroppedCarrots` and `PendingDrops` of the world it got and asks for the list. Each game compares five times a
   second which of the ids it still has; gone = picked up here, the host grants or refuses it, a refused one leaves the inventory
   again.
+- The boss heals by eating carrots, without `SaveDugUpCarrot`, but only those of its own field. None are planted there: they
+  all came out of it and are shared by id (Loot.cs).
+- The boss of a player who leaves while it is stunned fights on, or goes home first if it is far from there (seen at 41 m, not at 18 and 33 m), and
+  waits until somebody comes into the arena.
+- Expansion (Expansion.cs): rafts, bridges, targets and wild exploding carrots are one-way changes, sent once by save id.
+  A wild carrot that wakes is told too (whom it runs at, from where); each game runs the chase, that player's game says when it goes off.
+- `WorldService.PlayExplosionVfx` has two overloads with the same effect (every caller read, build 27552034): with a normal for grenades and a
+  raft that bursts when it lands (without sound), without one for exploding carrots, wild or the boss's. What goes off in one game is sent
+  (`Ev.Explosion`); rafts and the boss's carrots go off in every game and aren't. `explosions_played` in the tests counts all of them.
+- Falling rafts are simulated by each game: the same one can burst in one and fall through the ground in the other.
 - Lever for lost carrots (Lever.cs): `WorldService.ReplantLostCarrots` plants what lies around, then the cargo of boxes and
   robots, then what is missing (`Pulled` - sold - pending sales - `GetCarrotCargoByField` - lying), then dead mandragoras. The
   others' carrots are added to that cargo. A carrot that is planted again can't be told by the carrot check, so the host drops
   everyone (`HostWorldChanged`) and they load the world again; the revision of what they had is raised, so that copy counts.
+- The boss rests by having its component turned off: `BossEncounter` has an OnDisable (it ends the fight) and no OnEnable, and `CanTakeDamage` asks
+  `isActiveAndEnabled` (read in its code).
+
+## Carrots: how the game keeps them
+- `CarrotBitSet._chunks` is a `Dictionary<int, Chunk>` with `Chunk { ulong[] Words; bool Shared }`.
+  `ReadBitSet` compares what it reads with the set's count and turns the check off when they differ.
+- `SaveDugUpCarrot` on a carrot that is already dug up only runs `ForgetDugUpCarrot`: it takes it off `_savedDugUpCarrots`,
+  the list the next save is made from. Always call it before `Chunk.RemoveAt` on a lying carrot (`TakeLying`).
+- `RemoveCarrotAt` / `HarvestCarrot` don't mean "picked up": with a full inventory or a tool that can't pick up, the
+  carrot is only launched. The mod follows such carrots (`FollowCarrot`) and tells the others once it's clear.
+- Every pickup of a lying carrot, by a robot too, runs `SaveDugUpCarrot` (hooked). Robots also take carrots out of the air:
+  then only `Robot.CollectCarrot(field)` runs, so `AirTick` looks which one is gone. A sell point that was just bought does the
+  same for a few seconds, only in the buyer's game (`VacuumIntoSellPoint`), even to one that was launched in that very frame.
+- Between a blast and the launch (`WaitingToLaunch`) a carrot is neither in a chunk nor in `_interactableCarrots`. It isn't
+  gone: whoever asks what moves (`LooseMoving`) gets it too.
+- `Chunk.LooseCount` is right for every carrot that lies around, with an id or without (checked on 8000 of them after
+  random rounds): `LooseChunks` skips the chunks that have none, nineteen in twenty. The carrot check does so too, and walks
+  a thirtieth of the others at each look, in case that count is wrong one day (it is logged then). All of them only at the first
+  look in a world and when it puts something right.
+- `Field.AddCollect` cuts off at the field's total, and `Field.Update` only counts the shown number up: hence `SoldOver` and
+  `CountUnsold`.
+- The game sells in one more place: a moving carrot below `WorldService.RespawnPlaneHeight` is paid and removed
+  (`CullInteractiveCarrots`, every frame, without `TrySellDynamicCarrot`). Elsewhere than in the game that may sell it, it
+  lies down there for 10 s (`Fallen`): if nobody told of it by then, the host is paid for it.
 - Sales take half a second (`WorldService.BeginSale` to `CompleteSale`). A save has those under way in `PendingSales`, and
   `RecoverPendingSales` ends them while a world loads: paid, and added to the field's sold carrots. A joiner empties that list, as
   it gets the end of the host's sales as events (Join.cs).
-- Drones: the game ships no `DroneSwarm` (not in the scene, not in loaded assets; only a `Robot_Drone` CollectorDrone prefab), so there is nothing to sync.
+- All that gives coins (every caller read, build 27552034): `CompleteSale`, `PlayCoinPickup` (chests, coin piles), and `EarnCoins`, which only the
+  giant carrot and the luck of bare hands use; a blast that is replayed has no tool, so no luck. Keys: `AddKey` from field pillars (and loose
+  keys, which this build has none of). Mandragoras: catching one. Ultimate points: the three kinds of stones and holes that take a mandragora.
+  Each of them that is there once is settled when two players do it at the same moment (column `Twice` in Messages.cs).
+
+## Carrots: two players at once
+- Each game simulates the rolling and flying itself, so a carrot can get into a sell point in one game only, or in several.
+  One game may sell it, whoever dug it up or touched it last (the others have it in `FlungElsewhere`), and it tells the
+  others at once (`CarrotSold`, CarrotSales.cs): the check would put it back, to be sold again.
+- Two players who take the same carrot before they hear of each other (bag, robot, blast, sell point): `CarrotTaken` says who
+  took it and what it was sold for, and the host's record `GoneForAll` says who was first (Taken.cs). The other one's game gives
+  one of that field back (`CarrotLate`): out of the bag, or, when it is sold or in a box by then, its coins and one of the field's
+  count (`CarrotUnsold`). All carrots of a field are worth the same, so it needn't be that very one.
+- A client's bag report must come after what it took (`StoreInventory` tells that first), or the host would store a carrot it
+  is about to refuse. `PlayerInv.LateSeen` says which refusals a report already goes without.
+- A box that two players grab and sell within the delay is settled in the same way: `GoneBoxes` is the host's record of who had it
+  first and what was in it, `BoxDespawn` says if it was sold. Every sale of a box (`SellPoint.TrySellBox`, `SellPoint.Interact`,
+  `Robot.SellBox`) empties it with `CarrotBox.RemoveCarrots` before `DespawnCarrotBox`, so its contents are read there.
+- `CarrotTaken` goes out at once, the bag up to 250 ms later. If the connection breaks between the two, or the host saves or pulls
+  the lever there, the host puts the carrots into the bag it stores (`Unreported`). So a client must report after every pickup,
+  also if the bag is the same again. Keys, mandragoras and the like: their report goes out with the event (`ChangesInventory`).
+- Not settled: when the host quits while the news of such a clash is still on its way, the save has the coins of both sales.
+
+## The carrot check
+- The carrot check (CarrotView.cs, CarrotCheck.cs) looks once a second. One answer of the host is enough to put a carrot right,
+  without waiting to see it again: there is one ordered line to each player, and the host passes on what a client tells before it
+  does it itself. So what the host knew when it answered is known here, and what was told here before the question is known
+  there. That only holds for the answer to this very question, hence the number in both: with a slow line a block is asked for
+  again before the first answer is there, and that one doesn't know what was told in between.
+- What isn't told yet has to be marked as busy (`Fill`), or the check undoes it: in the air, waiting for the launch, followed,
+  dug up in a blast of its own (`DugInReplay`), taken but not told (`_told`), and on the host also what couldn't be knocked out
+  there and lies at the digger's (`NotLaunched`). Whoever adds another way to wait has to add it there.
+  `harness/linkcheck/CarrotChecks.cs` plays this with up to 17 players on slow lines: that is how
+  the last one was found, and that the number is needed.
+
+## Connection, Steam, updates
+- A connection that is silent for 15 s (`timeout`) is kept until `hold` (120 s) if the player is in the world: `Peer.Away` at the host, `Net.Away`
+  at the client, whose `Connected` stays true (`InTouch` is false). Events wait in the ReliableLink, which hands them on once and in order;
+  streams aren't sent. Whoever gives up makes a new link and a new `_connection`, so that the other side can't go on by mistake: never
+  keep a link when the other side has a new one.
+- What an event is worth that comes two minutes late, after the others did the same or the opposite, says the column `Gap` in Messages.cs.
+  Both sides say in `Back` how far they had got: up to there an event is `Net.Late`. A `Skip` that is late doesn't count, as nobody knows
+  for the first 15 s that the line is cut. An ack overtakes the events before it that had to be sent again: so the client's has its own
+  last event in it, and the host says back (`SayBack`) whatever the client said before it had heard all from the break (`UnawareUpTo`).
+- The address of a player who is away proves nothing, as a router may hand it on: only `Back` with the number of the connection does.
+- After that, or if the host restarted or changed its world: Welcome carries a random host session id. The client keeps playing, says Hello
+  every second, and when welcomed again goes back to the main menu (`StateService.LoadMenu`) and loads the host's world again. What it did
+  since is undone. A player who goes to the main menu leaves the session (Session.Tick). With role = client in qcmp.ini the world is
+  requested again instead (its copy on disk is stale).
+- Tests that share their games run with `hold` 0. One about a crashed host needs `_tune(ctl, hold=120)` to be like a real game.
+- For the tests: `sim_loss` only loses what one game sends. To cut a line both ways, tune both.
+- Steam: lobby data `host_id`; clients leave when the host says goodbye, or leaves the lobby and isn't connected
+  any more (Steam also takes whoever loses the connection out of it), and refuse a lobby whose
+  owner isn't its host. `Application.Quit` is hooked to say goodbye.
+- A friend whose host stopped can host that world from the pause menu, without loading it again: then only `SessionEnds` and
+  `SessionStarts` (Forget.cs) come in between. Until 1.0.2.4 `FlungElsewhere` was left over there, and nobody could sell those carrots.
+- Steam takes every program that a game starts for a part of it (`logs/gameprocess_log.txt` in Steam's folder: "adding PID ... as a tracked
+  process"), and doesn't start a game it has as running. So "Update now" has Explorer start the setup: that is no child of the game.
+- The mod itself brings an old qcmp.ini up to date (`OldFiles.Settings`), also for who unzips it by hand. Pre-Steam files (role = off,
+  name = Player) are written anew and kept as qcmp.ini.TIME.old; any other only gets what is new at its end. `qc.py package` makes the zip.
 
 ## Other versions
 - A game says its protocol number first: in `Hello`, and on Steam in the lobby's `proto`. With another one the host answers
@@ -70,25 +158,32 @@ is game-derived and stays out of the repository.
 - Files: only OldFiles.cs knows the forms of older versions. It rewrites a file the first time it is read and keeps the old one
   beside it (`qcmp-players-<run>.json.<time>.old`). That one is the only file that changed since 1.0.2.
 
-## Production audit (2026-12-07)
-- Reconnects: Welcome carries a random host session id. A client that lost the host (timeout, host `Reset` for
-  unknown senders, or the host's Bye) keeps playing, says Hello every second, and when welcomed again goes back to the main
-  menu (`StateService.LoadMenu`) and reloads the host's world, because events from the gap are lost both ways.
-  A player who goes to the main menu leaves the session (Session.Tick). With role = client in qcmp.ini the world is
-  requested again instead (its copy on disk is stale).
-- Steam: lobby data `host_id`; clients leave when the host says goodbye or leaves the lobby, and refuse a lobby whose
-  owner isn't its host. `Application.Quit` is hooked to say goodbye.
-- Steam takes every program that a game starts for a part of it (`logs/gameprocess_log.txt` in Steam's folder: "adding PID ... as a tracked
-  process"), and doesn't start a game it has as running. So "Update now" has Explorer start the setup: that is no child of the game.
-- Wallet: the host sends each client its total every 2 s with the last reliable seq it had sent; a client with nothing in
-  flight takes it (fixes float drift at huge amounts).
-- `Sync.Inventory()` reads `WorldService.Inventory`: FindAnyObjectByType sometimes returned nothing right after a load.
+## Saves
+- Saves: since this update `FileRecovery` (TryMyGames.Platform) writes the save and a history
+  (`Quadrillion Carrots.recovery`, next to the save folder) to paths it fixed at startup, without GetSystemPath. That
+  got around the redirect, and a test wrote over a real save on 2026-12-15 (put back from that same history). Now there
+  are three layers: the redirect (Saves.cs), a guard in version.dll that makes writes to the real folders fail, and
+  `harness/realsaves.py`, which copies the real saves before a test, watches them, and stops and restores on any change.
+  After a game update run `harness/names/savecheck` BEFORE the first launch: it runs the game's own storage code with
+  the real hooks in a scratch folder.
+- `FileRecovery` writes a save beside `World.bin` and swaps the two (`File.Replace`), so that file is whole at any time; the one before goes
+  into the history, which has three. At the start it takes `World.bin` if it can read it, and the newest of the history only if not. It refuses
+  to write over a file that changed since it last saw it: put a save back only while the game is closed (savecheck does all of that).
 - Clients redirect only `World*` save files (own settings/achievements/NG+ stay); `save_dir` redirects everything
   (`save_all = 0` for the world-only mode in tests), also with role = off.
-- The mod itself brings an old qcmp.ini up to date (`OldFiles.Settings`), also for who unzips it by hand. Pre-Steam files (role = off,
-  name = Player) are written anew and kept as qcmp.ini.TIME.old; any other only gets what is new at its end. `qc.py package` makes the zip.
+- `World.bin` has the run's Guid in it as 16 raw bytes, once, and `TotalPlaySeconds` as a raw double. That is how WorldCopies.cs knows
+  on another thread, without the game's code, whether a file is that world at that save.
+- Steam Cloud takes `World.bin` along, but not `qcmp-players-<run>.json`.
+- The game refuses to write over a world file that it didn't write or read itself. `Saves.Seen` keeps the hash for each path, which is why a world
+  can move to another folder and come back in one run (CarryOn.cs).
+- `FileRecovery.ArchiveAndReset` is only used by the main menu's "can't read this save" screen (`MenuScreen.RetryAsync`), not by New Game, which
+  `LoadWorldHook` sees (mode other than 0), about 1.7 s after the Menu scene is gone. So saves must not be redirected in `ResetHook`: that would put away the player's own save.
+- New Game asks whether to replace the save that the game read last, not the one in the folder that saves go to by then. So while a friend's
+  world is being opened its two buttons do nothing (`NewGameHook`), and never save over the player's own world without that question.
+- `qcmp-players-<run>.json` has `world_of` if the world is somebody else's and may be gone on with. Ids in there that begin with `#` are hashes and
+  become real ones again when that player joins (`KnowAgain`).
 
-## Scrambled names (game update of 2026-12-15, Steam build 27417433, Unity 6000.6.11f1)
+## Scrambled names
 - `global-metadata.dat` is encrypted (Cpp2IL can't read it) and most method names and some class names are scrambled
   (`WorldService` = `bk`, `SaveDugUpCarrot` = `oe`). Fields, Unity messages, compiler-generated classes and the order
   of the declarations are unchanged.
@@ -105,89 +200,30 @@ is game-derived and stays out of the repository.
   some other method, and a hook on that one reads registers that hold something else. `initcheck` looks up every row, and compares every hook with
   what Windows' calling convention makes of the real method.
 - The lookup asks names.txt before it takes the name as it is: `GetName` of a chest is `bca`, and the `GetName` that it also has is Unity's.
+- A part of the mod that may be missing (Groups.cs) must not lend anything: what its Init looks up is 0 for everyone else when it is off.
+  `harness/forgetcheck.py` finds that. `Groups.Start` only works between `Hooks.Collect` and `GoLive`: without Collect every part counts as off.
+- `QCMP_SPOIL=Class.name=other,...` has the mod look for another method or field, as after an update. It needs the class, because several have an `Open`.
+
+## Reading the game's memory
 - il2cpp's image only lists generic classes as such (`ToolUpgrade<T>`). Those that code was made for (`ToolUpgrade<float>`) are only found as
   the parents of others.
 - Coins, carrots and keys are ObscuredFloat/ObscuredInt (Anti-Cheat Toolkit): only read and set them through the
   stat's Value/SetExact. The game's code uses none of the toolkit's detectors.
-- Saves: since this update `FileRecovery` (TryMyGames.Platform) writes the save and a history
-  (`Quadrillion Carrots.recovery`, next to the save folder) to paths it fixed at startup, without GetSystemPath. That
-  got around the redirect, and a test wrote over a real save on 2026-12-15 (put back from that same history). Now there
-  are three layers: the redirect (Saves.cs), a guard in version.dll that makes writes to the real folders fail, and
-  `harness/realsaves.py`, which copies the real saves before a test, watches them, and stops and restores on any change.
-  After a game update run `harness/names/savecheck` BEFORE the first launch: it runs the game's own storage code with
-  the real hooks in a scratch folder.
-- `FileRecovery` writes a save beside `World.bin` and swaps the two (`File.Replace`), so that file is whole at any time; the one before goes
-  into the history, which has three. At the start it takes `World.bin` if it can read it, and the newest of the history only if not. It refuses
-  to write over a file that changed since it last saw it: put a save back only while the game is closed (savecheck does all of that).
-- `World.bin` has the run's Guid in it as 16 raw bytes, once, and `TotalPlaySeconds` as a raw double. That is how WorldCopies.cs knows
-  on another thread, without the game's code, whether a file is that world at that save.
-- Steam Cloud takes `World.bin` along, but not `qcmp-players-<run>.json`.
-
-## Carrot desync (2026-12-16)
-- `SaveDugUpCarrot` on a carrot that is already dug up only runs `ForgetDugUpCarrot`: it takes it off `_savedDugUpCarrots`,
-  the list the next save is made from. Always call it before `Chunk.RemoveAt` on a lying carrot (`TakeLying`).
-- `RemoveCarrotAt` / `HarvestCarrot` don't mean "picked up": with a full inventory or a tool that can't pick up, the
-  carrot is only launched. The mod follows such carrots (`FollowCarrot`) and tells the others once it's clear.
-- `CarrotBitSet._chunks` is now `Dictionary<int, Chunk>` with `Chunk { ulong[] Words; bool Shared }` (was `ulong[]`).
-  `ReadBitSet` compares what it reads with the set's count and turns the check off when they differ.
 - Where the game's arrays, texts, Lists and Dictionaries and Unity's NativeLists have what is in them is written down in Il2Cpp.cs only. Look up
   a field that holds one with `ListField`, `TableField` or `NativeListField`: they compare its layout and types at the start, and the mod
   doesn't start if they are others. `initcheck` lets the game's own code fill some and reads them.
 - A place in a Dictionary that was freed by a removal has the hashCode -1 in this game, and its `next` is the next free place (newer .NET marks
   `next` instead). A number that was its value is still there.
-- Each game simulates the rolling and flying itself, so a carrot can get into a sell point in one game only, or in several.
-  One game may sell it, whoever dug it up or touched it last (the others have it in `FlungElsewhere`), and it tells the
-  others at once (`CarrotSold`, CarrotSales.cs): the check would put it back, to be sold again.
-- A friend whose host stopped can host that world from the pause menu, without loading it again: then only `SessionEnds` and
-  `SessionStarts` (Forget.cs) come in between. Until 1.0.2.4 `FlungElsewhere` was left over there, and nobody could sell those carrots.
-- Two players who take the same carrot before they hear of each other (bag, robot, blast, sell point): `CarrotTaken` says who
-  took it and what it was sold for, and the host's record `GoneForAll` says who was first (Taken.cs). The other one's game gives
-  one of that field back (`CarrotLate`): out of the bag, or, when it is sold or in a box by then, its coins and one of the field's
-  count (`CarrotUnsold`). All carrots of a field are worth the same, so it needn't be that very one.
-- A client's bag report must come after what it took (`StoreInventory` tells that first), or the host would store a carrot it
-  is about to refuse. `PlayerInv.LateSeen` says which refusals a report already goes without.
-- All that gives coins (every caller read, build 27552034): `CompleteSale`, `PlayCoinPickup` (chests, coin piles), and `EarnCoins`, which only the
-  giant carrot and the luck of bare hands use; a blast that is replayed has no tool, so no luck. Keys: `AddKey` from field pillars (and loose
-  keys, which this build has none of). Mandragoras: catching one. Ultimate points: the three kinds of stones and holes that take a mandragora.
-  Each of them that is there once is settled when two players do it at the same moment (column `Twice` in Messages.cs).
-- `Field.AddCollect` cuts off at the field's total, and `Field.Update` only counts the shown number up: hence `SoldOver` and
-  `CountUnsold`.
-- A box that two players grab and sell within the delay is settled in the same way: `GoneBoxes` is the host's record of who had it
-  first and what was in it, `BoxDespawn` says if it was sold. Every sale of a box (`SellPoint.TrySellBox`, `SellPoint.Interact`,
-  `Robot.SellBox`) empties it with `CarrotBox.RemoveCarrots` before `DespawnCarrotBox`, so its contents are read there.
-- `CarrotTaken` goes out at once, the bag up to 250 ms later. If the connection breaks between the two, or the host saves or pulls
-  the lever there, the host puts the carrots into the bag it stores (`Unreported`). So a client must report after every pickup,
-  also if the bag is the same again. Keys, mandragoras and the like: their report goes out with the event (`ChangesInventory`).
-- Not settled: when the host quits while the news of such a clash is still on its way, the save has the coins of both sales.
-- The game sells in one more place: a moving carrot below `WorldService.RespawnPlaneHeight` is paid and removed
-  (`CullInteractiveCarrots`, every frame, without `TrySellDynamicCarrot`). Elsewhere than in the game that may sell it, it
-  lies down there for 10 s (`Fallen`): if nobody told of it by then, the host is paid for it.
-- `Chunk.LooseCount` is right for every carrot that lies around, with an id or without (checked on 8000 of them after
-  random rounds): `LooseChunks` skips the chunks that have none, nineteen in twenty. The carrot check does so too, and walks
-  a thirtieth of the others at each look, in case that count is wrong one day (it is logged then). All of them only at the first
-  look in a world and when it puts something right.
-- The carrot check (CarrotView.cs, CarrotCheck.cs) looks once a second. One answer of the host is enough to put a carrot right,
-  without waiting to see it again: there is one ordered line to each player, and the host passes on what a client tells before it
-  does it itself. So what the host knew when it answered is known here, and what was told here before the question is known
-  there. That only holds for the answer to this very question, hence the number in both: with a slow line a block is asked for
-  again before the first answer is there, and that one doesn't know what was told in between.
-- What isn't told yet has to be marked as busy (`Fill`), or the check undoes it: in the air, waiting for the launch, followed,
-  dug up in a blast of its own (`DugInReplay`), taken but not told (`_told`), and on the host also what couldn't be knocked out
-  there and lies at the digger's (`NotLaunched`). Whoever adds another way to wait has to add it there.
-  `harness/linkcheck/CarrotChecks.cs` plays this with up to 17 players on slow lines: that is how
-  the last one was found, and that the number is needed.
-- Every pickup of a lying carrot, by a robot too, runs `SaveDugUpCarrot` (hooked). Robots also take carrots out of the air:
-  then only `Robot.CollectCarrot(field)` runs, so `AirTick` looks which one is gone. A sell point that was just bought does the
-  same for a few seconds, only in the buyer's game (`VacuumIntoSellPoint`), even to one that was launched in that very frame.
-- The boss heals by eating carrots, without `SaveDugUpCarrot`, but only those of its own field. None are planted there: they
-  all came out of it and are shared by id (Loot.cs).
-- Between a blast and the launch (`WaitingToLaunch`) a carrot is neither in a chunk nor in `_interactableCarrots`. It isn't
-  gone: whoever asks what moves (`LooseMoving`) gets it too.
+- `Sync.Inventory()` reads `WorldService.Inventory`: FindAnyObjectByType sometimes returned nothing right after a load.
 - Making a hook live stops all threads of the game, 45 ms each time: at the start they all wait for `Hooks.GoLive`,
   and then those of each player mod. The hooks of a mod that failed are removed, not just off: "all" would turn them on.
 
-## A controller for the tests (2027-01-01)
-Read in the game's code:
+## Loading a world
+- `StateService.IsTransitioning` is true from New Game, Continue or `LoadMenu` until the player can do something, which includes the intro and sitting
+  down on the chair. Meanwhile the game ignores the next such call without a word, and so does the main menu while `MenuScreen._checkingSaves` is set. The control
+  port's `state` has both as `busy`: the tests wait for that and no longer for a time that is long enough.
+
+## Controllers
 - On PC the game takes any controller through its own bindings. `ControllerManager` (other controllers off, "controller
   disconnected") does something on consoles only.
 - The Input System drops events without focus only if the game doesn't run in the background, and it does. But a device that is

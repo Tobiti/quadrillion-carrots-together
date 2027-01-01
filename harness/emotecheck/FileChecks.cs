@@ -110,7 +110,7 @@ internal static class FileChecks
         check(!OldFiles.Settings(ini, template) && File.ReadAllText(ini) == template && Kept().Length == 0, "a file of this version stays as it is");
 
         // One of an older version, in several encodings, with what the player made of it.
-        var mine = Regex.Replace(template, @"(?:# .*\r\n)+(?:emote_button|update_check) = .*\r\n", "").Replace("name =", "name = Möhre # meine").Replace("chat = 1", "#chat = 1").Replace("tweaks = 0", "  tweaks=1");
+        var mine = Regex.Replace(template, @"(?:# .*\r\n)+(?:emote_button|update_check|friends_may_host) = .*\r\n", "").Replace("name =", "name = Möhre # meine").Replace("chat = 1", "#chat = 1").Replace("tweaks = 0", "  tweaks=1");
         foreach (var (what, encoding, text) in new (string, Encoding, string)[]
                  {
                      ("UTF-8", new UTF8Encoding(false), mine), ("UTF-8 with its mark", new UTF8Encoding(true), mine), ("Windows' own", Encoding.Latin1, mine),
@@ -121,8 +121,8 @@ internal static class FileChecks
             var before = File.ReadAllBytes(ini);
             check(OldFiles.Settings(ini, template) && File.ReadAllBytes(ini).AsSpan().StartsWith(before) && Kept().Length == 0, $"{what}: everything that was there is there, byte for byte");
             var added = File.ReadAllText(ini, encoding)[(text.Length)..];
-            check(Regex.Matches(added, @"^(\w+) = (.*?)\r?$", RegexOptions.Multiline) is [var one, var two] && one.Value.Trim() == "update_check = 1" && two.Value.Trim() == "emote_button = dpad_up"
-                  && added.Contains("# GitHub, where the mod comes from") && added.Contains("\r\n") != (what == "Unix lines") && !added.Replace("\r\n", "").Contains('\r'), "  then the two it didn't have, with what they are for");
+            check(Regex.Matches(added, @"^(\w+) = (.*?)\r?$", RegexOptions.Multiline) is [var one, var two, var three] && one.Value.Trim() == "update_check = 1" && two.Value.Trim() == "friends_may_host = 0" && three.Value.Trim() == "emote_button = dpad_up"
+                  && added.Contains("# GitHub, where the mod comes from") && added.Contains("\r\n") != (what == "Unix lines") && !added.Replace("\r\n", "").Contains('\r'), "  then the three it didn't have, with what they are for");
             before = File.ReadAllBytes(ini);
             check(!OldFiles.Settings(ini, template) && File.ReadAllBytes(ini).SequenceEqual(before), "  once");
         }

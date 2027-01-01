@@ -135,7 +135,7 @@ def test_reconnect(keep: bool = False) -> bool:
 
 def _reconnect_shared() -> bool:
     """test_reconnect with the shared copies: the host hangs (instead of crashing), the client's PC hangs, the host
-    stops hosting. Ends the shared session's hosting, so it runs last."""
+    stops hosting."""
     import tests
     ok = True
     hp = cp = None
@@ -201,38 +201,207 @@ def _reconnect_shared() -> bool:
     return bool(ok)
 
 
+def _line(up: bool, *ctls) -> None:
+    """Nothing gets out of these games any more, or it does again."""
+    for ctl in ctls:
+        ctl.call("tune", sim_kbps=0 if up else 100_000, sim_loss=0 if up else 1)
+
+
+def test_hold(keep: bool = False) -> bool:
+    """No connection for 20 and 60 s, and both games go on in the same world: no main menu, nothing is loaded. What both did meanwhile is there
+    for both, also what both bought, and the host's save has it. After longer than the place is kept, the world is loaded again."""
+    import tests
+    from tests import _carrots_converge, _inv, _objects, _peer, _reset, _tune, _wait
+    from tests_twice import _changed, _settled, _stuff
+    ok = True
+    hp = cp = h = c = None
+    try:
+        hp, h = tests._start_host(fresh=True)
+        cp, c = tests._start_client()
+        me, mine = h.call("state")["player"]["pos"], _net(c)["my_id"]
+        for ctl in (h, c):
+            _tune(ctl, timeout=4, hold=120)
+            ctl.call("add_key", amount=3)
+        h.call("earn", amount=200_000)
+        gates = sorted((g for g in h.call("list", kind="gate")["items"] if not g["unlocked"]), key=lambda g: tests._dist(g["pos"], me))
+        gates.remove(tests._open_gate(h, gates))  # the others only open once the first one is
+        ok &= _settled(h, c, "earning")
+        slots = [s for s in h.call("slots")["items"] if not s["purchased"]]
+        was = _net(c)["reconnects"]
+        opened = lambda ctl, g: g["id"] in _objects(ctl)["gates_unlocked"]
+        stored = lambda: h.call("players")["players"][_inv(c)["player_id"]]
+
+        def cut() -> float:
+            nonlocal ok
+            t0 = time.time()
+            _line(False, h, c)
+            c.wait_for(lambda s: s["net"]["away"], "the client notices", timeout=30)
+            there = _wait(lambda: (p := _peer(h.call("state"), mine)) and p["away"] and p, 30)
+            ok &= _check(bool(there) and not there["in_game"], "the host keeps its place, and shows nobody there")
+            ok &= _check(_in_gameplay(c.call("state")), "the client plays on")
+            return t0
+
+        def back(t0: float, seconds: float) -> None:
+            nonlocal ok
+            time.sleep(max(0, t0 + seconds - time.time()))
+            _line(True, h, c)
+            seen = []
+            end = time.time() + 15
+            while time.time() < end:
+                seen.append(c.call("state"))
+                if not seen[-1]["net"]["lost"] and (p := _peer(h.call("state"), mine)) and p["in_game"]:
+                    break
+                time.sleep(0.2)
+            ok &= _check(time.time() < end, f"after {seconds} s they have each other again")
+            ok &= _settled(h, c, f"{seconds} s without a connection")
+            ok &= _check(all(_in_gameplay(s) for s in [*seen, c.call("state")]) and _net(c)["reconnects"] == was, "no main menu, and no world was loaded")
+
+        # 1. Each does something of its own, and the host saves.
+        hs, cs, coins, bag = _stuff(h), _stuff(c), _world(h)["coins"], _inv(c)["carrots"]
+        t0 = cut()
+        c.call("earn", amount=7)
+        h.call("earn", amount=11)
+        c.call("collect", field=35, amount=4)
+        by_c = tests._open_gate(c, gates)
+        by_h = tests._open_gate(h, [g for g in gates if g is not by_c])
+        time.sleep(1)
+        ok &= _check(opened(c, by_c) and not opened(h, by_c) and opened(h, by_h) and not opened(c, by_h), "neither hears of the other")
+        h.call("save")
+        back(t0, 20)
+        ok &= _check(all(opened(ctl, g) for ctl in (h, c) for g in (by_c, by_h)), "both gates are open for both")
+        ok &= _check(abs(_world(h)["coins"] - coins - 18) < 0.01, f"both got their coins once: {coins} -> {_world(h)['coins']}")
+        ok &= _changed("20 s", "the host", hs, _stuff(h), keys=-1)
+        ok &= _changed("20 s", "the client", cs, _stuff(c), keys=-1)
+        ok &= _check(_inv(c)["carrots"] == bag + 4 and bool(_wait(lambda: stored()["carrots"] == bag + 4 and stored()["keys"] == _stuff(c)["keys"])),
+                     f"the client has its 4 carrots, and the host's copy too: {stored()['carrots']}")
+        ok &= _carrots_converge(h, c, "after 20 s")
+
+        # 2. Both open the same gate and buy the same tool.
+        hs, cs, hw, cw = _stuff(h), _stuff(c), _world(h), _world(c)
+        t0 = cut()
+        left = [g for g in gates if g not in (by_c, by_h)]
+        for ctl in (c, h):  # the client first: the host's counts all the same
+            left = [tests._open_gate(ctl, left)]
+            ctl.call("buy_tool", tool=slots[0]["tool"])
+            time.sleep(3)
+        back(t0, 60)
+        price, paid = _world(h)["coins_paid"] - hw["coins_paid"], hw["coins"] - _world(h)["coins"]
+        ok &= _check(all(opened(ctl, left[0]) and slots[0]["tool"] in _objects(ctl)["tools_unlocked"] for ctl in (h, c)), "both have the gate and the tool")
+        ok &= _check(price > 0 and abs(paid - price) < 0.01, f"the tool was paid once: {paid} coins gone for a price of {price}")
+        ok &= _check(_world(c)["payments_returned"] == cw["payments_returned"] + 2, "the client took back what it paid for both")
+        ok &= _changed("60 s", "the host", hs, _stuff(h), keys=-1)
+        ok &= _changed("60 s", "the client", cs, _stuff(c))
+        ok &= _carrots_converge(h, c, "after 60 s")
+
+        # 3. Longer than the place is kept: the way it was before.
+        for ctl in (h, c):
+            _tune(ctl, hold=8)
+        t0 = cut()
+        ok &= _check(bool(_wait(lambda: not _net(h)["peers"] and not _net(c)["connected"], 30)), "both give it up")
+        _line(True, h, c)
+        tests._comes_back(c, was)
+        ok &= _converge(h, c, lambda w: w.get("coins"), "wallet after the world was loaded again", timeout=10)
+        for tag, proc in (("host", hp), ("client", cp)):
+            winshot.capture_png(winshot.main_window(proc.pid), str(qc.RUNS / tag / "hold.png"))
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e}")
+        ok = False
+    finally:
+        for ctl in (h, c):
+            if ctl is not None and tests.SHARED:
+                _reset(ctl)
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
+
+
+def test_holdthree(keep: bool = False) -> bool:
+    """Two of three have no connection at the same time, for 25 and 35 s. All three play on, and everything is the same afterwards."""
+    from tests import _carrots_converge, _tune, _wait
+    from tests_expansion import _start_three
+    ok = True
+    ctls = []
+    try:
+        h, a, b = ctls = [ctl for _, _, ctl in _start_three()]
+        for ctl in ctls:
+            _tune(ctl, hold=120)
+        was = [_net(ctl)["reconnects"] for ctl in (a, b)]
+        coins = _world(h)["coins"]
+        t0 = time.time()
+        _line(False, a)
+        time.sleep(3)
+        _line(False, b)
+        ok &= _check(bool(_wait(lambda: sum(p["away"] for p in _net(h)["peers"]) == 2, 30)), "the host keeps both places")
+        ok &= _check(bool(_wait(lambda: _net(a)["away"] and _net(b)["away"], 30)), "both play on")
+        for ctl, amount in ((h, 1), (a, 10), (b, 100)):
+            ctl.call("earn", amount=amount)
+        a.call("collect", field=35, amount=3)
+        time.sleep(max(0, t0 + 25 - time.time()))
+        _line(True, a)
+        ok &= _check(bool(_wait(lambda: not _net(a)["lost"] and sum(p["away"] for p in _net(a)["peers"]) == 1, 15)), "the first is back, and knows that the other one isn't")
+        time.sleep(max(0, t0 + 35 - time.time()))
+        _line(True, b)
+        for ctl in ctls:
+            ctl.wait_for(lambda s: sum(p["in_game"] for p in s["net"]["peers"]) == 2, "sees the two others", timeout=30)
+        same = _wait(lambda: len({round(_world(ctl)["coins"], 2) for ctl in ctls}) == 1 and abs(_world(h)["coins"] - coins - 111) < 0.01, 10)
+        ok &= _check(bool(same), f"everyone's coins once, for everyone: {coins} -> {[_world(ctl)['coins'] for ctl in ctls]}")
+        for ctl in (a, b):
+            ok &= _carrots_converge(h, ctl, "after the break")
+        ok &= _check([_net(ctl)["reconnects"] for ctl in (a, b)] == was, "no world was loaded again")
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e}")
+        ok = False
+    finally:
+        for ctl in ctls:
+            _tune(ctl, hold=0, sim_kbps=0, sim_loss=0)
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
+
+
 def _mod_log(tag: str) -> str:
     return "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in (qc.RUNS / tag).glob("qcmp-*.log"))
 
 
-def test_safety(keep: bool = False) -> bool:
-    """Bad settings and broken networks never take the game down: it starts, says what's wrong and plays alone."""
+def test_badnet(keep: bool = False) -> bool:
+    """Hosting on a UDP port that something else holds, and a client whose host name doesn't resolve: the game says what's wrong and goes on alone."""
+    import tests
     ok = True
-    qc.kill_all()
-    time.sleep(1)
-    tags = ("safe_port", "safe_badhost", "safe_badrole", "safe_off", "safe_disabled")
-    for tag in tags:
-        shutil.rmtree(qc.RUNS / tag, ignore_errors=True)
     busy = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     busy.bind(("0.0.0.0", 0))
-    port = busy.getsockname()[1]
     try:
-        # 1. Hosting on a UDP port something else holds, and a client whose host name doesn't resolve.
-        a = qc.launch("host", HOST_CTRL, "safe_port", extra_env={"QCMP_PORT": str(port)})
-        b = qc.launch("client", CLIENT_CTRL, "safe_badhost", extra_env={"QCMP_HOST": "no-such-host.invalid"})
-        ha, hb = qc.Ctl(HOST_CTRL).connect(120), qc.Ctl(CLIENT_CTRL).connect(120)
-        sa = ha.wait_for(lambda s: s.get("scene") == "Menu" and (s.get("mp") or {}).get("panel_visible"), "port: menu", 120)
-        sb = hb.wait_for(lambda s: s.get("scene") == "Menu" and (s.get("mp") or {}).get("panel_visible"), "badhost: menu", 120)
+        _, _, ha, hb = tests._shared_reset()
+        tests.as_started(ha, "host", busy.getsockname()[1])
+        tests.as_started(hb, "client", host="no-such-host.invalid")
+        sa, sb = (x.wait_for(lambda s: (s.get("mp") or {}).get("panel_visible") and "Can't" in s["mp"]["panel_status"], "the panel says what's wrong", 20) for x in (ha, hb))
         ok &= _check("Can't host on UDP port" in sa["mp"]["error"] and "net" not in sa,
                      f"busy port: no session, panel says {sa['mp']['panel_status']!r}")
         ok &= _check("Can't find the host" in sb["mp"]["error"] and "net" not in sb,
                      f"bad host: no session, panel says {sb['mp']['panel_status']!r}")
-        _new_game(ha, "safe_port")
+        _new_game(ha, "host")
         ok &= _check(_in_gameplay(ha.call("state")), "busy port: single player still works")
-        qc.kill_all()
-        time.sleep(2)
+    except Exception as e:  # noqa: BLE001
+        _log(f"FAIL: {e}")
+        ok = False
+    finally:
+        busy.close()
+        if not keep:
+            qc.kill_all()
+    _log("PASS" if ok else "FAIL")
+    return bool(ok)
 
-        # 2. A typo in the role, and multiplayer switched off.
+
+def test_safety(keep: bool = False) -> bool:
+    """A wrong role, multiplayer switched off, the mod switched off: the game starts and plays alone."""
+    ok = True
+    qc.kill_all()
+    time.sleep(1)
+    for tag in ("safe_badrole", "safe_off", "safe_disabled"):
+        shutil.rmtree(qc.RUNS / tag, ignore_errors=True)
+    try:
+        # 1. A typo in the role, and multiplayer switched off.
         a = qc.launch("off", HOST_CTRL, "safe_badrole", extra_env={"QCMP_ROLE": "hots"})
         b = qc.launch("off", CLIENT_CTRL, "safe_off")
         ha, hb = qc.Ctl(HOST_CTRL).connect(120), qc.Ctl(CLIENT_CTRL).connect(120)
@@ -252,7 +421,7 @@ def test_safety(keep: bool = False) -> bool:
         qc.kill_all()
         time.sleep(2)
 
-        # 3. QCMP_DISABLE: the loader doesn't load the mod at all, the game runs untouched.
+        # 2. QCMP_DISABLE: the loader doesn't load the mod at all, the game runs untouched.
         boot = qc.GAME_DIR / "QCMP" / "boot.log"
         p = qc.launch("off", HOST_CTRL, "safe_disabled", extra_env={"QCMP_DISABLE": "1"})
         winshot.main_window(p.pid, timeout=90)
@@ -272,7 +441,6 @@ def test_safety(keep: bool = False) -> bool:
         _log(f"FAIL: {e}")
         ok = False
     finally:
-        busy.close()
         if not keep:
             qc.kill_all()
     _log("PASS" if ok else "FAIL")
@@ -288,8 +456,7 @@ def test_tweaks(keep: bool = False) -> bool:
     once, and with tweaks = 0 everything is as without the mod's options."""
     import tests
     ok = True
-    gameplay = ["coin_multiplier", "price_multiplier", "tool_damage", "creature_toughness", "player_speed", "robot_speed"]  # the host's count for everyone
-    defaults = {**dict.fromkeys(gameplay, 1), "tweaks": 0, "max_players": 17, "boss_players": 17, "name_tags": 1, "chat": 1, "emotes": 1, "own_body": 1, "update_check": 1}
+    gameplay, defaults = tests.GAMEPLAY, tests.DEFAULT_TWEAKS
     h = c = None
 
     def active(ctl) -> dict:
@@ -486,6 +653,8 @@ def test_setup(keep: bool = False) -> bool:
         (tmp / "QCMP" / "client-save" / "Game" / "World.bin").write_bytes(b"friend's world")
         (tmp / "QCMP" / "world-copies" / "2027-01-31_20-15-00").mkdir(parents=True)
         (tmp / "QCMP" / "world-copies" / "2027-01-31_20-15-00" / "World.bin").write_bytes(b"a copy of the player's own")
+        (tmp / "QCMP" / "friends-worlds" / "2027-01-31_21-00-00" / "Game").mkdir(parents=True)
+        (tmp / "QCMP" / "friends-worlds" / "2027-01-31_21-00-00" / "Game" / "World.bin").write_bytes(b"a world gone on with")
         (tmp / "QCMP" / "logs").mkdir()
         (tmp / "QCMP" / "logs" / "qcmp-game-1.log").write_text("log")
         (tmp / "QCMP" / "boot.log").write_text("boot")
@@ -505,7 +674,8 @@ def test_setup(keep: bool = False) -> bool:
         player = {p for p in after if p.parts[0] == "QCMP"}
         ok &= _check({k: v for k, v in after.items() if k not in player} == before,
                      f"uninstall puts the folder back (diff: {sorted(map(str, (set(after) - player) ^ set(before)))})")
-        ok &= _check(player == {Path("QCMP/client-save/Game/World.bin"), Path("QCMP/world-copies/2027-01-31_20-15-00/World.bin")},
+        ok &= _check(player == {Path("QCMP/client-save/Game/World.bin"), Path("QCMP/friends-worlds/2027-01-31_21-00-00/Game/World.bin"),
+                                Path("QCMP/world-copies/2027-01-31_20-15-00/World.bin")},
                      f"only player data is left in QCMP: {sorted(map(str, player))}")
         ok &= _check((outside / "keep.txt").exists() and log.read_text().count(": ignoring '") >= 6, "files outside of the mod stay, whatever the list says")
 
@@ -527,7 +697,7 @@ def test_setup(keep: bool = False) -> bool:
         ok &= _check(_setup("/uninstall", *base, log=log) == 0, "uninstalls when the game is gone")
         ok &= _check(proxy.read_bytes() == b"a fourth one", "another mod's version.dll is left alone")
         left = sorted(str(p.relative_to(tmp / "QCMP")).replace("\\", "/") for p in (tmp / "QCMP").rglob("*") if p.is_file())
-        ok &= _check(left == ["client-save/Game/World.bin", "mods/mine.zip", "world-copies/2027-01-31_20-15-00/World.bin"],
+        ok &= _check(left == ["client-save/Game/World.bin", "friends-worlds/2027-01-31_21-00-00/Game/World.bin", "mods/mine.zip", "world-copies/2027-01-31_20-15-00/World.bin"],
                      f"the player's zips stay, the loader's own files go: {left}")
 
         if qc.EXE.exists():
@@ -559,7 +729,8 @@ def test_setupover(keep: bool = False) -> bool:
     log.unlink(missing_ok=True)
     files = lambda d: {p.relative_to(d).as_posix(): p.read_bytes() for p in d.rglob("*") if p.is_file()}
     yours = {"QCMP/mods/mine.zip": b"zip", "QCMP/client-save/Game/World.bin": b"friend's world", "QCMP/qcmp-inventory/a.json": b"{}",
-             "QCMP/qcmp-player-id.txt": b"me", "QCMP/world-copies/2027-01-31_20-15-00/World.bin": b"a copy of the player's own"}
+             "QCMP/qcmp-player-id.txt": b"me", "QCMP/friends-worlds/2027-01-31_21-00-00/Game/World.bin": b"a world gone on with",
+             "QCMP/world-copies/2027-01-31_20-15-00/World.bin": b"a copy of the player's own"}
 
     def unpack(game: Path, version: str) -> None:
         setupshot.unpack(zip_, version, game)

@@ -18,7 +18,7 @@ internal static unsafe partial class Sync
 
     private static readonly Dictionary<nint, Puppet> MandraPuppets = new();
     /// <summary>Creatures caught lately, by anyone: when, and whether it was the player here who got it.</summary>
-    private static readonly Dictionary<string, (float At, bool Here)> MandrasCaught = new(); // kept: each only counts for seconds (CaughtLately)
+    private static readonly Dictionary<string, (float At, bool Here)> MandrasCaught = new();
     private static nint _mandraCatchOrig;
     private static int _mandraCatchThisOff, _mandraSaveRemovedOff;
     public static long CatchesAnnounced, CatchesRefused, CatchesGivenBack;
@@ -28,7 +28,7 @@ internal static unsafe partial class Sync
     private static int _wsMandragorasOff, _wsMandragoraSpawnsOff, _mandraAnimatorOff, _mandraAgentOff, _mandraCollectedOff;
     private static nint _screamerOrig, _creatureAudioPlay;
     private static int _mandraWakeSoundOff, _mandraDiscoveredOff;
-    private static nint _setBool, _mandraParams;
+    private static nint _setBool, _setFloat, _mandraParams;
     private static int _animSleep, _animSpeed, _animDead; // kept: the animator's own settings
     private static bool _dugUpElsewhere;                                // kept: true within one call. Host: the creature being hit wakes up because of another player
     private static readonly Dictionary<string, float> _dugUpHere = new(); // client: when the player here woke it up. kept: each only counts for seconds (DugUpHere)
@@ -48,7 +48,9 @@ internal static unsafe partial class Sync
         _creatureAudioPlay = Il2Cpp.Method(Il2Cpp.Class("UnityEngine.AudioModule", "UnityEngine", "AudioSource"), "Play", 0);
         _screamerOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots", "MandragoraScreamer"), "Play", 1),
             (nint)(delegate* unmanaged<nint, nint, nint, void>)&ScreamerHook, "MandragoraScreamer.Play");
-        _setBool = Il2Cpp.Method(Il2Cpp.Class("UnityEngine.AnimationModule", "UnityEngine", "Animator"), "SetBool", "System.Int32", "System.Boolean");
+        var animator = Il2Cpp.Class("UnityEngine.AnimationModule", "UnityEngine", "Animator");
+        _setBool = Il2Cpp.Method(animator, "SetBool", "System.Int32", "System.Boolean");
+        _setFloat = Il2Cpp.Method(animator, "SetFloat", "System.Int32", "System.Single");
         _mandraParams = Il2Cpp.Class("Assembly-CSharp", "QuadrillionCarrots.AI", "MandragoraAnimations");
         _spawnMandragora = Il2Cpp.Method(_worldServiceClass, "SpawnMandragora", 3);
         _closestSpawnArea = Il2Cpp.Method(_worldServiceClass, "GetClosestSpawnArea", 1);
@@ -78,7 +80,10 @@ internal static unsafe partial class Sync
             (nint)(delegate* unmanaged<nint, nint, void>)&MandraCatchHook, "Mandragora caught");
     }
 
-    private static bool CaughtLately(string id) => MandrasCaught.TryGetValue(id, out var c) && Unity.RealTime - c.At < 10f;
+    /// <summary>The lever brings dead ones back, and they keep their ids.</summary>
+    private static void ForgetCaught() => MandrasCaught.Clear();
+
+    private static bool CaughtLately(string id) => MandrasCaught.TryGetValue(id, out var c) && Unity.RealTime - c.At < TwiceMs / 1000f;
 
     /// <summary>
     /// The player here catches a creature. Told to the others from here: the game destroys the creature at the end of the
@@ -445,6 +450,7 @@ internal static unsafe partial class Sync
         int n = r.ReadUInt16();
         Dictionary<string, nint>? live = null;
         HashSet<string>? known = null;
+        bool? inIntro = null;
         for (int i = 0; i < n; i++)
         {
             var (key, named, pos, q, h, nt, flags) = CreaturePose.Read(r);
@@ -454,6 +460,9 @@ internal static unsafe partial class Sync
             live ??= LiveMandragoras().ToDictionary(kv => kv.Key, kv => kv.Value);
             if (!live.TryGetValue(id, out var m))
             {
+                // What comes up now would belong to the intro's scene: gone with it, and not made again.
+                inIntro ??= Unity.ActiveSceneName() == "Intro";
+                if (inIntro.Value) continue;
                 known ??= KnownMandragoraIds();
                 if (known.Contains(id))
                 {
@@ -543,10 +552,9 @@ internal static unsafe partial class Sync
                 if (CaughtLately(id) && MandrasCaught[id].Here)
                 {
                     // Two players caught it at the same moment: the one with the lowest player id keeps it.
-                    if (origin < (_net?.MyId ?? 0) && CaptureInv() is { Mandragoras: > 0 } inv)
+                    if (origin < (_net?.MyId ?? 0))
                     {
-                        inv.Mandragoras--;
-                        ApplyInv(inv);
+                        Owe(_invMandragorasOff, 1);
                         CatchesGivenBack++;
                         MandrasCaught[id] = (Unity.RealTime, false); // given back once, whoever else says they caught it
                         Log.Info($"creature {id}: player {origin} had it first, ours is taken back");

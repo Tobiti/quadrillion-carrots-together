@@ -34,7 +34,7 @@ internal static unsafe class Program
     private const string Manifest = @"QCMP\install-manifest.json";
     private const string DevManifest = @"QCMP\deploy-manifest.json"; // python harness/qc.py deploy
     // Player data the mod keeps in QCMP: never deleted by an uninstall.
-    private static readonly string[] PlayerData = ["client-save", "world-copies", "qcmp-inventory", "qcmp-player-id.txt"];
+    private static readonly string[] PlayerData = ["client-save", "friends-worlds", "world-copies", "qcmp-inventory", "qcmp-player-id.txt"];
 
     private static bool _silent, _noRegistry, _update;
     private static readonly StringBuilder LogText = new();

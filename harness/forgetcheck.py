@@ -9,6 +9,8 @@ Every static field of Sync (src/qcmp) that holds something has to be emptied by 
 - what is only counted one by one: how deep we are in a call, and numbers that must not come twice. Public ones, the statistics for the
   tests, by any amount
 - a time that passes by itself: _next..., ...Until, ...Ms, and ...Frame, the number of a frame
+
+It also looks for what only a part of the mod looks up that may be missing (src/qcmp/Groups.cs), and another file uses: without that part it is 0.
 """
 import re
 import sys
@@ -131,6 +133,18 @@ def check(files: dict[str, str]) -> tuple[list[str], list[str]]:
     return wrong, said
 
 
+def lent(files: dict[str, str]) -> list[str]:
+    """What the Init of a part that may be missing looks up, no other Init does, and another file uses."""
+    codes = {f: blank(t) for f, t in files.items()}
+    inits = {name: (f, body) for f, code in codes.items() for name, body in methods(code).items() if re.match(r"Init([A-Z]|$)", name)}
+    optional = set(re.findall(r"Groups\.Start\(Groups\.\w+, (Init\w+)\)", "\n".join(codes.values())))
+    always = "\n".join(body for name, (_, body) in inits.items() if name not in optional)
+    names = {n for code in codes.values() for *_, found in fields(code) for n in found}
+    return [f"{f}: {n} is only there after {init}, and that part of the mod may be missing (Groups.cs)"
+            for init in sorted(optional) for n in sorted(names) if sets(n, inits[init][1]) and not sets(n, always)
+            for f, code in codes.items() if f != inits[init][0] and re.search(rf"(?<![\w.]){n}\b", code)]
+
+
 SAMPLE = '''
 internal static unsafe partial class Sync
 {
@@ -179,6 +193,10 @@ def finds() -> list[str]:
     """That it would find something."""
     found = [re.search(r": (\w+) \(", w)[1] for w in check({"Sample.cs": SAMPLE})[0]]
     want = ["Lost", "_looseEnd", "_owed", "_state", "_pairTwo", "_unsaid"]
+    part = "    private static nint _a, _b, _c;\n    private static void InitPart()\n    {\n        _a = Il2Cpp.Class(1);\n        _b = _c = Il2Cpp.Class(2);\n    }\n"
+    rest = "    private static void Init()\n    {\n        _c = Il2Cpp.Class(2);\n        Groups.Start(Groups.Part, InitPart);\n    }\n    private static nint Use() => _b + _c; // _a\n"
+    found += [re.search(r": (\w+) ", w)[1] for w in lent({"Part.cs": part, "Rest.cs": rest})]
+    want.append("_b")
     return [] if found == want else [f"the check itself is broken: in its sample it finds {found} instead of {want}"]
 
 
@@ -188,7 +206,7 @@ def main() -> int:
     # Of a file with another class besides, only what is Sync's.
     files = {f: re.sub(r"(?s)^(?:(?!partial class Sync\b).)*", lambda m: re.sub(r"[^\n]", "", m[0]), t) for f, t in files.items() if re.search(r"partial class Sync\b", t)}
     wrong, said = check(files)
-    wrong += finds()
+    wrong += lent(files) + finds()
     if "--list" in sys.argv:
         print("\n".join(said))
     for w in wrong:
