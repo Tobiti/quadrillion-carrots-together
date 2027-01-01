@@ -21,6 +21,7 @@ internal sealed unsafe partial class RemoteAvatar
     private nint _toolHandle; // gchandle of the cloned tool holder
     public int Tool = -1;     // what _toolHandle shows (-1 = nothing built yet; 254 is the propeller)
     public int ToolParts;
+    public nint ToolObject => Il2Cpp.Target(_toolHandle);
     private bool _toolHidden;
     private bool _figure;     // the plain figure, not an animal
     private AvatarModel? _model;
@@ -426,6 +427,7 @@ internal sealed unsafe partial class RemoteAvatar
                 var lp = Il2Cpp.UnboxValue<Vec3>(Il2Cpp.Invoke(getLocal, ct));
                 Unity.SetLocalPosition(ct, new Vec3(lp.X - cx, lp.Y - cy, lp.Z - cz + 0.15f));
             }
+            Sync.CopyMuzzle(sourceGo, holder, new Vec3(-cx, -cy, 0.15f - cz));
         }
         Unity.SetParent(holder, _grip, false);
         Unity.SetLocalScale(holder, new Vec3(1 / _scale, 1 / _scale, 1 / _scale)); // as big as it is for its player

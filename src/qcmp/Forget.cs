@@ -46,6 +46,7 @@ internal static unsafe partial class Sync
         (When.WorldLoads | When.SessionEnds, ForgetDeeds),
         (When.WorldLoads | When.SessionEnds | When.CarrotsPlanted, ForgetCaught),
         (When.WorldLoads | When.SessionEnds, ForgetBeacons),
+        (When.WorldLoads | When.SessionEnds, ForgetShots),
         (When.SessionStarts | When.SessionEnds, ForgetLootSession),
         (When.SessionEnds, ForgetFlungElsewhere),
         (When.SessionStarts, ForgetOwnShared),

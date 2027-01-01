@@ -7,7 +7,7 @@ unsafe static class X{
  [UnmanagedCallersOnly] static int Create(nint t,nint d,nint* o){*o=t;T.Add(t);Made.Add((t,d));return 0;} [UnmanagedCallersOnly] static int Ok(nint t)=>0;
  public static readonly List<nint> Removed=new(); [UnmanagedCallersOnly] static int Remove(nint t){Removed.Add(t);return 0;}
  // Parts that the mod can do without (src/qcmp/Groups.cs): it starts without them.
- static readonly string[] MayBeOff=["Sync.InitBoss","Sync.InitElevators","Sync.InitPropellers","Sync.InitBeacons","Intro.Init","OwnBody.Init"];
+ static readonly string[] MayBeOff=["Sync.InitBoss","Sync.InitElevators","Sync.InitPropellers","Sync.InitBeacons","Sync.InitShots","Intro.Init","OwnBody.Init"];
  static void Main(string[] a){ var g=a[0]; var M=LoadLibraryExW(g+"\\GameAssembly.dll",0,8); nint U(string s)=>Marshal.StringToCoTaskMemUTF8(s);
   ((delegate* unmanaged<nint,void>)GetProcAddress(M,"il2cpp_set_data_dir"))(U(g+"\\Quadrillion_Carrots_Data\\il2cpp_data")); ((delegate* unmanaged<nint,int>)GetProcAddress(M,"il2cpp_init"))(U("x"));
   var A=Assembly.LoadFrom(a[1]); var BF=BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic; Type Q(string n)=>A.GetType("Qcmp."+n)!;

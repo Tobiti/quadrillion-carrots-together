@@ -4,6 +4,9 @@
 
 **Everyone needs this version.** It doesn't play together with older ones.
 
+- New: you see and hear your friends fire the grenade launcher, and their grenades fly through the air until they go off. Before, there
+  was only the explosion.
+
 ## 1.0.2.5 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones.

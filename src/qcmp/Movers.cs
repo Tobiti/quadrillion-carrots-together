@@ -45,6 +45,7 @@ internal static unsafe partial class Sync
         Groups.Start(Groups.Elevators, InitElevators);
         Groups.Start(Groups.Propellers, InitPropellers);
         Groups.Start(Groups.Beacon, InitBeacons);
+        Groups.Start(Groups.Shots, InitShots);
         InitPlayerPlace();
         InitCreatures();
         InitExpansion();
@@ -133,6 +134,7 @@ internal static unsafe partial class Sync
             FieldTick();
             if (!Groups.Elevators.Off) ElevatorTick();
             if (!Groups.Propellers.Off) PropellerTick();
+            if (!Groups.Shots.Off) ShotsTick();
             ObjectivesTick(Unity.RealTime);
             LootTick();
         }
@@ -164,6 +166,7 @@ internal static unsafe partial class Sync
         if (!Groups.Elevators.Off && HandleElevatorCommand(cmd, req, w) is bool lift) return lift;
         if (!Groups.Propellers.Off && HandlePropellerCommand(cmd, req, w) is bool prop) return prop;
         if (!Groups.Beacon.Off && HandleBeaconCommand(cmd, req, w) is bool beacon) return beacon;
+        if (!Groups.Shots.Off && HandleShotCommand(cmd, w) is bool shot) return shot;
         if (HandleExpansionCommand(cmd, req, w) is bool thing) return thing;
         if (HandleObjectiveCommand(cmd, req, w) is bool objective) return objective;
         if (!Groups.Boss.Off && HandleBossCommand(cmd, req, w) is bool boss) return boss;

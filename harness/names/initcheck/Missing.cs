@@ -19,6 +19,7 @@ static class Missing
         ("Propellers", "InitPropellers", "Propeller.<IsCarried>k__BackingField", "Gone"),
         ("Beacon", "InitBeacons", "Beacon.Place", "Gone"),
         ("Beacon", "InitBeacons", "Beacon._robots", "_recallLandings"), // a List, but not of objects
+        ("Shots", "InitShots", "GrenadeProjectile.Launch", "Gone"),
     ];
 
     public static void Check(Assembly mod)

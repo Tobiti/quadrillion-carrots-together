@@ -218,6 +218,7 @@ Everyone in the game shares:
 - Other players as animated figures: walk, sprint, crouch, jump, look up/down, pull and dig, holding a copy of their selected tool
 - Coin wallet
 - Carrots pulled / dug (by tool or explosion), and the carrots flying out of a dig and lying on the ground
+- Grenades from the launcher: everyone sees them fly and go off
 - Field sold and pulled progress
 - Gates (whoever has the key opens it for everyone)
 - Chests, field key pillars, loose keys
