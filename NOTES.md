@@ -230,6 +230,14 @@ and takes out what isn't so any more.
 - Without `Groups.Tally` there is no contest, as `Tally.Harvested` stays 0 then.
 - `Menu.NewCanvas` makes the canvas for anything shown while the player walks around (chat, contest).
 
+## Pages and marks that the mod draws
+- The game draws its menus at 0.9 of 2560 x 1440 (UI scale), fitted by height: `MenuUnit` is 1/0.9. Canvases of our own are 1440 high.
+- The card that one sees of a Settings page is `Scroll View/Viewport/Content`.
+- `AutoScrollChild` on a button makes a list follow the keyboard and the controller (only `AxisEventData`). It finds its `AutoScrollRoot` itself.
+- `BonusPanel._content` is the list of bonuses at the right edge of the screen; the contest's card stays below it.
+- Chinese, Japanese and Korean lines are about 1.45 times as high as the letters are big; a text set to Ellipsis drops a line that is higher than its box.
+- The map multiplies a mark's picture with its `_color`, and the waves of a place that somebody points at take that colour.
+
 ## Other versions
 - A game says its protocol number first: in `Hello`, and on Steam in the lobby's `proto`. With another one the host answers
   `Reject`: its own number and its version in words. All versions so far show that text ("... has multiplayer mod version X ..."),
