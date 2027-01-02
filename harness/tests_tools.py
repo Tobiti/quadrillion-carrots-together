@@ -23,17 +23,18 @@ class Tool(NamedTuple):
     seconds: float         # upgraded: until its ultimate has come, which takes some hits or a while in one place
     lying: bool = False    # works on carrots that lie there
     late: float = 2        # seconds until what flies has come down
+    far: float = 0         # m from the carrots once it is upgraded, if that is another place
 
 
 AIR_STRIKE = 4
-TOOLS = {  # by the game's ToolType
+TOOLS = {  # by the game's ToolType. What explodes comes last: after that there is hardly a carrot left nearby
     0: Tool("the hands", "HandsUpgrades/", 1.6, 10),
     1: Tool("the fork", "ForkUpgrades/", 2, 10),
     2: Tool("the vacuum", "VacuumUpgrades/", 3, 5, lying=True),
-    3: Tool("the grenade launcher", "GrenadeUpgrades/", 8, 4, late=7),
-    AIR_STRIKE: Tool("the air strike", "AirStrikeUpgrades/", 4, 1, late=5),  # then its drones are there
     6: Tool("the rake", "RakeUpgrades/", 3, 8, lying=True),
     7: Tool("the boomerang", "BoomerangUpgrades/", 6, 5, late=4),
+    3: Tool("the grenade launcher", "GrenadeUpgrades/", 8, 4, late=7),
+    AIR_STRIKE: Tool("the air strike", "AirStrikeUpgrades/", 4, 1, late=5, far=12),  # upgraded, the first bombs fall 10 m ahead, and its drones are there
 }
 
 
@@ -46,11 +47,11 @@ def _patches(h):
             yield at
 
 
-def _stand_at(ctl, tool: int, at: list, home: list, aside: float = 0) -> None:
+def _stand_at(ctl, tool: int, at: list, home: list, aside: float = 0, upgraded: bool = False) -> None:
     """The player stands before the carrots with the tool in hand and sees them: between them and home, or so many degrees further round. If
     there is a rock, somewhere else around them."""
     ctl.call("equip", tool=tool)
-    far, turn = TOOLS[tool].stand, math.atan2(home[0] - at[0], home[2] - at[2]) + math.radians(aside)
+    far, turn = upgraded and TOOLS[tool].far or TOOLS[tool].stand, math.atan2(home[0] - at[0], home[2] - at[2]) + math.radians(aside)
     for more in (0, 60, -60, 120, -120, 180):
         way = turn + math.radians(more)
         ctl.call("teleport", pos=[at[0] + math.sin(way) * far, at[1] + 1 + far / 4, at[2] + math.cos(way) * far])
@@ -174,7 +175,7 @@ def test_alltools(keep: bool = False) -> bool:
                 for _ in range(3):  # carrots roll away on a slope, and not every place is one to stand at
                     at, did = next(patches), {}
                     for n, ctl in enumerate(users):
-                        _stand_at(ctl, tool, at, home, 90 * n)
+                        _stand_at(ctl, tool, at, home, 90 * n, len(users) == 2)
                     time.sleep(2)  # the fall, and the tool is in the hand
                     if t.lying:
                         users[0].call("pull_drop", pos=at, radius=8, count=12 * len(users), timeout_ms=30000)
@@ -211,7 +212,7 @@ def test_drones(keep: bool = False) -> bool:
 
         def strike(ctl, at) -> bool:
             """Until this player's drones fly with something in them."""
-            _stand_at(ctl, AIR_STRIKE, at, home)
+            _stand_at(ctl, AIR_STRIKE, at, home, upgraded=True)
             time.sleep(2)
             pad, end = Pad(ctl), time.time() + 75
             while time.time() < end and not _drones(ctl)[0]:
