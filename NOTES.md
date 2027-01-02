@@ -269,6 +269,9 @@ and takes out what isn't so any more.
   It sets `_worldReadFailed` only at its end: set to 1 before the call, 0 means that it was read.
 - `FileRecovery.Read`: a World.bin that can be decoded always wins over `.recovery`. One whose `Version` is above `StorageSettings.SaveVersion`
   counts as one that can't, and the game puts the newest older state in its place.
+- NTFS keeps the order of renames only within one volume, and flushing a file doesn't make a later rename durable. The game (with the mod's
+  copies) and the saves can be on two drives: after a power cut either can be further on. So never delete a leftover before its bytes are
+  found somewhere else (`Restore.Settle`, `WorldCopies.Complete`).
 - `MenuScreen._checkingSaves` = 1 blocks Continue, New Game and New Game+, but not a "replace save?" that is open already.
 - Steam Cloud has only `Game/World.bin`, `Game/Global.ns.json`, `Game/NewGamePlus.bin` and `Platform/Achievements.u.json` (from its log): down at
   the start of the game, up when it has ended. `.recovery` and the players' files of the mod aren't among them.
