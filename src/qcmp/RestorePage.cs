@@ -148,23 +148,25 @@ internal static partial class Session
     }
 }
 
-/// <summary>Its page on the Play tab.</summary>
+/// <summary>Its page on the Play tab: the copies at the left, and at the right what it means to take back the chosen one.</summary>
 internal static unsafe partial class Menu
 {
-    private static Restore.Copy? _chosen;
+    private static Restore.Copy? _chosen, _chosenLast;
+    private static bool _hadWorld; // when a copy was taken back there was one that can be taken back, too
 
     private static void CopiesRow(List<(string label, Action action)> items)
     {
-        if (Session.AnyCopy) items.Add((Tr("Copies of your world"), () => { (_chosen, Session.TakenBack) = (null, null); _view = View.Copies; }));
+        if (Session.AnyCopy) items.Add((Tr("Copies of your world"), () => { (_chosen, _chosenLast, Session.TakenBack) = (null, null, null); _view = View.Copies; }));
     }
 
     private static string CopiesPage(List<(string label, Action action)> items)
     {
-        if (Session.Restoring) return Tr("Your world is copied first, then the copy takes its place. This takes a moment...");
+        _title = Tr("Copies of your world");
+        if (Session.Restoring) return Tr("Your world is copied first, then the copy takes its place. This can take a while, and the buttons do nothing meanwhile.");
         if (Session.TakenBack is { } taken)
         {
             items.Add((Tr("Back"), Back));
-            return Trf($"The copy is your world now: {Described(taken)}. Press Continue in the main menu.") + "\n" + Tr("The one you had is on the list of copies, at the top.");
+            return Trf($"The copy is your world now: {Described(taken)}. Press Continue in the main menu.") + (_hadWorld ? "\n" + Tr("The one you had is on the list of copies now.") : "");
         }
         Session.LookForCopies();
         if (Session.Copies is not { } found)
@@ -172,19 +174,113 @@ internal static unsafe partial class Menu
             items.Add((Tr("Back"), Back));
             return ErrorLine + Tr("Looking at the copies...");
         }
-        var yours = found.Own is { } own ? "\n" + Trf($"Yours: {Played(own.World.Seconds) + ", " + SavedAt(own.Made)}") : "";
-        if (_chosen is { } copy)
+        if (found.All.Count == 0 && _chosen == null)
         {
-            items.Add((Tr("Take this copy back"), () => Session.TakeBack(copy)));
-            items.Add((Tr("Back"), () => _chosen = null));
-            return ErrorLine + Tr("This copy takes the place of the world you have now, with what everyone had in it then. The world you have now is copied to QCMP\\world-copies\\replaced first. Then it is on this list too, and can be taken back the same way.") +
-                   yours + "\n" + Trf($"This one: {Described(copy)}") + (found.Own is { } now && now.World.Run != copy.World.Run ? "\n" + Tr("It is another world than the one you have now.") : "");
+            items.Add((Tr("Back"), Back));
+            return ErrorLine + Tr("None of the copies can be loaded.") + Yours(found.Own);
         }
-        foreach (var c in found.All) items.Add((Described(c), () => _chosen = c));
-        items.Add((Tr("Back"), Back));
-        return ErrorLine + (found.All.Count > 0 ? Tr("The mod copies your world before friends come in, and before another one takes its place. Choose a copy to see what happens if you take it back.")
-            : Tr("None of the copies can be loaded.")) + yours;
+
+        // Without the second card: first the list, then the question.
+        var status = ErrorLine + Tr("The mod copies your world before friends come in, and before another one takes its place.");
+        if (_plain)
+        {
+            if (_chosen == null) foreach (var c in found.All) items.Add((Described(c), () => Choose(c)));
+            else AddTakeBack(_chosen, found.Own, null, null);
+            items.Add((Tr("Back"), () => { if (_chosen == null) Back(); else Choose(null); }));
+            return status + (_chosen is { } copy ? $"\n{Tr("Take this copy back?")}\n{Described(copy)}\n{TakingBackMeans(copy, found.Own)}" : "\n" + Tr("Choose a copy to see what happens if you take it back.")) + Yours(found.Own);
+        }
+
+        float wide = MathF.Min(1130 * MenuUnit, CanvasSize.X - SideW - 3 * SideGap);
+        _listAt = (-(SideW + SideGap) / 2, wide);
+        var spot = new Spot(On.Line, 0, 0, wide - 110, 92, List: true);
+        foreach (var c in found.All)
+            _rows.Add(new(Kind.Button, Described(c), [], c == _chosen ? 1 : 0, _ => Choose(c)) { Spot = spot, Looks = OnList(c), Focus = _chosen == null && c == _chosenLast });
+        AddButton(Tr("Back"), Back);
+        float scale = MathF.Min(1, ListHigh / (1060 * MenuUnit)) * MenuUnit; // everything in the game can be set to larger
+        _side = new($"{Lang.Revision}|{DateTime.Now.Date}|{scale:0.000}|{found.Own}|{_chosen}", 1060 * scale, scale, on => DrawCopy(on, _chosen, found.Own));
+        if (_chosen != null)
+        {
+            Spot At(float y) => new(On.SideCard, (SideW - 660 * scale) / 2, y * scale, 660 * scale, 90 * scale);
+            AddTakeBack(_chosen, found.Own, At(818), At(926));
+        }
+        return status;
     }
+
+    /// <summary>Who only looks presses the second one first.</summary>
+    private static void AddTakeBack(Restore.Copy copy, Restore.Copy? own, Spot? take, Spot? cancel)
+    {
+        _rows.Add(new(Kind.Button, Tr("Take this copy back"), [], 0, _ => { _hadWorld = own != null; Session.TakeBack(copy); }) { Spot = take });
+        if (cancel != null) _rows.Add(new(Kind.Button, Tr("Cancel"), [], 0, _ => Choose(null)) { Spot = cancel, Focus = true });
+    }
+
+    private static void Choose(Restore.Copy? copy)
+    {
+        _chosenLast = copy ?? _chosen;
+        (_chosen, _refocus) = (copy, true);
+    }
+
+    private static string Yours(Restore.Copy? own) => own is { } now ? "\n" + Trf($"Yours: {Played(now.World.Seconds) + ", " + SavedAt(now.Made)}") : "";
+
+    /// <summary>What becomes of the world there is now. Nothing more than is so: what friends have in their own games stays theirs.</summary>
+    private static string TakingBackMeans(Restore.Copy copy, Restore.Copy? own)
+    {
+        var means = new List<string>();
+        if (own is { } now && now.World.Run != copy.World.Run) means.Add(Tr("It is another world than the one you have now."));
+        else if (own != null && copy.World.Seconds >= 0 && own.World.Seconds - copy.World.Seconds >= 60) means.Add(Trf($"You go back {HoursMinutes(own.World.Seconds - copy.World.Seconds)} of playing."));
+        if (own != null) means.Add(Tr("The world you have now is copied first and is on this list then: you can take it back the same way."));
+        means.Add(Tr("Your friends keep what they have collected since."));
+        return string.Join('\n', means);
+    }
+
+    private static void DrawCopy(nint on, Restore.Copy? copy, Restore.Copy? own)
+    {
+        const float edge = 56, wide = 870 - 2 * edge;
+        float y = 40;
+        void Box(string head, Restore.Copy world, bool chosen)
+        {
+            if (chosen) At(ComponentRt(NewRound("Box", on, Peach, 34)), edge, y, wide, 120);
+            else NewRimmed(on, OwnLine, OwnRim, 34, 2, edge, y, wide, 120);
+            Label(on, head, 31, chosen ? Dark : Soft, AtLeft, edge + 28, y + 14, wide - 56, 38);
+            Label(on, Day(world.Made), 40, Dark, AtLeft, edge + 28, y + 54, 430, 50, least: 28);
+            if (world.World.Seconds >= 0) Label(on, HoursMinutes(world.World.Seconds), 40, Dark, AtRight, edge + wide - 28 - 280, y + 54, 280, 50, least: 24);
+            y += 120;
+        }
+        nint Words(string text, float size, float high)
+        {
+            var words = Label(on, text, size, Soft, 257 /* TopLeft */, edge + 4, y, wide - 8, high, bold: false, least: 22);
+            int wrap = 1;
+            Il2Cpp.Invoke(_tmpSetWrap, words, (nint)(&wrap));
+            return words;
+        }
+        if (copy != null)
+        {
+            Label(on, Tr("Take this copy back?"), 56, Dark, AtLeft, edge + 4, y, wide - 8, 66, least: 32);
+            y += 66 + 22;
+        }
+        if (own != null)
+        {
+            Box(Tr("Your world now"), own, chosen: false);
+            y += copy == null ? 28 : 16;
+        }
+        if (copy == null) { Words(Tr("Choose a copy to see what happens if you take it back."), 36, 300); return; }
+        Box(Tr("This copy"), copy, chosen: true);
+        y += 28;
+        var lines = TakingBackMeans(copy, own).Split('\n');
+        Words($"<color=#395D3F><b>{lines[0]}</b></color>" + string.Concat(lines.Skip(1).Select(l => $"\n<line-height=35%>\n<line-height=100%>{l}")), 34, 800 - y);
+    }
+
+    /// <summary>A line of the list: when it was made and why, and at the right how long had been played.</summary>
+    private static string OnList(Restore.Copy copy) =>
+        $"<b>{Day(copy.Made)}</b>{(copy.World.Seconds < 0 ? "" : $"<line-height=0>\n<align=right><b>{HoursMinutes(copy.World.Seconds)}</b><line-height=90%>")}\n<align=left><size=75%>" +
+        $"{(copy.Replaced ? Tr("before another one took its place") : Tr("before friends came in"))}</size>";
+
+    private static string Day(DateTime when)
+    {
+        string time = when.ToString("HH:mm", CultureInfo.InvariantCulture);
+        return (DateTime.Now.Date - when.Date).Days switch { 0 => Trf($"Today, {time}"), 1 => Trf($"Yesterday, {time}"), _ => when.ToString("yyyy-MM-dd, HH:mm", CultureInfo.InvariantCulture) };
+    }
+
+    private static string HoursMinutes(double seconds) => Trf($"{(int)(seconds / 3600)} h {(int)(seconds / 60) % 60} min");
 
     private static string Described(Restore.Copy copy)
     {

@@ -177,7 +177,7 @@ def test_restore(keep: bool = False) -> bool:
         ok &= _check("damaged" in told["error"] and not told["taken_back"] and save() == before, f"a broken copy: {told['error']!r}, and the save is as it was")
         picture("broken")
         close()
-        ok &= _check(first not in page(), "it isn't offered any more")
+        ok &= _check(first not in page() and not _mp(h)["panel_plain"], "it isn't offered any more")
         close()
         _continue_game(h)
         ok &= _check(_in_gameplay(h.call("state")) and seen() == later, f"and Continue works: {seen()}")

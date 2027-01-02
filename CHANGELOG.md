@@ -23,9 +23,10 @@
 - New: you hear and see what your friends do with their tools. The fork and the rake hit the ground with a thud and a puff of dust, the
   vacuum hums and whirls, and the carrots fly to whoever takes them. It comes from where they are, quieter with the distance and always
   quieter than your own tool. The game's volume settings go for it, too.
-- New: **Copies of your world**, in the main menu under Multiplayer. Choose one of the copies that the mod made, and it is your world
-  again, with what everyone had in it then. The world you had is copied first and is on the list too, so you can go back to it. Before,
-  you had to close the game and copy the files yourself.
+- New: **Copies of your world**, in the main menu under Multiplayer. Choose one of the copies that the mod made: you see when
+  it was made and how long had been played, beside the world you have now, and with one more press it is your world again. The world you
+  had is copied first and is on the list too, so you can go back to it. Your friends keep what they have collected since. Before, you
+  had to close the game and copy the files yourself.
 - New: you see your friends' boomerangs fly, bounce off walls and come back, and their hand is empty meanwhile. The plane of an air
   strike flies over for everyone, with its engine and its falling bombs.
 - When the host's Steam loses its connection for a while, everyone played on, but new friends didn't find the game any more and
