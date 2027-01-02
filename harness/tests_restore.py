@@ -81,6 +81,7 @@ def test_restore(keep: bool = False) -> bool:
     def close() -> None:
         h.call("ui_show", id="")
         _wait(lambda: not _mp(h)["panel_open"], 5)
+        time.sleep(0.5)  # the menu looks every few frames whether it was left
 
     try:
         hp, _, h, c = _shared_reset()
@@ -175,6 +176,7 @@ def test_restore(keep: bool = False) -> bool:
         (folder / first / "World.bin").write_bytes(b"not a world")
         told = take()
         ok &= _check("damaged" in told["error"] and not told["taken_back"] and save() == before, f"a broken copy: {told['error']!r}, and the save is as it was")
+        ok &= _check(bool(_wait(lambda: (m := _mp(h))["copies"] and TAKE not in m["panel_buttons"], 10)), "and it isn't asked for any more")
         picture("broken")
         close()
         ok &= _check(first not in page() and not _mp(h)["panel_plain"], "it isn't offered any more")

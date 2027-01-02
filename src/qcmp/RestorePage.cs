@@ -187,7 +187,8 @@ internal static unsafe partial class Menu
             items.Add((Tr("Back"), Back));
             return ErrorLine + Tr("Looking at the copies...");
         }
-        if (found.All.Count == 0 && _chosen == null)
+        if (_chosen != null && !found.All.Exists(c => c.Folder == _chosen.Folder)) Choose(null); // it turned out to be damaged, or somebody deleted it
+        if (found.All.Count == 0)
         {
             items.Add((Tr("Back"), Back));
             return ErrorLine + Tr("None of the copies can be loaded.") + Yours(found.Own);
