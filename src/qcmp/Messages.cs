@@ -14,7 +14,7 @@ internal enum Ev : byte
     WorldRequest = 10, WorldSnapshot = 11, WorldChunk = 12, WorldDone = 13, WorldPad = 14,
     GateUnlocked = 20, ChestOpened = 21, FieldKeyClaimed = 22, LooseKeyTaken = 23, ToolUnlocked = 24, UpgradeUnlocked = 25,
     Objective = 26, PickedUp = 27, ZoneUnlocked = 28, PropPulled = 29,
-    InvReport = 30, InvAssign = 31, Chat = 32, BossField = 34,
+    InvReport = 30, InvAssign = 31, Chat = 32, Ping = 33, BossField = 34,
     DoorState = 40, HingeDoorState = 41, CoinPileTaken = 42, SellPointUnlocked = 43, TeleportStoneActivated = 44,
     ChainStoneActivated = 45, RabbitHoleFed = 46, GreatGateOpened = 47, SafeOpened = 48,
     RaftReleased = 50, BridgePopped = 51, TargetShattered = 52, WildCarrotGone = 53,
@@ -24,11 +24,12 @@ internal enum Ev : byte
     Explosion = 73, PropTakeAsk = 74, PropTaken = 75, PropPlaced = 76, PropInstallAsk = 77, PropInstalled = 78, PropRefused = 79,
     BeaconPlaced = 80, CarrotMoved = 81, CarrotAsk = 82, CarrotBlock = 83, CarrotWant = 84, CarrotRestore = 85, WildCarrotWoke = 86,
     LootShare = 87, LootAsk = 88, LootTaken = 89, Tweaks = 90, Emotes = 91, Mods = 92, LootMoved = 93,
-    CarrotLate = 94, CarrotUnsold = 95, CarrotNews = 96, InvShare = 97,
+    CarrotLate = 94, CarrotUnsold = 95, CarrotNews = 96, InvShare = 97, Tally = 98, TallyShare = 99,
+    Contest = 100, ContestCount = 101, Shot = 102, Boomerang = 104, Plane = 105, Lobby = 107,
 }
 
 /// <summary>The streams: what goes on all the time, where the newest counts and one that gets lost doesn't matter.</summary>
-internal enum StreamKind : byte { Boxes = 1, Robots = 2, Creatures = 3, Wallet = 4, Elevators = 5, Carrots = 6, Boss = 7 }
+internal enum StreamKind : byte { Boxes = 1, Robots = 2, Creatures = 3, Wallet = 4, Elevators = 5, Carrots = 6, Boss = 7, Drones = 8 }
 
 /// <summary>Who says it, and who hears it.</summary>
 internal enum Way : byte
@@ -89,8 +90,8 @@ internal enum Twice : byte
 /// <summary>Who applies it: the file of that name, and no other.</summary>
 internal enum By : byte
 {
-    Sync, Join, Players, Chat, Tweaks, EmoteNode, ModsTalk, CarrotCheck,
-    World, Interactables, Creatures, Boss, Taken, Flight, Loot, Boxes, Robots, Elevators, Propellers, Beacons, Expansion, Objectives, Wallet,
+    Sync, Session, Join, Players, Chat, Pings, Tweaks, EmoteNode, ModsTalk, CarrotCheck, Contest, Tally,
+    World, Interactables, Creatures, Boss, Taken, Flight, Shots, Throws, Loot, Boxes, Robots, Elevators, Propellers, Beacons, Expansion, Objectives, Wallet, Drones,
 }
 
 /// <summary>What a message is made of. Guard.In reads each of them, and refuses what the game can't live with.</summary>
@@ -113,6 +114,8 @@ internal enum Part : byte
     Level,
     /// <summary>The metres a blast reaches; what it does to a creature or a carrot.</summary>
     Blast, Damage,
+    /// <summary>How fast something starts to fly: metres per second, along each axis.</summary>
+    Speed,
     /// <summary>F32: not below zero; above zero.</summary>
     NotNegative, Positive,
     /// <summary>I32, not below zero.</summary>
@@ -147,6 +150,14 @@ internal sealed record Message(byte Number, Way Way, Joining Joining, Gap Gap, T
 /// </summary>
 internal static class Messages
 {
+    /// <summary>An event as it goes to the others.</summary>
+    public static byte[] Packet(Ev kind, Action<BinaryWriter> body)
+    {
+        var ms = new MemoryStream(16);
+        using (var w = new BinaryWriter(ms)) { w.Write((byte)kind); body(w); }
+        return ms.ToArray();
+    }
+
     public static readonly Message[] Events =
     [
         // the wallet, fields and carrots
@@ -155,6 +166,9 @@ internal static class Messages
         new(Ev.CarrotDug, Everyone, Hold, CatchUp, No, By.Sync, [Text, Carrot, Field, UpTo3]),
         new(Ev.CarrotBlast, Everyone, Hold, CatchUp, No, By.Flight, [Text, Place, Blast, Triple, Damage]),
         new(Ev.Explosion, Everyone, Drop, Skip, No, By.Flight, [Place, Triple, Blast, U8]), // only its flash and bang: what it digs up is a CarrotBlast
+        new(Ev.Shot, Everyone, Drop, Skip, No, By.Shots, [Place, Speed, U8]), // a grenade in the air, only to look at: its Explosion ends it
+        new(Ev.Boomerang, Everyone, Drop, Skip, No, By.Throws, [U8, U8, Place, Speed, Blast]), // in the air, only to look at: which, what happened, how far it goes
+        new(Ev.Plane, Everyone, Drop, Skip, No, By.Throws, [Place, Speed, NotNegative, Positive, NotNegative]), // of an air strike, as well
         new(Ev.CarrotMoved, Everyone, Hold, SayBack, No, By.Flight, [Text, Carrot, Pose]),
         new(Ev.CarrotTaken, Everyone, Hold, CatchUp, Own, By.Taken, [Text, Carrot, Field, NotNegative]),
         new(Ev.CarrotLate, FromHost, Hold, CatchUp, No, By.Taken, [I32, Field]),
@@ -224,7 +238,7 @@ internal static class Messages
         new(Ev.BoxSpawn, Everyone, Hold, CatchUp, No, By.Boxes, [OwnBox, Place, Rotation, Amount, Amounts]),
         new(Ev.BoxDespawn, Everyone, Hold, CatchUp, Own, By.Boxes, [I32, U8]),
         new(Ev.BoxOwner, Everyone, Hold, CatchUp, Own, By.Boxes, [I32, Self, Amount, Amounts, U8]),
-        new(Ev.BoxTable, FromHost, Hold, Reload, No, By.Boxes, [TimesU16, I32, U8, Place]),
+        new(Ev.BoxTable, FromHost, Hold, Reload, No, By.Boxes, [TimesU16, I32, U8, Place, Amount]),
 
         // creatures and robots; the host also says who carries what to someone who joins
         new(Ev.MandraDamage, ToHost, Hold, Skip, No, By.Creatures, [Text, Damage, U8]),
@@ -242,17 +256,25 @@ internal static class Messages
         new(Ev.PropRefused, FromHost, Hold, CatchUp, No, By.Propellers, [I32, U8, U8]),
 
         // between the players, and the mods
+        new(Ev.Lobby, FromHost, Now, CatchUp, No, By.Session, [I32, I32]), // the two halves of the Steam lobby's number
         new(Ev.Chat, Everyone, Now, CatchUp, No, By.Chat, [Text]),
+        new(Ev.Ping, Everyone, Now, Skip, No, By.Pings, [Place]), // about a place in the world, but it changes nothing there: who loads leaves it out (Pings.Receive)
         new(Ev.Tweaks, ViaHost, Now, CatchUp, No, By.Tweaks, [Rest]),
         new(Ev.Emotes, ViaHost, Now, CatchUp, No, By.EmoteNode, [Rest]),
         new(Ev.Mods, ViaHost, Now, CatchUp, No, By.ModsTalk, [Rest]),
+        new(Ev.Tally, ToHost, Now, CatchUp, No, By.Tally, [Rest]),
+        new(Ev.TallyShare, FromHost, Now, CatchUp, No, By.Tally, [Rest]),
+        // the harvest contest, about once a second: all of it each time, so nobody misses the one before
+        new(Ev.Contest, FromHost, Now, Skip, No, By.Contest, [I32, UpTo3, Size, Size, TimesU8, U8, UpTo3, Amount, Text]),
+        new(Ev.ContestCount, ToHost, Now, Skip, No, By.Contest, [I32, Amount, UpTo3]),
     ];
 
     public static readonly Message[] Streams =
     [
-        // only boxes and robots can be in someone else's hands
+        // only boxes and robots can be in someone else's hands, and drones are their player's
         new(StreamKind.Boxes, Everyone, By.Boxes, [TimesU16, I32, Place, Turn, U8]),
         new(StreamKind.Robots, Everyone, By.Robots, [TimesU16, I32, Place, Turn, Animation]),
+        new(StreamKind.Drones, Everyone, By.Drones, [TimesU16, I32, Place, Turn]), // those of the player who says it
         new(StreamKind.Creatures, FromHost, By.Creatures, [TimesU16, I32, Place, Turn, I32, AnyF32, Caught]),
         new(StreamKind.Wallet, FromHost, By.Wallet, [I32, F64]),
         new(StreamKind.Elevators, FromHost, By.Elevators, [TimesU16, I32, U8, U8, Place, Triple]),

@@ -125,6 +125,32 @@ def test_pausemenu(keep: bool = False) -> bool:
         key(ESC, 1)
         ok &= _check(not _mp(h)["panel_visible"], "and Esc again to the game")
 
+        # The key to point at places, on the Controls tab.
+        key(ESC, 1.2)
+        h.call("ui_show", id="Settings")
+        time.sleep(1)
+        ping = lambda: h.call("ping_state")
+        was = ping()["key"]
+        for what, vk in (("the game's own W", ord("W")), ("the emote wheel's", h.call("emote_state")["vk"])):
+            h.call("ping_listen")
+            time.sleep(0.8)
+            waits = ping()["key_text"]
+            shot("pause-controls")
+            h.call("emote_key", vk=vk)
+            ok &= _check(waits == "Press a key" and bool(_wait(lambda: ping()["key_text"] == "Not that one", 2, 0.1)) and ping()["key"] == was, f"{what} isn't taken for pointing")
+        h.call("ping_listen")
+        time.sleep(0.8)
+        h.call("ping_press", key="mouse_5")
+        ok &= _check(bool(_wait(lambda: ping()["key_text"] == "Mouse button 5", 2, 0.1)) and b"ping_key = mouse_5" in ini.read_bytes(), "a mouse button is, and is kept in qcmp.ini")
+        h.call("ping_listen")  # the next tests have this game, too
+        time.sleep(0.8)
+        h.call("ping_press", key="mouse_middle")
+        ok &= _check(bool(_wait(lambda: ping()["key"] == was, 2, 0.1)), "and back to the one it was")
+        for _ in range(4):
+            if _mp(h)["panel_visible"]:
+                key(ESC, 1)
+        ok &= _check(bool(_wait(lambda: ping()["free"], 3)), "back in the game")
+
         # The figures, as the host sees the client.
         h.call("look", yaw=0, pitch=5)
         at = h.call("state")["player"]["pos"]

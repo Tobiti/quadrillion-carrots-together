@@ -519,7 +519,7 @@ unsafe static class Check
             return text;
         }
         const string Same = "You and the host need the same version of the game and of the multiplayer mod.";
-        Is(Parts([Groups.Boss], [Groups.Boss], [], []) == "same" && Parts([Groups.Intro, Groups.OwnBody, Groups.Goodbye, Groups.Menu], [], [], []) == "same", "parts that are off: the same for both, or only the player's own");
+        Is(Parts([Groups.Boss], [Groups.Boss], [], []) == "same" && Parts([Groups.Intro, Groups.OwnBody, Groups.Map, Groups.Pings, Groups.Goodbye, Groups.Menu], [], [], []) == "same", "parts that are off: the same for both, or only the player's own");
         Is(Parts([], [Groups.Boss, Groups.Elevators], [], []) == $"The host's multiplayer mod can do this, yours can't: The boss (it rests while friends are here), Shared elevators\n{Same}", "two are off here");
         Is(Parts([Groups.Beacon, Groups.Boss], [Groups.Boss], [], []) == $"Your multiplayer mod can do this, the host's can't: The shared beacon\n{Same}", "one is off on the host");
         Says("one on each side, and another mod", Parts([Groups.Boss], [Groups.Propellers], [Mod("A")], []), "yours can't: Shared propellers\n", "the host's can't: The boss", Same + "\nYour mods don't match", "A 1.0.0: missing here");

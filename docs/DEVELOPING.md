@@ -74,7 +74,7 @@ Every build of the game calls most of its methods, and some classes, something e
    `dotnet run -c Release --project harness/names/disasm -- "<game folder>" Class.method` shows a method's code. If a method takes or returns
    something else now, the mod's code that calls or hooks it has to change too. If a class isn't found, look for it in the new list
    (`dump/classes-BUILD.txt`), take back `names.txt` (git) and run the command again with `--same OLD=NEW`.
-   What only other mods may use needn't be settled at once. Nor what only the boss, the elevators, the propellers or the beacon need
+   What only other mods may use needn't be settled at once. Nor what only the boss, the elevators, the propellers, the beacon or the page "This evening" need
    (`src/qcmp/Groups.cs`): leave the `#? ` and the mod runs without that part, as the command says at its end (`off  Sync.InitBoss: ...`).
    The Multiplayer menu tells the players, and who has that part can't play with who hasn't.
 4. Run the same again. It sees that `names.txt` is for this build and only checks. Go on when it says "Ready for the first start with the mod",
@@ -158,6 +158,7 @@ click it away in a test. Run it after any change to how the mod starts (`src/pro
 open the pause menu), checks the join/leave lines and the version handshake, and that an older mod is turned away.
 `test tweaks` checks that the host's gameplay options reach the client, that coins are multiplied once, and that nothing
 changes while they're off.
+`test pings` checks the marks that players point with: the place, the colour, how long they stay, and what other PCs could send.
 `test emotes` checks emotes, interactions and giving carrots, also when a connection drops halfway; `test emotepad` the wheel with
 a controller.
 `test pad` has both players turn, walk, jump, dig and open the pause menu by controller at the same time, with no game in front.
@@ -165,17 +166,29 @@ The mod gives each test game a controller of its own for that (`{"cmd":"pad"}`, 
 `python harness/padplay.py MINUTES SEED` has three players play by controller only and compares their worlds after every round, as
 `harness/soak.py` does for players who do far more, but by commands.
 `dotnet run -c Release --project harness/emotecheck` checks their messages and thousands of cut-off gifts without the game,
-the emotes that mods bring, that files of older versions (`OldFiles.cs`) keep everyone's inventory and settings, the copies of the
-host's world (`WorldCopies.cs`): which ones stay, and saves, full disks and crashes in the middle of one; which friends' worlds can be
+the emotes that mods bring, where a mark is on the screen and which of them count (`PingMark.cs`), the pictures that the mod draws itself and that no name on
+the map covers another one (`Pictures.cs`; with `UI_PICTURES=FOLDER` the pictures are written there), that files of older versions (`OldFiles.cs`) keep everyone's inventory and settings, the copies of the
+host's world (`WorldCopies.cs`): which ones stay, and saves, full disks and crashes in the middle of one; that one is taken back
+(`Restore.cs`) whole or not at all, whichever step fails, also if the power goes and the copies are on another drive (`QC_WORLDS=FOLDER` does it with the real worlds in there too); which friends' worlds can be
 gone on with (`FriendWorlds.cs`); and that nothing personal is
 left in the logs that players pack for others (`LogPack.cs`). A name or typed address that gets into the log goes through
-`Log.Private` first, or it can't be taken out. `test copies` puts a copy of the world back. `test modemotes` plays
+`Log.Private` first, or it can't be taken out. `test copies` puts a copy of the world back by hand, `test restore` with the button. `test modemotes` plays
 mods' emotes with two players: the wheel's pages, sounds, messages between mods.
+`dotnet run -c Release --project harness/contestcheck` plays harvest contests between up to 17 players without the game: late numbers, clocks
+that differ, players who leave, come back or can't be heard for a while, a host that stops, and numbers that can't be. `test contest` has
+the page that starts one and the ranking on the screen. `{"cmd":"contest_add","count":5}` adds to what the
+player harvested without digging, and `contest_start` takes any number of `seconds`.
 `test avatar` checks the other player's figure (walk, crouch, jump, pulling, held tools) and saves screenshots of each pose.
+`test map` opens the game's map by controller and checks the friends' marks on it: the place, the colour, the name, and that none is left over.
 `test worlds` has the host change worlds under a friend and a friend start one of their own while waiting, `test handover`
 has players leave with a robot and a box in their hands, and `test alone` goes on without the host. In `test friendhosts` a friend does that and then hosts the world. In
 `test carryon` the host allowed it, its game is killed, and the world goes round: to a friend, and back to the host's own save. `test carrotcheck` makes one
 game forget some carrots and measures how long that lasts.
+`dotnet run -c Release --project harness/tallycheck` checks the page "This evening" without the game (`TallyBook.cs`): adding up, also for who
+comes back, titles, broken messages, and how 17 players fit in every language. `test tally` has both players pull out, blow up and sell known
+numbers, compares both pages, and takes pictures of them (`runs/tally`).
+`test drawn` takes pictures of this page and the one with the copies at 1280 x 800, 21:9 and 16:9 (`runs/drawn`), and goes through the list of
+copies by controller. `panel_plain` in the state says whether `MenuDrawn.cs` gave up: then pages are text and buttons only.
 `harness\modcheck\check.cmd <dotnet.exe>` checks the mod loader without the game.
 `python harness/forgetcheck.py` looks for everything that `Sync` keeps from one frame to the next. What is forgotten when another world is
 loaded, a session starts or ends, or a join begins is one table, `Forget.cs`. A new list goes into a `Forget...` method of its file that is
@@ -184,6 +197,9 @@ It also finds what only a part of the mod looks up that may be missing (`Groups.
 `dotnet run -c Release --project harness/linkcheck` checks the connection without the game: events over a network that loses and
 reorders packets, how late they are, who knows whom after joining, that the poses of boxes, robots and creatures come out as they
 went in, what a host's frame costs with many friends, and that the carrot check puts right what is wrong and nothing else.
+`dotnet run -c Release --project harness/lobbycheck` checks who is in which Steam lobby (`Lobby.cs`) with a made-up Steam that drops out,
+answers late, never or with an error, and comes back: the host makes one lobby anew and not two, the friends come along, nobody is left in one
+that isn't wanted any more, and no game that runs is ended by it. What the real Steam does with one account is in `test steam`.
 `dotnet run -c Release --project harness/guardcheck [World.bin ...]` checks what the mod lets through from other PCs, without the
 game. All events and streams stand in one table, `Messages.cs`: who may say it, whether the host passes it on, what happens to it while
 the world is loading, what is done if two players do it at once, which file applies it, and what it is made of. A new one needs its number

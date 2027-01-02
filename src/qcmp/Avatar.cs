@@ -21,7 +21,9 @@ internal sealed unsafe partial class RemoteAvatar
     private nint _toolHandle; // gchandle of the cloned tool holder
     public int Tool = -1;     // what _toolHandle shows (-1 = nothing built yet; 254 is the propeller)
     public int ToolParts;
+    public nint ToolObject => Il2Cpp.Target(_toolHandle);
     private bool _toolHidden;
+    public bool ToolHidden => _toolHidden;
     private bool _figure;     // the plain figure, not an animal
     private AvatarModel? _model;
     private int _layer;
@@ -119,6 +121,8 @@ internal sealed unsafe partial class RemoteAvatar
         var a = Make(id, look, 0);
         try { a.BuildTag(); }
         catch (Exception e) { _tagBroken = true; Log.Error("avatar name tag (names hidden)", e); }
+        MapMarks.Add(id, a.Object);
+        Menu.DrawPinAhead(id);
         Log.Info($"spawned avatar for player {id}");
         return a;
     }
@@ -233,6 +237,7 @@ internal sealed unsafe partial class RemoteAvatar
         Il2Cpp.Free(_rootHandle);
         Il2Cpp.Free(_toolHandle);
         _rootHandle = _toolHandle = 0;
+        DropWhirl();
         foreach (var handle in _kept) Il2Cpp.Free(handle);
         _kept.Clear();
     }
@@ -354,6 +359,7 @@ internal sealed unsafe partial class RemoteAvatar
         Il2Cpp.Free(_toolHandle);
         _toolHandle = 0;
         _toolHidden = false;
+        DropWhirl();
         var old = Unity.Find(_grip, "Tool");
         if (old != 0) Unity.Destroy(Unity.ComponentGameObject(old));
         Tool = type;
@@ -401,6 +407,7 @@ internal sealed unsafe partial class RemoteAvatar
             var pt = Unity.GameObjectTransform(part);
             Unity.SetParent(pt, Unity.ComponentTransform(r), false);
             Unity.SetParent(pt, holder, true);
+            part = ForMesh(rGo, part);
             Il2Cpp.Invoke(_mfSetMesh, Unity.AddComponent(part, _meshFilterClass), mesh);
             Il2Cpp.Invoke(_setSharedMaterials, Unity.AddComponent(part, _meshRendererClass), Il2Cpp.Invoke(_getSharedMaterials, r));
             ToolParts++;
@@ -409,23 +416,25 @@ internal sealed unsafe partial class RemoteAvatar
         // orientation: the hand node cancels the arm's raise so the tool points where the player looks.
         if (ToolParts > 0)
         {
+            if (type == 2) AddWhirl(holder); // the vacuum. It moves with the parts, but doesn't count for where the middle is
             int n = Il2Cpp.UnboxValue<int>(Il2Cpp.Invoke(Il2Cpp.Method(Il2Cpp.Class(Core, "UnityEngine", "Transform"), "get_childCount", 0), holder));
             var getChild = Il2Cpp.Method(Il2Cpp.Class(Core, "UnityEngine", "Transform"), "GetChild", 1);
             var getLocal = Il2Cpp.Method(Il2Cpp.Class(Core, "UnityEngine", "Transform"), "get_localPosition", 0);
             float cx = 0, cy = 0, cz = 0;
-            for (int i = 0; i < n; i++)
+            for (int i = 0; i < ToolParts; i++)
             {
                 var ct = Il2Cpp.Invoke(getChild, holder, (nint)(&i));
                 var lp = Il2Cpp.UnboxValue<Vec3>(Il2Cpp.Invoke(getLocal, ct));
                 cx += lp.X; cy += lp.Y; cz += lp.Z;
             }
-            cx /= n; cy /= n; cz /= n;
+            cx /= ToolParts; cy /= ToolParts; cz /= ToolParts;
             for (int i = 0; i < n; i++)
             {
                 var ct = Il2Cpp.Invoke(getChild, holder, (nint)(&i));
                 var lp = Il2Cpp.UnboxValue<Vec3>(Il2Cpp.Invoke(getLocal, ct));
                 Unity.SetLocalPosition(ct, new Vec3(lp.X - cx, lp.Y - cy, lp.Z - cz + 0.15f));
             }
+            Sync.CopyMuzzle(sourceGo, holder, new Vec3(-cx, -cy, 0.15f - cz));
         }
         Unity.SetParent(holder, _grip, false);
         Unity.SetLocalScale(holder, new Vec3(1 / _scale, 1 / _scale, 1 / _scale)); // as big as it is for its player
@@ -488,14 +497,13 @@ internal sealed unsafe partial class RemoteAvatar
         bool airborne = (f & Mod.StateFlags.Airborne) != 0;
         if (_layer == 0 && !_figure && _scale == 1) Unity.SetLocalScale(_root, new Vec3(_scale = OwnBody.StandingEye / EyeHeight, _scale, _scale));
         var (under, footL, footR) = Ground(s.Yaw, airborne, dt);
-        Unity.SetPosition(_root, new Vec3(Pos.X, Pos.Y + under, Pos.Z));
-        Unity.SetRotation(_root, Unity.Euler(0, s.Yaw, 0));
+        Unity.Place(_root, new Vec3(Pos.X, Pos.Y + under, Pos.Z), Unity.Euler(0, s.Yaw, 0));
         if (s.Tool != Tool)
         {
             try { SetTool(s.Tool, localPlayer); }
             catch (Exception e) { Log.Error("avatar tool", e); Tool = s.Tool; }
         }
-        var motion = _mover.Step(Pos, s.Yaw, airborne, (f & Mod.StateFlags.Crouched) != 0, (f & Mod.StateFlags.UsingTool) != 0, _emote != 0, _scale, dt);
+        var motion = _mover.Step(Pos, s.Yaw, airborne, (f & Mod.StateFlags.Crouched) != 0, (f & Mod.StateFlags.UsingTool) != 0, _emote != 0, _scale, dt, Swing);
         Speed = _mover.Speed;
         (motion.Pitch, motion.Tool, motion.Holding, motion.Figure) = (s.Pitch, s.Tool, Tool is not (-1 or 255 or 0) && ToolParts > 0, _figure);
         var pose = AvatarPose.Moving(motion);
@@ -564,7 +572,8 @@ internal sealed unsafe partial class RemoteAvatar
         Unity.SetLocalRotation(_armL, pose.ArmL);
         Unity.SetLocalRotation(_armR, pose.ArmR);
         Unity.SetLocalRotation(_grip, pose.Grip());
-        if (_toolHandle != 0 && _toolHidden != emoting) Unity.SetActive(Il2Cpp.Target(_toolHandle), !(_toolHidden = emoting));
+        bool empty = emoting || Tool == Sync.ToolBoomerang && Sync.HasThrownAll(_id);
+        if (_toolHandle != 0 && _toolHidden != empty) Unity.SetActive(Il2Cpp.Target(_toolHandle), !(_toolHidden = empty));
         if (!_figure)
         {
             Turn(_tail, pose.Tail);

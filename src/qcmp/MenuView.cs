@@ -17,7 +17,8 @@ internal static unsafe partial class Menu
     private sealed class Widget
     {
         public Kind Kind;
-        public nint Go, Control, Label; // gchandles; Control = Button, Toggle or Dropdown
+        public Spot? Spot;
+        public nint Go, Control, Label, Ring; // gchandles; Control = Button, Toggle or Dropdown
         public string Text = "", Choices = "";
         public int Value = -1;
     }
@@ -143,9 +144,9 @@ internal static unsafe partial class Menu
     {
         try
         {
-            if (button == Il2Cpp.Target(_keyButton))
+            if (Array.Find(_keyLines, k => button == Il2Cpp.Target(k.Button)) is { } ours)
             {
-                Emotes.Listen();
+                Emotes.Listen(ours.Point);
                 _lastCheckFrame = 0;
                 return true;
             }
@@ -242,25 +243,27 @@ internal static unsafe partial class Menu
         if (!ScreenShown) return;
         int tab = (int)_tab;
         var content = Il2Cpp.Target(_contents[tab]);
-        bool taller = _statusShown[tab] != _status;
+        if (ShowDrawn(content) is not { } moved) return; // in a moment, without it
+        bool taller = moved || _statusShown[tab] != _status;
         SetText(_statusTexts[tab], ref _statusShown[tab], _status);
 
         var widgets = _widgets[tab];
         int same = 0;
-        while (same < widgets.Count && same < _rows.Count && widgets[same].Kind == _rows[same].Kind) same++;
+        while (same < widgets.Count && same < _rows.Count && widgets[same].Kind == _rows[same].Kind && widgets[same].Spot == _rows[same].Spot) same++;
         bool changed = same < widgets.Count || same < _rows.Count;
         for (int i = widgets.Count - 1; i >= same; i--)
         {
             Il2Cpp.Invoke(_destroyNow, 0, Il2Cpp.Target(widgets[i].Go));
-            Il2Cpp.Free(widgets[i].Go); Il2Cpp.Free(widgets[i].Control); Il2Cpp.Free(widgets[i].Label);
+            Il2Cpp.Free(widgets[i].Go); Il2Cpp.Free(widgets[i].Control); Il2Cpp.Free(widgets[i].Label); Il2Cpp.Free(widgets[i].Ring);
             widgets.RemoveAt(i);
         }
-        for (int i = same; i < _rows.Count; i++) widgets.Add(NewWidget(_rows[i].Kind, i, content));
+        for (int i = same; i < _rows.Count; i++) widgets.Add(NewWidget(_rows[i].Kind, i, content, _rows[i].Spot));
 
         for (int i = 0; i < _rows.Count; i++)
         {
             var (w, row) = (widgets[i], _rows[i]);
-            SetText(w.Label, ref w.Text, row.Label);
+            SetText(w.Label, ref w.Text, row.Looks ?? row.Label);
+            if (w.Ring != 0 && w.Value != row.Value) Unity.SetActive(Unity.ComponentGameObject(Il2Cpp.Target(w.Ring)), (w.Value = row.Value) != 0);
             if (row.Kind == Kind.Button) continue;
             var control = Il2Cpp.Target(w.Control);
             var choices = string.Join('\n', row.Choices);
@@ -294,16 +297,18 @@ internal static unsafe partial class Menu
             Il2Cpp.Invoke(_layOut, 0, ComponentRt(Il2Cpp.Target(_statusTexts[tab])));
             Il2Cpp.Invoke(_layOut, 0, content);
         }
-        if (changed && widgets.Count > 0)
+        int focus = _rows.FindIndex(r => r.Focus);
+        if ((changed || _refocus) && widgets.Count > 0)
         {
             // For the keyboard and a controller, like the game's own tabs. The old selection went with its line.
-            var first = Il2Cpp.Target(widgets[0].Control);
+            var first = Il2Cpp.Target(widgets[Math.Max(focus, 0)].Control);
             first = Unity.ComponentGameObject(first);
             var panel = Il2Cpp.Target(_panels[tab]);
             foreach (var c in Components(panel, false))
                 if (Il2Cpp.ClassName(Il2Cpp.ObjectClass(c)) == "SelectionHandler") Call(c, "set_DefaultSelection", first);
-            if (same == 0) Il2Cpp.Invoke(Il2Cpp.Method(_manager, "SetSelection", "UnityEngine.GameObject"), 0, first);
+            if (same == 0 || _refocus) Il2Cpp.Invoke(Il2Cpp.Method(_manager, "SetSelection", "UnityEngine.GameObject"), 0, first);
         }
+        _refocus = false;
     }
 
     // ---------------------------------------------------------------- building
@@ -495,6 +500,7 @@ internal static unsafe partial class Menu
             _statusShown[tab] = "";
             _widgets[tab].Clear();
         }
+        ForgetDrawn(Child(t, $"Content/TabPanels/{GameTabs[(int)Tab.Play]}/Scroll View"));
         try { BuildPreview(Unity.GameObjectTransform(Il2Cpp.Target(_panels[(int)Tab.Character]))); }
         catch (Exception e) { _previewBroken = true; Log.Error("character preview (left out)", e); }
         var canvas = Il2Cpp.Invoke(Il2Cpp.Method(_rtClass, "get_parent", 0), original);
@@ -507,10 +513,22 @@ internal static unsafe partial class Menu
         Replace(ref _screen, screen);
     }
 
-    private static Widget NewWidget(Kind kind, int line, nint content)
+    private static bool _noScrolling;
+
+    /// <summary>With the keyboard or a controller, the list moves to the button they are on. The game's own lines have this already.</summary>
+    private static void BringIntoView(nint button)
     {
+        if (_noScrolling) return;
+        try { Add(button, Il2Cpp.TypeObject(Il2Cpp.Class("TryMyGames.UIManager", "TryMyGames.UI", "AutoScrollChild"))); }
+        catch (Exception e) { _noScrolling = true; Log.Error("menu: the list doesn't follow the selection", e); }
+    }
+
+    private static Widget NewWidget(Kind kind, int line, nint content, Spot? spot)
+    {
+        nint ring = 0;
         var sample = Il2Cpp.Target(kind switch { Kind.Switch => _switchSample, Kind.Choice => _choiceSample, _ => _buttonSample });
         var go = Copy(sample, $"QCMP_{kind}{line}");
+        var self = go;
         Unity.SetActive(go, true);
         var t = Unity.GameObjectTransform(go);
         var label = OwnText(Child(t, "Label"));
@@ -518,29 +536,52 @@ internal static unsafe partial class Menu
         if (kind == Kind.Button)
         {
             NoClicks(control);
-            // The list makes its lines as wide as it is: a button goes in the middle of an empty line.
-            var row = NewGo("QCMP_Line");
-            var empty = Add(row, _imageType);
-            SetColor(empty, new Unity.Color(0, 0, 0, 0));
-            SetRaycast(empty, false);
-            var rowT = Unity.GameObjectTransform(row);
-            Unity.SetParent(rowT, content, false);
-            Size(rowT, new Vec2(0, 116));
-            Unity.SetParent(t, rowT, false);
-            var middle = new Vec2(0.5f, 0.5f);
-            var zero = new Vec2(0, 0);
-            Il2Cpp.Invoke(_rtAnchorMin, t, (nint)(&middle));
-            Il2Cpp.Invoke(_rtAnchorMax, t, (nint)(&middle));
-            Il2Cpp.Invoke(_rtPivot, t, (nint)(&middle));
-            Il2Cpp.Invoke(_rtPos, t, (nint)(&zero));
-            Size(t, new Vec2(1000, 100));
-            go = row;
+            if (spot is { On: On.SideCard })
+            {
+                Unity.SetParent(t, Il2Cpp.Target(_sideButtons), false);
+                At(t, spot.X, spot.Y, spot.W, spot.H);
+            }
+            else if (spot is { On: On.SameLine })
+            {
+                Unity.SetParent(t, Call(ComponentRt(Il2Cpp.Target(_widgets[(int)_tab][^1].Control)), "get_parent"), false);
+                Middle(t, spot.X, spot.Y, spot.W, spot.H);
+            }
+            else
+            {
+                // The list makes its lines as wide as it is: a button goes in the middle of an empty line.
+                var row = NewGo("QCMP_Line");
+                var empty = Add(row, _imageType);
+                SetColor(empty, new Unity.Color(0, 0, 0, 0));
+                SetRaycast(empty, false);
+                var rowT = Unity.GameObjectTransform(row);
+                Unity.SetParent(rowT, content, false);
+                Size(rowT, new Vec2(0, (spot?.H ?? 100) + (spot is { List: true } ? 8 : 16)));
+                if (spot is { List: true })
+                {
+                    const float rim = 5;
+                    ring = NewRound("Ring", rowT, Amber, spot.H / 2 + rim);
+                    Middle(ComponentRt(ring), spot.X, spot.Y, spot.W + 2 * rim, spot.H + 2 * rim);
+                    Unity.SetActive(Unity.ComponentGameObject(ring), false);
+                    byte yes = 1;
+                    Call(Component(go, "HorizontalLayoutGroup"), "set_childForceExpandWidth", (nint)(&yes)); // the text is as wide as the button
+                    int left = AtLeft;
+                    float size = 40;
+                    byte no = 0;
+                    Il2Cpp.Invoke(_tmpSetAlign, label, (nint)(&left));
+                    Call(label, "set_enableAutoSizing", (nint)(&no));
+                    Il2Cpp.Invoke(_tmpSetSize, label, (nint)(&size));
+                }
+                Unity.SetParent(t, rowT, false);
+                Middle(t, spot?.X ?? 0, spot?.Y ?? 0, spot?.W ?? 1000, spot?.H ?? 100);
+                go = row;
+            }
         }
         else Unity.SetParent(t, content, false);
+        if (kind == Kind.Button && spot is not { On: On.SideCard }) BringIntoView(self);
         if (kind == Kind.Choice) // the list's own font is a placeholder
             Il2Cpp.Invoke(_tmpSetFont, Component(Unity.ComponentGameObject(Child(Call(control, "get_template"), "Viewport/Content/Item/Item Label")), "TextMeshProUGUI"),
                 Il2Cpp.Invoke(_tmpGetFont, label));
-        return new Widget { Kind = kind, Go = Il2Cpp.Pin(go), Control = Il2Cpp.Pin(control), Label = Il2Cpp.Pin(label) };
+        return new Widget { Kind = kind, Spot = spot, Go = Il2Cpp.Pin(go), Control = Il2Cpp.Pin(control), Label = Il2Cpp.Pin(label), Ring = ring == 0 ? 0 : Il2Cpp.Pin(ring) };
     }
 
     /// <summary>Screen-space centre of a line's button (for a real mouse click), or null.</summary>

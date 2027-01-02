@@ -133,7 +133,11 @@ internal static unsafe partial class Sync
                     if (waiting.Contains(t.pid)) { _told.Add(t); continue; } // a blast is about to launch it: once it is in the air
                     Followed.Remove(key);
                     if (IsCollected(m, t.pid)) loose.Add(t.pid);
-                    else ApplyCarrotDug(t.manager, t.pid, t.field);
+                    else
+                    {
+                        ShowTaken(m, t.pid, planted: true);
+                        ApplyCarrotDug(t.manager, t.pid, t.field);
+                    }
                 }
                 int there = loose.Count;
                 int taken = RemoveFlying(m, loose) + RemoveFromChunks(m, loose).Count;
@@ -155,6 +159,7 @@ internal static unsafe partial class Sync
             if (!Moves(c)) continue;
             int pid = *(int*)(c + _dynPidOff);
             if (!wanted.Remove(pid)) continue;
+            ShowTaken(manager, pid, moving: c);
             // As the game does when a player catches one. Something that still holds it (a rake) lets go by this mark.
             *(byte*)(c + _dynCollectedOff) = 1;
             if (pid >= 0) Il2Cpp.Invoke(_saveDugUpCarrot, manager, (nint)(&pid), (nint)(&noField)); // off the list for the next save (TakeLying)

@@ -127,14 +127,7 @@ internal static unsafe partial class Menu
     /// <summary>Bottom-left anchored rectangle on the chat canvas.</summary>
     private static void Place(nint rt, float x, float y, float w, float h)
     {
-        if (rt == 0) return;
-        var a = new Vec2(0, 0);
-        Il2Cpp.Invoke(_rtAnchorMin, rt, (nint)(&a));
-        Il2Cpp.Invoke(_rtAnchorMax, rt, (nint)(&a));
-        Il2Cpp.Invoke(_rtPivot, rt, (nint)(&a));
-        var pos = new Vec2(x, y);
-        Il2Cpp.Invoke(_rtPos, rt, (nint)(&pos));
-        Size(rt, new Vec2(w, h));
+        if (rt != 0) Hang(rt, 0, 0, x, y, w, h);
     }
 
     private static float CanvasScale()
@@ -143,32 +136,34 @@ internal static unsafe partial class Menu
         return MathF.Pow(2, (MathF.Log2(sw / 1920f) + MathF.Log2(sh / 1080f)) / 2);
     }
 
-    private static void BuildChat()
+    /// <summary>For what is shown while the player walks around: as if the screen had 1920x1080, or was so high, and as wide as it then is, like
+    /// the game's own. No raycaster, so it never catches clicks. It stays from world to world. order: the game's HUD is below 29000, and our
+    /// panel above it.</summary>
+    private static nint NewCanvas(string name, int order = 29000, float high = 0)
     {
-        Log.Info("menu: building the chat");
-        if (_font == 0)
-        {
-            var anyText = Unity.FindAny(_tmpClass);
-            var f = anyText != 0 ? Il2Cpp.Invoke(_tmpGetFont, anyText) : 0;
-            if (f != 0) _font = Il2Cpp.Pin(f);
-        }
-        var root = NewGo("QCMP_Chat");
+        var root = NewGo(name);
         Il2Cpp.Invoke(_dontDestroy, 0, root);
         var canvas = Add(root, _canvasType);
         var canvasClass = Il2Cpp.ObjectClass(canvas);
         int mode = 0; // ScreenSpaceOverlay
         Il2Cpp.Invoke(Il2Cpp.Method(canvasClass, "set_renderMode", 1), canvas, (nint)(&mode));
-        int order = 29000; // over the game's HUD, under our panel
         Il2Cpp.Invoke(Il2Cpp.Method(canvasClass, "set_sortingOrder", 1), canvas, (nint)(&order));
         var scaler = Add(root, _scalerType);
         var scalerClass = Il2Cpp.ObjectClass(scaler);
         int scaleMode = 1; // ScaleWithScreenSize
         Il2Cpp.Invoke(Il2Cpp.Method(scalerClass, "set_uiScaleMode", 1), scaler, (nint)(&scaleMode));
-        var refRes = new Vec2(1920, 1080);
+        var refRes = high > 0 ? new Vec2(high * 16 / 9, high) : new Vec2(1920, 1080);
         Il2Cpp.Invoke(Il2Cpp.Method(scalerClass, "set_referenceResolution", 1), scaler, (nint)(&refRes));
-        float match = 0.5f;
+        float match = high > 0 ? 1 : 0.5f;
         Il2Cpp.Invoke(Il2Cpp.Method(scalerClass, "set_matchWidthOrHeight", 1), scaler, (nint)(&match));
-        // No raycaster: the chat never catches clicks.
+        return root;
+    }
+
+    private static void BuildChat()
+    {
+        Log.Info("menu: building the chat");
+        TextFont();
+        var root = NewCanvas("QCMP_Chat");
         var rootT = Unity.GameObjectTransform(root);
 
         nint Panel(string name, Unity.Color c)

@@ -29,10 +29,12 @@ of them, and removing it puts everything back.
 | **Your own body** | You see your own paws on the tools and your clothes when you look down, alone too |
 | **Emotes and interactions** | A wheel to wave, dance, clap, laugh, sit, look sad or give a thumbs up; with a friend, high fives, hugs, pats and giving carrots. Mods add more |
 | **The boss, together** | The island's boss goes for every player, and each player after the first multiplies its health by 1.5 |
+| **This evening** | A page with what each of you pulled out, collected, sold and blew up in this session, and a title for whoever leads in something |
 | **Difficulty** | Easy, Normal and Hard, or your own mix of six settings |
 | **Mods** | A loader with its own tab: put zips in a folder, turn them on and off. Pictures, models and sounds can be replaced without programming |
 | **13 languages** | The mod speaks the language chosen in the game's Settings, every one the game has. The translations were made with AI too: corrections are welcome in [src/qcmp/lang](src/qcmp/lang) |
 | **Chat** and names above the players | Each can be turned off |
+| **Friends on the map** | The game's own map shows where your friends are and where they look, in their colour and with their name |
 
 ![The boss of the island, with another player in front of it](docs/images/boss.jpg)
 
@@ -130,6 +132,10 @@ works like the game's Settings: Q and E change the tab, Esc goes back.
   With a controller: **up on the D-pad** opens the wheel and agrees to a high five or hug. Point with a stick, **A** chooses,
   **B** closes, **LB** and **RB** turn the pages. Or hold up, point with the right stick and let go. `emote_button` in
   `qcmp.ini` sets another button.
+- **Pointing:** press the **middle mouse button**, and everyone sees a mark in your colour where you look (up to 500 m away), with your
+  name and the distance: for 8 seconds, through walls, and on the map. Point again and it moves. Change the key in the game's Settings,
+  at the bottom of the Controls tab. With a controller, **Point here** is on the emote wheel; if you turned emotes off, the wheel's
+  button points right away.
 - **Versions:** everyone needs the same mod version (on the Play tab). Joining a host with another version
   says which version the host has and where to get the newest, or press **Update now** there. This fork and the
   original mod don't play together, whatever their versions.
@@ -215,9 +221,11 @@ game's own methods, and how to have yours listed here.
 
 Everyone in the game shares:
 
-- Other players as animated figures: walk, sprint, crouch, jump, look up/down, pull and dig, holding a copy of their selected tool
+- Other players as animated figures: walk, sprint, crouch, jump, look up/down, pull and dig, holding a copy of their selected tool, which you hear and see at work
 - Coin wallet
 - Carrots pulled / dug (by tool or explosion), and the carrots flying out of a dig and lying on the ground
+- Grenades from the launcher: everyone sees them fly and go off
+- Boomerangs in the air, and the plane and the bombs of an air strike
 - Field sold and pulled progress
 - Gates (whoever has the key opens it for everyone)
 - Chests, field key pillars, loose keys
@@ -291,7 +299,18 @@ before, the `qcmp-players-<run>.json` that belongs to it. The last ten copies st
 a folder and the mod never deletes it. If a copy can't be made, you can host all the same, and the game tells you.
 Setup's uninstall leaves the copies where they are.
 
-To put one back:
+To take one back, press Multiplayer in the main menu and choose **Copies of your world**. It is there once there is a copy, and as
+long as you neither host nor have joined. The list has the newest first, with when it was made and how long the world was played.
+Choose one: beside the list you see it next to the world you have now, and only **Take this copy back** does it. Then press Continue.
+
+- The world you have now is copied to `QCMP\world-copies\replaced` first, with everything your friends have in it. It is on the
+  same list, so you can take it back the same way. The mod never deletes the copies in there.
+- If that goes wrong, your world is put back as it was, and the page says so. Should even that fail, it says in which folder your
+  world is.
+- Your friends normally keep what they have collected since, as what is on their own PC is newer than the copy.
+- A copy that is damaged, or that a newer version of the game made, isn't on the list, nor is one whose folder you renamed.
+
+By hand, for instance for such a folder, or if the game doesn't start:
 
 1. Close the game.
 2. Open `%USERPROFILE%\AppData\LocalLow\OWN IT SOLUTIONS\Quadrillion Carrots\Game` and copy what is in there somewhere else, in

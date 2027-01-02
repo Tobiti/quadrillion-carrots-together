@@ -257,10 +257,11 @@ def test_trio(keep: bool = False) -> bool:
             scares = lambda: [ctl.call("entities", timeout_ms=15000)["screamers_shown"] for ctl in ctls]
             had = scares()
             who.call("creature", id=i, action="hit", damage=1, lethal=False)
-            for _, ctl in others:  # past 100 m the game lets go of it, and it may run away from them
-                ctl.call("teleport", pos=[at[0] + x * 0.6, at[1] + 20, at[2] + z * 0.6])
             same, unlike = {t: 0 for t, _ in others}, []
             for _ in range(6):
+                # Past 100 m the game lets go of it, and it may run away from them. Each time: there may be no ground, and who falls is put back far away.
+                for _, ctl in others:
+                    ctl.call("teleport", pos=[at[0] + x * 0.6, at[1] + 20, at[2] + z * 0.6])
                 time.sleep(0.6)
                 a = _creatures(who).get(i)
                 for t, ctl in others:

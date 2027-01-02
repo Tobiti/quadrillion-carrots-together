@@ -74,6 +74,7 @@ internal static unsafe partial class Sync
         InitToolPurchase();
         InitPause();
         InitTweaks();
+        Groups.Start(Groups.Tally, InitTally);
     }
 
     // The game keeps these numbers guarded (ObscuredFloat/ObscuredInt): always go through its own properties.
@@ -118,13 +119,7 @@ internal static unsafe partial class Sync
     private static void Send(Ev kind, Action<BinaryWriter> body)
     {
         if (_net == null || _applyingRemote || _loadingDepth > 0 || !InHostsWorld || Messages.Event((byte)kind) == null) return; // unknown: that part is off
-        var ms = new MemoryStream(16);
-        using (var w = new BinaryWriter(ms))
-        {
-            w.Write((byte)kind);
-            body(w);
-        }
-        var payload = ms.ToArray();
+        var payload = Messages.Packet(kind, body);
         _net.SendEvent(payload);
         EventsSent++;
         if (kind == Ev.CoinsDelta && BitConverter.ToSingle(payload, 1) is < 0 and var paid) CoinsPaid -= paid;
@@ -225,10 +220,14 @@ internal static unsafe partial class Sync
             case By.Join: ApplyJoinEvent(origin, kind, r, payload); return;
             case By.Players: ApplyInventoryEvent(origin, kind, r); return;
             case By.Chat: Chat.Receive(origin, r); return;
+            case By.Pings: Pings.Receive(origin, r); return;
             case By.Tweaks: Tweaks.Receive(origin, r); return;
+            case By.Session: Session.LobbyMoved(r); return;
             case By.EmoteNode: Emotes.Node.Receive(origin, payload); return;
             case By.ModsTalk: Mods.Receive(origin, payload); return;
+            case By.Contest: Contest.Receive(origin, kind, r); return;
             case By.CarrotCheck: ApplyCarrotCheck(origin, kind, r); return;
+            case By.Tally: ApplyTally(origin, kind, r); return;
         }
         (_applyingRemote, _remoteBy) = (true, origin);
         try
@@ -279,6 +278,8 @@ internal static unsafe partial class Sync
         By.Boss => ApplyBossEvent(origin, kind, r),
         By.Taken => ApplyTakenEvent(origin, kind, r),
         By.Flight => ApplyFlightEvent(kind, r),
+        By.Shots => ApplyShotEvent(r),
+        By.Throws => ApplyThrowEvent(kind, r),
         By.Loot => ApplyLootEvent(origin, kind, r),
         By.Boxes => ApplyBoxEvent(origin, kind, r),
         By.Robots => ApplyRobotEvent(origin, kind, r),
@@ -531,7 +532,7 @@ internal static unsafe partial class Sync
             {
                 // {"cmd":"pull_drop","pos":[x,y,z],"count":3}: the local player knocks out the planted carrots nearest
                 // to pos without picking them up (as a tool that can't pick up does): they land and lie there. With "look":true
-                // it only says which one is the nearest.
+                // it only says which one is the nearest, and how much damage that still takes.
                 var at = req.GetProperty("pos").ReadVec();
                 int count = req.TryGetProperty("count", out var cp) ? cp.GetInt32() : 1;
                 int done = 0;
@@ -551,7 +552,11 @@ internal static unsafe partial class Sync
                     if (bestI < 0) break;
                     first ??= Il2Cpp.NativeList<Vec3>(bestC, _chunkQueryPosOff)[bestI];
                     ids.Add((ManagerName(bestM), ChunkPid(bestC, bestI)));
-                    if (req.TryGetProperty("look", out var look) && look.GetBoolean()) break;
+                    if (req.TryGetProperty("look", out var look) && look.GetBoolean())
+                    {
+                        w.WriteNumber("health", Il2Cpp.NativeList<float>(bestC, Il2Cpp.FieldOffset(Il2Cpp.ObjectClass(bestC), "Health"))[bestI]);
+                        break;
+                    }
                     byte force = 1;
                     int before = LocalCarrotCount();
                     Il2Cpp.Invoke(_removeCarrotAt, bestM, bestC, (nint)(&bestI), (nint)(&force), tools[ti], 0);
@@ -587,6 +592,9 @@ internal static unsafe partial class Sync
                 w.WriteEndArray();
                 return true;
             }
+            case "tally":
+                TallyCommand(req, w);
+                return true;
             case "field_add":
             {
                 int id = req.GetProperty("id").GetInt32(), amount = req.GetProperty("amount").GetInt32();

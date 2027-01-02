@@ -1,5 +1,5 @@
 // Emotes, interactions and giving carrots (EmoteNode.cs) between a host and three clients, and the files that inventories are
-// in (FileChecks.cs), and the copies of the world (CopyChecks.cs). No game needed:
+// in (FileChecks.cs), the copies of the world (CopyChecks.cs) and taking one back (RestoreChecks.cs). No game needed:
 //   dotnet run -c Release --project harness/emotecheck
 // The network here does what the real one can do: any delay, everything on its way lost with a connection, a connection
 // replaced without the host noticing. Players crash back to their last saved inventory, lose that file, fill up.
@@ -167,7 +167,7 @@ byte[] Msg(int kind, params object[] parts)
     b.Node.Receive(0, Msg(20, 1, touch + 1, 255)); s.Settle();
     Check(s.All.All(p => p.Shown.Count == 0), "the other player's part, and numbers without an emote, can't be asked for");
 
-    Check(ModEmotes.Use(Enumerable.Repeat(examples.First(x => x.With == ModEmote.Meet.Ask), 200)) == 200 - 121 && ModEmotes.Ids.Max() == 253, "more than there are numbers: the rest is left out");
+    Check(ModEmotes.Use(Enumerable.Repeat(examples.First(x => x.With == ModEmote.Meet.Ask), 200)) == 200 - 120 && ModEmotes.Ids.Max() == 251, "more than there are numbers: the rest is left out");
     ModEmotes.Use([]);
 
     // Damaged files may only ever be refused.
@@ -291,9 +291,13 @@ Check(miscounted == 0 && underway > 1000, $"{known} times the host knew every in
 // ---------------------------------------------------------------- files of older versions
 
 PadChecks.Run(Check);
+PingChecks.Run(Check);
+UiChecks.Run(Check);
+Check(ModEmotes.Last < Emote.Point && !Emote.Known(Emote.Point) && !Emote.Alone(Emote.Point), "\"Point here\" on the wheel is no emote, and no mod's has its number");
 FileChecks.Run(Check);
 CopyChecks.Run(Check);
 WorldChecks.Run(Check);
+RestoreChecks.Run(Check);
 LogChecks.Run(Check);
 
 Console.WriteLine(bad == 0 ? "all good" : $"{bad} FAILED");

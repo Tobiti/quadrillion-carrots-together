@@ -16,20 +16,33 @@ internal static unsafe partial class Menu
     private static readonly Unity.Color Dark = new(0.224f, 0.365f, 0.247f); // the game's text on light backgrounds
 
     private enum Tab { Play, Character, Difficulty, Options, Mods }
-    private enum View { Main, HostChoice, Join, Absent, Remove, Update, Replace, FriendWorlds } // steps of the Play tab
+    private enum View { Main, HostChoice, Join, Absent, Remove, Update, Replace, FriendWorlds, Contest, Evening, Copies } // steps of the Play tab
     private enum Kind { Button, Switch, Choice }
 
     /// <summary>A line of a tab. A Switch has two choices (off, on).</summary>
     private sealed record Row(Kind Kind, string Label, string[] Choices, int Value, Action<int> Do)
     {
         public string Shown => Kind == Kind.Button ? Label : $"{Label}: {Choices[Value]}";
+        /// <summary>null: its button is in the middle of a line of its own.</summary>
+        public Spot? Spot { get; init; }
+        /// <summary>What is on the button, with formatting, if that isn't the label.</summary>
+        public string? Looks { get; init; }
+        /// <summary>This one is selected when the page opens or _refocus says so, not the first.</summary>
+        public bool Focus { get; init; }
     }
+
+    private enum On { Line, SameLine, SideCard }
+
+    /// <summary>Where a button is. X: of its middle, from the middle of the list; on the side card X and Y are its upper left corner.
+    /// List: it is one of things to choose from, with its text at the left; with Value 1 there is a ring around it.</summary>
+    private sealed record Spot(On On, float X, float Y, float W, float H, bool List = false);
 
     private static readonly string[] OffOn = ["off", "on"];
     private static Tab _tab;
     private static View _view;
     private static List<Row> _rows = [];
-    private static string _status = "", _alert = "";
+    private static string _status = "", _title = "", _alert = "";
+    private static bool _refocus;
     private static bool _visible, _broken; // _visible: the main menu or the pause menu is there
     private static int _lastCheckFrame;
     private static long _typedMs;
@@ -57,6 +70,7 @@ internal static unsafe partial class Menu
             KeyLineTick();
             ReadScreen();
             _rows = [];
+            (_title, _drawn, _side, _listAt) = ("", null, null, _listUsual);
             UpdateTick(inMenu);
             var net = Session.Net;
             _status = _tab switch
@@ -183,13 +197,15 @@ internal static unsafe partial class Menu
 
     private static string PlayTab(bool inMenu, Net? net)
     {
+        if (EveningPage(net) is { } evening) return evening; // Tally.cs
         var items = new List<(string label, Action action)>();
         string status;
         var absent = inMenu ? [] : Sync.Absent();
         if (_view == View.Absent && absent.Count == 0) _view = View.Main;
         var removable = net is { IsHost: true } ? net.Peers.Values.ToList() : [];
         if (_view == View.Remove && removable.Count == 0) _view = View.Main;
-        if (_view == View.Replace && !Session.CanGoHome && !Session.Copying || _view == View.FriendWorlds && (!inMenu || Session.State != Session.Phase.Idle)) _view = View.Main;
+        if (_view == View.Replace && !Session.CanGoHome && !Session.Copying || _view is View.FriendWorlds or View.Copies && (!inMenu || Session.State != Session.Phase.Idle)) _view = View.Main;
+        if (_view == View.Contest && !Contest.Node.CanStart) _view = View.Main;
         if (_view == View.Remove)
         {
             status = Tr("Choose who has to leave. They can't come back until you let them, or host anew.");
@@ -213,6 +229,14 @@ internal static unsafe partial class Menu
         else if (_view == View.FriendWorlds)
         {
             status = FriendWorldsPage(items);
+        }
+        else if (_view == View.Contest)
+        {
+            status = ContestPage(items);
+        }
+        else if (_view == View.Copies || Session.Restoring)
+        {
+            status = CopiesPage(items);
         }
         else if (Session.Opening)
         {
@@ -244,15 +268,16 @@ internal static unsafe partial class Menu
                     : Tr("Host this world and invite your Steam friends.");
                 items.Add((Tr("Host a game"), () => _view = View.HostChoice));
                 if (inMenu) items.Add((Tr("Join by IP address"), () => _view = View.Join));
-                foreach (var (_, name, lobby) in Session.Friends)
-                    items.Add((Trf($"Join {name}"), () => Session.Join(lobby, name)));
+                foreach (var (friend, name, lobby) in Session.Friends)
+                    items.Add((Trf($"Join {name}"), () => Session.Join(lobby, name, friend)));
                 break;
             case Session.Phase.CreatingLobby:
                 status = Tr("Creating a Steam lobby...");
                 break;
             case Session.Phase.Hosting:
                 status = ErrorLine + Trf($"Hosting. {Players(net!)}") + (inMenu ? "\n" + Tr("Start or continue a game: friends join your world.") : "");
-                items.Add((Tr("Invite friends"), Session.Invite));
+                if (Session.Findable) items.Add((Tr("Invite friends"), Session.Invite));
+                else status += "\n" + Tr("Steam can't be reached right now: nobody new finds this game until it is back, and everyone in it plays on. If Steam was closed, friends can only join again once you have restarted the game.");
                 items.Add((Tr("Stop hosting"), Session.Leave));
                 break;
             case Session.Phase.JoiningLobby:
@@ -280,9 +305,12 @@ internal static unsafe partial class Menu
         if (_view == View.Main)
         {
             status += CarryOnRows(inMenu, items);
+            status += ContestRows(items);
+            if (inMenu && !Session.Restoring) CopiesRow(items);
             if (absent.Count > 0) items.Add((Tr("Take over an absent player's things"), () => _view = View.Absent));
             if (removable.Count > 0) items.Add((Tr("Remove a player"), () => _view = View.Remove));
             if (net is { IsHost: true, Removed: > 0 }) items.Add((Tr("Let removed players back in"), net.LetRemovedBack));
+            EveningRow(items);
             // Always the last line, also for a player whom a host refused for their version: when GitHub has answered, only its text
             // changes, and nobody presses it instead of another one.
             items.Add((Updates.Version.Length > 0 && Updates.Now != Updates.Step.Newest ? Trf($"Update now (version {Updates.Version})") : Tr("Look for updates"), PressUpdate));
@@ -294,7 +322,8 @@ internal static unsafe partial class Menu
             status += (status.Length > 0 ? "\n" : "") + Trf($"Missing in this version of the multiplayer mod since the game's last update: {missing}");
         // Names and versions in here come from other PCs: they are shown as they are, not as formatting.
         foreach (var (label, action) in items) AddButton(Plain(label), action);
-        return $"{Plain(status)}\n<size=75%><alpha=#99>Quadrillion Carrots Together {Mod.Version}";
+        string title = _title.Length > 0 ? $"<size=170%><b>{Plain(_title)}</b></size>\n" : "";
+        return $"{title}{Plain(status)}\n<size=75%><alpha=#99>Quadrillion Carrots Together {Mod.Version}";
     }
 
     /// <summary>Test hook and the address box's click: start typing the host's address.</summary>
@@ -384,7 +413,8 @@ internal static unsafe partial class Menu
                (worlds.Find(w => w.Own != null)?.Own is { } own ? "\n" + Trf($"Yours: {Described(own)}") : "");
     }
 
-    private static string Described(FriendWorlds.Found world) => (world.At < 0 ? "" : Played(world.At) + ", ") + Trf($"saved {world.Saved.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}");
+    private static string Described(FriendWorlds.Found world) => (world.At < 0 ? "" : Played(world.At) + ", ") + SavedAt(world.Saved);
+    private static string SavedAt(DateTime when) => Trf($"saved {when.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}");
     private static string Played(double seconds) => seconds < 0 ? "?" : Trf($"played for {(int)(seconds / 3600)} h {(int)(seconds / 60) % 60} min");
 
     // ---------------------------------------------------------------- a newer version
@@ -548,6 +578,7 @@ internal static unsafe partial class Menu
         w.WriteBoolean("panel_visible", _visible && !_broken);
         w.WriteBoolean("panel_open", ScreenShown);
         w.WriteBoolean("panel_broken", _broken);
+        w.WriteBoolean("panel_plain", _plain); // what MenuDrawn.cs draws went wrong, and is left out
         w.WriteString("panel_tab", _tab.ToString());
         w.WriteString("panel_status", _status);
         w.WriteString("update", Updates.Now.ToString());

@@ -10,7 +10,7 @@ internal static unsafe class Controller
     private const string Input = "Unity.InputSystem", InputNs = "UnityEngine.InputSystem";
 
     private static nint _gamepad, _current, _isPressed, _magnitude, _displayName, _shortName, _prompts;
-    private static nint _actions, _mapEnabled, _mapDisable, _uiInput, _requested;
+    private static nint _actions, _mapEnabled, _mapDisable, _uiInput, _requested, _player;
     private static int _mapsOff, _dirtyOff;
 
     private static void Init()
@@ -33,6 +33,7 @@ internal static unsafe class Controller
         _uiInput = Il2Cpp.Method(Il2Cpp.Class(ui, uiNs, "UIManager"), "get_Input", 0);
         var changer = Il2Cpp.Class(ui, uiNs, "InputMapChanger");
         _dirtyOff = Il2Cpp.FieldOffset(changer, "_isDirty");
+        _player = Il2Cpp.Pin(Il2Cpp.NewString("Player"));
         _requested = Il2Cpp.Method(changer, "IsActionMapRequested", 1);
     }
 
@@ -122,8 +123,21 @@ internal static unsafe class Controller
     {
         Init();
         var input = Il2Cpp.Invoke(_uiInput, 0);
-        return input != 0 && Il2Cpp.Flag(_requested, input, Il2Cpp.NewString("Player"));
+        return input != 0 && Il2Cpp.Flag(_requested, input, Il2Cpp.Target(_player));
     }
+
+    /// <summary>The same for what is drawn: looked at ten times a second.</summary>
+    public static bool WalksNow
+    {
+        get
+        {
+            long now = Environment.TickCount64;
+            if (now - _walksMs >= 100) (_walksMs, _walks) = (now, PlayerWalks());
+            return _walks;
+        }
+    }
+    private static long _walksMs;
+    private static bool _walks;
 
     /// <summary>Every frame while the wheel is open, or somebody types. The game switches its maps itself, and may do so in between.</summary>
     public static void KeepGameOff()

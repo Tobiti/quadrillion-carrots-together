@@ -8,6 +8,8 @@ internal static class Emote
     public const byte None = 0, Wave = 1, Dance = 2, Clap = 3, Laugh = 4, Sit = 5, Sad = 6, ThumbsUp = 7,
         HighFive = 8, Pat = 9, Hug = 10, Give = 11, Patted = 12;
     public const byte Nobody = 255;
+    /// <summary>"Point here" on the wheel: no emote, and never sent as one (Pings.cs).</summary>
+    public const byte Point = 254;
 
     /// <summary>One that a player can ask the host for, or that the host may tell of: the game's own, or a mod's (ModEmotes).</summary>
     public static bool Known(byte e) => e <= Give || ModEmotes.Get(e) != null;

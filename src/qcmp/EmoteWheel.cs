@@ -1,8 +1,8 @@
 namespace Qcmp;
 
 /// <summary>
-/// The emote wheel on screen (Emotes.cs has what it does), and the line for its key in the game's own Settings, on the
-/// Controls tab. That tab only shows the game's keys; ours can be changed there.
+/// The emote wheel on screen (Emotes.cs has what it does), and the lines for its key and for the one that points at a place in the
+/// game's own Settings, on the Controls tab. That tab only shows the game's keys; ours can be changed there.
 /// </summary>
 internal static unsafe partial class Menu
 {
@@ -40,7 +40,7 @@ internal static unsafe partial class Menu
         var emotes = Emotes.OnPage;
         for (int i = 0; i < emotes.Length; i++)
         {
-            bool can = other != null || Emote.Alone(emotes[i]);
+            bool can = other != null || !Emotes.WithOther(emotes[i]);
             SetColor(Il2Cpp.Target(_wheelNames[i]), i == lit ? new Unity.Color(1, 1, 1) : new Unity.Color(Dark.R, Dark.G, Dark.B, can ? 1 : 0.55f));
         }
     }
@@ -51,7 +51,7 @@ internal static unsafe partial class Menu
         var emotes = Emotes.OnPage;
         int slices = Emotes.Slices;
         long kinds = 0;
-        for (int i = 0; i < slices; i++) kinds |= (i >= emotes.Length ? 2L : Emote.Alone(emotes[i]) ? 0 : 1L) << (2 * i);
+        for (int i = 0; i < slices; i++) kinds |= (i >= emotes.Length ? 2L : Emotes.WithOther(emotes[i]) ? 1L : 0) << (2 * i);
         var now = (Emotes.Page, Lang.Revision, slices, kinds);
         if (now == _wheelDrawn) return;
         if (slices != _wheelDrawn.slices) Paint(Il2Cpp.Target(_wheelSlice), WheelPicture(slices, kinds, lit: true));
@@ -86,11 +86,11 @@ internal static unsafe partial class Menu
         for (int i = 0; i < _wheelNames.Length; i++)
         {
             var name = Text("Name", t, 27, true, 514 /* Center */);
-            Fit(name);
+            Fit(name, 15, 27);
             Replace(ref _wheelNames[i], name);
         }
         var middle = Text("Middle", t, 27, false, 514);
-        Fit(middle);
+        Fit(middle, 15, 27);
         SetColor(middle, Dark);
         Middle(ComponentRt(middle), 0, 0, WheelInner * WheelSize - 60, WheelInner * WheelSize - 60);
         Replace(ref _wheelText, middle);
@@ -99,41 +99,41 @@ internal static unsafe partial class Menu
     }
 
     /// <summary>Smaller letters rather than a word cut in two.</summary>
-    private static void Fit(nint text)
+    private static void Fit(nint text, float least, float most)
     {
-        float least = 15, most = 27;
         byte yes = 1;
         Call(text, "set_fontSizeMin", (nint)(&least));
         Call(text, "set_fontSizeMax", (nint)(&most));
         Call(text, "set_enableAutoSizing", (nint)(&yes));
     }
 
-    private static void Middle(nint rt, float x, float y, float w, float h)
+    private static nint Picture(nint go, ref nint keep)
     {
-        Vec2 middle = new(0.5f, 0.5f), at = new(x, y);
-        Il2Cpp.Invoke(_rtAnchorMin, rt, (nint)(&middle));
-        Il2Cpp.Invoke(_rtAnchorMax, rt, (nint)(&middle));
-        Il2Cpp.Invoke(_rtPivot, rt, (nint)(&middle));
-        Il2Cpp.Invoke(_rtPos, rt, (nint)(&at));
-        Size(rt, new Vec2(w, h));
+        Replace(ref keep, NewTexture(WheelPixels));
+        return RawImage(go, Il2Cpp.Target(keep));
     }
 
-    private static nint Picture(nint go, ref nint keep)
+    /// <summary>A square one, for Paint.</summary>
+    internal static nint NewTexture(int size)
     {
         var klass = Il2Cpp.Class(Core, "UnityEngine", "Texture2D");
         var texture = Il2Cpp.New(klass);
-        int size = WheelPixels, rgba32 = 4;
+        int rgba32 = 4;
         byte mipmaps = 1;
         Il2Cpp.Invoke(Il2Cpp.Method(klass, ".ctor", "System.Int32", "System.Int32", "UnityEngine.TextureFormat", "System.Boolean"),
             texture, (nint)(&size), (nint)(&size), (nint)(&rgba32), (nint)(&mipmaps));
-        Replace(ref keep, texture);
+        return texture;
+    }
+
+    private static nint RawImage(nint go, nint texture)
+    {
         var raw = Add(go, Il2Cpp.TypeObject(Il2Cpp.Class(UI, "UnityEngine.UI", "RawImage")));
         Call(raw, "set_texture", texture);
         SetRaycast(raw, false);
         return raw;
     }
 
-    private static void Paint(nint texture, byte[] pixels)
+    internal static void Paint(nint texture, byte[] pixels)
     {
         var klass = Il2Cpp.Class(Core, "UnityEngine", "Texture2D");
         byte yes = 1, no = 0;
@@ -170,10 +170,17 @@ internal static unsafe partial class Menu
         return pixels;
     }
 
-    // ---------------------------------------------------------------- its key, in the game's Settings
+    // ---------------------------------------------------------------- our keys, in the game's Settings
 
-    private static nint _keyLine, _keyButton, _keyLabel; // gchandles
-    private static string _keyShown = "";
+    /// <summary>point: the one that points at a place, else the wheel's.</summary>
+    private sealed class KeyLine(bool point)
+    {
+        public readonly bool Point = point;
+        public nint Line, Button, Label; // gchandles
+        public string Shown = "";
+    }
+
+    private static readonly KeyLine[] _keyLines = [new(point: false), new(point: true)];
     private static bool _keyBroken;
 
     /// <summary>While the main or the pause menu is there.</summary>
@@ -182,26 +189,27 @@ internal static unsafe partial class Menu
         if (_keyBroken) return;
         try
         {
-            if (!Unity.Alive(Il2Cpp.Target(_keyLine))) BuildKeyLine();
-            var line = Il2Cpp.Target(_keyLine);
+            foreach (var key in _keyLines)
+                if (!Unity.Alive(Il2Cpp.Target(key.Line))) BuildKeyLine(key);
+            var line = Il2Cpp.Target(_keyLines[0].Line);
             if (!Unity.Alive(line)) return;
             if (Emotes.Listening && Il2Cpp.UnboxValue<byte>(Call(line, "get_activeInHierarchy")) == 0) Emotes.StopListening();
             Emotes.TakeKey();
-            SetText(_keyLabel, ref _keyShown, Emotes.KeyText());
+            foreach (var key in _keyLines) SetText(key.Label, ref key.Shown, Emotes.KeyText(key.Point));
         }
         catch (Exception e)
         {
             _keyBroken = true;
             Emotes.StopListening();
-            Log.Error("the emote key in Settings (left out; emote_key in qcmp.ini still works)", e);
+            Log.Error("our keys in Settings (left out; emote_key and ping_key in qcmp.ini still work)", e);
         }
     }
 
-    /// <summary>For the tests: shows the game's Controls tab, with our line at the bottom of it, and presses its button.</summary>
-    public static void PressKeyButton()
+    /// <summary>For the tests: shows the game's Controls tab, with our lines at the bottom of it, and presses the button of one.</summary>
+    public static void PressKeyButton(bool point)
     {
-        var button = Il2Cpp.Target(_keyButton);
-        if (!Unity.Alive(button)) throw new InvalidOperationException("the emote key isn't in Settings");
+        var button = Il2Cpp.Target(_keyLines[point ? 1 : 0].Button);
+        if (!Unity.Alive(button)) throw new InvalidOperationException("our keys aren't in Settings");
         var settings = Probe.AllLoaded(_tabScreenClass).First(s => s != 0 && Probe.Name(s) == "Settings");
         int controls = 4;
         Call(settings, "SetIndex", (nint)(&controls));
@@ -209,15 +217,16 @@ internal static unsafe partial class Menu
         Pressed(button);
     }
 
-    private static void BuildKeyLine()
+    private static void BuildKeyLine(KeyLine key)
     {
         if (!Unity.Alive(Il2Cpp.Target(_screen))) return; // the samples come with it
         var settings = Probe.AllLoaded(_tabScreenClass).FirstOrDefault(s => s != 0 && Probe.Name(s) == "Settings");
         if (settings == 0) return;
         var list = Child(Unity.ComponentTransform(settings), "Content/TabPanels/Controls/Scroll View/Viewport/Content");
-        var line = Copy(Unity.ComponentGameObject(Child(list, "Map")), "QCMP_EmoteKey");
+        var line = Copy(Unity.ComponentGameObject(Child(list, "Map")), key.Point ? "QCMP_PingKey" : "QCMP_EmoteKey");
         var t = Unity.GameObjectTransform(line);
-        SayTr(OwnText(Child(t, "Label")), "Emotes");
+        if (key.Point) SayTr(OwnText(Child(t, "Label")), "Point here");
+        else SayTr(OwnText(Child(t, "Label")), "Emotes");
         // Its button is what gets selected, not the line; and it shows our key, not the map's.
         foreach (var c in Components(line, false))
             if (Il2Cpp.ClassName(Il2Cpp.ObjectClass(c)) is "SelectableAnimator" or "SelectableAudio" or "AutoScrollChild") Il2Cpp.Invoke(_destroyNow, 0, c);
@@ -233,9 +242,9 @@ internal static unsafe partial class Menu
         Unity.SetActive(button, true);
         Unity.SetActive(line, true);
         Unity.SetParent(t, list, false);
-        Replace(ref _keyButton, control);
-        Replace(ref _keyLabel, label);
-        Replace(ref _keyLine, line);
-        _keyShown = "";
+        Replace(ref key.Button, control);
+        Replace(ref key.Label, label);
+        Replace(ref key.Line, line);
+        key.Shown = "";
     }
 }

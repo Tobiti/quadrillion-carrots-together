@@ -19,6 +19,11 @@ static class Missing
         ("Propellers", "InitPropellers", "Propeller.<IsCarried>k__BackingField", "Gone"),
         ("Beacon", "InitBeacons", "Beacon.Place", "Gone"),
         ("Beacon", "InitBeacons", "Beacon._robots", "_recallLandings"), // a List, but not of objects
+        ("Tally", "InitTally", "WorldService.BeginSale", "Gone"),
+        ("Tally", "InitTally", "Tool._type", "Gone"),
+        ("Shots", "InitShots", "GrenadeProjectile.Launch", "Gone"),
+        ("Throws", "InitThrows", "AirStrikeRun.Initialize", "Gone"), // the last of its hooks
+        ("Throws", "InitThrows", "BoomerangProjectile._homingDistance", "Gone"),
     ];
 
     public static void Check(Assembly mod)

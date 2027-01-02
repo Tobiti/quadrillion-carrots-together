@@ -190,11 +190,18 @@ def as_started(ctl, role: str, port: int = 0, host: str = "127.0.0.1", **more) -
     ctl.call("mp_start", role=role, port=port or qc.PORT, host=host, **more)
 
 
+def _joining(ctl) -> bool:
+    """It has asked for the host's world and isn't there yet."""
+    net = ctl.call("state").get("net") or {}
+    return bool(net.get("connected")) and net.get("join", {}).get("status") in ("requested", "receiving", "loading")
+
+
 def _shared_reset():
     """Both copies at the main menu as if just started, one hosting and the other its client, which doesn't join on its own: whatever
     the test before did with the session."""
     hp, cp, h, c = shared_games()
     _tune(c, auto_join=False)
+    _wait(lambda: not _joining(c), 30)  # from the main menu it would still go into the host's world
     _side_by_side(lambda: _clean(h, "host"), lambda: _clean(c, "client"))
     for ctl, role in ((h, "host"), (c, "client")):
         s = ctl.call("state")
@@ -252,6 +259,16 @@ def _peer(state: dict, pid: int) -> dict | None:
         if p["id"] == pid:
             return p
     return None
+
+
+def _see_each_other(h, c) -> None:
+    c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
+    h.wait_for(lambda s: (p := _peer(s, 1)) is not None and p["in_game"], "host sees client", 30)
+
+
+def _stand(ctl, pos: list, yaw: float, pitch: float) -> None:
+    ctl.call("teleport", pos=pos)
+    ctl.call("look", yaw=yaw, pitch=pitch)
 
 
 def _side_by_side(*steps) -> None:
@@ -821,12 +838,26 @@ def _run_on(games: str) -> None:
     qc.kill_all, qc.launch = (_shared_kill_all, _shared_launch) if SHARED else (_real_kill_all, _real_launch)
 
 
+def _mod_errors(read: dict) -> list[str]:
+    """What the mod wrote down as an error in any game since the last time. A part that breaks switches itself off, and a test of another one
+    wouldn't notice. Some tests make errors on purpose, so this is only told."""
+    res = []
+    for log in qc.RUNS.glob("*/qcmp-*.log"):
+        if (size := log.stat().st_size) > read.get(log, 0):
+            with open(log, "rb") as f:
+                f.seek(read.get(log, 0))
+                res += [f"{log.parent.name}: {x[:230]}" for x in f.read(size - read.get(log, 0)).decode("utf-8", "replace").splitlines() if "[ERR ]" in x]
+            read[log] = size
+    return res
+
+
 def test_all(keep: bool = False, names: list[str] | None = None, more=()) -> bool:
     """Every test in one go, and then those from more, which may be shared out between two groups while they run (groups.Rest). Those
     of qc.SHARED take turns with the same games. A test that found nothing at all to test returns None: that is no pass. What one left out
     (_skip) stands behind its result."""
     os.environ["QC_SHARED"] = "1"  # qc.say_heard
-    results, before = {}, ""
+    results, before, read = {}, "", {}
+    _mod_errors(read)  # those of earlier runs
     try:
         for name in itertools.chain(qc.GAME_TESTS + qc.OFFLINE_TESTS if names is None else names, more):
             _run_on(next((games for games, tests in qc.SHARED.items() if name in tests), ""))
@@ -847,6 +878,8 @@ def test_all(keep: bool = False, names: list[str] | None = None, more=()) -> boo
             results[name] = "SKIP" if passed is None else "PASS" if passed else "FAIL"
             if not passed:
                 _S.pop("start", None)
+            for line in _mod_errors(read):
+                _log(f"MOD ERROR {line}")
             _log(f"RESULT {name} {results[name]} {time.time() - t0:.0f}s" + (f" (skipped: {'; '.join(SKIPPED)})" if SKIPPED else ""))
     finally:
         if not keep:
@@ -962,7 +995,7 @@ def _click_or_press(proc, ctl, label: str, phase: str, check) -> dict:
 
 def test_steam(keep: bool = False) -> bool:
     """One copy in Steam mode: the Multiplayer panel shows on the main and pause menus, hosting creates a Steam
-    lobby (with our lobby data and the relay network up), invites open, and stopping cleans up.
+    lobby (with our lobby data and the relay network up), a new one when that one is lost, invites open, and stopping cleans up.
     A second copy can't join: it's the same Steam account, so the real join needs a friend."""
     tag = "steam"
     run = qc.RUNS / tag
@@ -1002,7 +1035,8 @@ def test_steam(keep: bool = False) -> bool:
         mp = s["mp"]
         _log(f"hosting: lobby={mp['lobby']} members={mp.get('lobby_members')} relay={mp['relay_status']} "
              f"callbacks={mp['steam_callbacks']}")
-        check(mp["lobby"] != "0" and mp.get("lobby_qcmp") == "1", "Steam lobby created with qcmp=1 lobby data")
+        data = mp.get("lobby_data") or {}
+        check(mp["lobby"] != "0" and mp.get("lobby_in") and data.get("qcmp") == "1" and data.get("host_id") == mp["my_steam_id"], f"Steam lobby created with its data: {sorted(data)}")
         check(mp.get("lobby_members") == 1, "we are the only lobby member")
         check(mp["steam_callbacks"] > 0, "our dispatch hook sees Steam callbacks")
         check("Invite friends" in mp["panel_buttons"] and "Stop hosting" in mp["panel_buttons"], "panel switches to Invite / Stop")
@@ -1020,6 +1054,16 @@ def test_steam(keep: bool = False) -> bool:
         check("Invite friends" in s["mp"]["panel_buttons"], "pause menu shows the panel while hosting")
         time.sleep(1)
         winshot.capture_png(win, str(run / "pause.png"))
+
+        # Steam has the host out of its lobby and doesn't say so, as it can be after its connection broke. Nobody else was in it, so it is
+        # gone: the real Steam refuses to let the host in again, and there has to be a new one, in which a friend would find the same.
+        first = s["mp"]
+        h.call("mp_lose_lobby")
+        s = h.wait_for(lambda s: not s["mp"]["lobby_in"] and "Invite friends" not in s["mp"]["panel_buttons"], "the loss of the lobby noticed", timeout=25)
+        check("Steam can't be reached" in s["mp"]["panel_status"] and not s["mp"]["error"], "only the Multiplayer screen says so")
+        s = h.wait_for(lambda s: s["mp"]["lobby_in"] and "Invite friends" in s["mp"]["panel_buttons"], "another lobby", timeout=70)
+        check(s["mp"]["lobby"] != first["lobby"] and s["mp"]["lobby_data"] == data and s["mp"]["lobby_members"] == 1, "a new lobby with the same data, and we are in it")
+        check(s["mp"]["phase"] == "Hosting" and s["net"]["role"] == "host" and "Stop hosting" in s["mp"]["panel_buttons"], "hosting went on all the time")
         h.call("mp_press", label="Invite friends")  # opens the Steam overlay (only visible when launched by Steam)
 
         s = _click_or_press(p, h, "Stop hosting", "Idle", check)
@@ -1146,6 +1190,9 @@ def _wait_for_field(ctl, timeout: float = 4) -> bool:
 
 
 from tests_movers import *  # noqa: E402,F401,F403  robots, drones, creatures, boxes, flying carrots
+from tests_shots import *  # noqa: E402,F401,F403  the other player's grenades in the air
+from tests_toolfx import *  # noqa: E402,F401,F403  how the other players' tools sound and look
+from tests_throws import *  # noqa: E402,F401,F403  their boomerangs, and the planes of their air strikes
 from tests_lang import *  # noqa: E402,F401,F403  the mod in every language
 from tests_expansion import *  # noqa: E402,F401,F403  the December 2026 expansion, the boss
 from tests_interactables import *  # noqa: E402,F401,F403  doors, coin piles, sell points, teleports, great gates, safes
@@ -1523,16 +1570,23 @@ from tests_release import *  # noqa: E402,F401,F403  propellers, robots collecti
 from tests_twice import *  # noqa: E402,F401,F403  both players buy or open the same thing at once
 from tests_avatar import *  # noqa: E402,F401,F403  other players' figures, scene probe
 from tests_emotes import *  # noqa: E402,F401,F403  emotes, interactions, giving carrots
+from tests_pings import *  # noqa: E402,F401,F403  pointing at places
 from tests_menu import *  # noqa: E402,F401,F403  the Multiplayer screen with real keys and clicks, the figures
 from tests_difficulty import *  # noqa: E402,F401,F403  what Easy and Hard change
 from tests_ownbody import *  # noqa: E402,F401,F403  the player's own animal in first person
 from tests_content import *  # noqa: E402,F401,F403  pictures, models and sounds from mods
 from tests_modemotes import *  # noqa: E402,F401,F403  emotes, sounds and messages of mods, with a second player
+from tests_tools import *  # noqa: E402,F401,F403  every tool, upgraded and with its ultimate, and the air strike's drones
 from tests_mods import *  # noqa: E402,F401,F403  the Mods page, same-mods check
 from tests_worlds import *  # noqa: E402,F401,F403  worlds that change under a session, players who go away
 from tests_door import *  # noqa: E402,F401,F403  the password of a game hosted by IP address, removing players
 from tests_pad import *  # noqa: E402,F401,F403  both play by controller, without a window in front
 from tests_update import *  # noqa: E402,F401,F403  "Update now", and the setup that the game starts
 from tests_copies import *  # noqa: E402,F401,F403  the copies of a host's world, putting one back
+from tests_restore import *  # noqa: E402,F401,F403  taking one back with the button at the main menu
 from tests_parts import *  # noqa: E402,F401,F403  a part of the mod is missing after an update of the game
+from tests_map import *  # noqa: E402,F401,F403  the friends on the game's map
 from tests_carryon import *  # noqa: E402,F401,F403  a friend goes on hosting, and the host takes the world back
+from tests_contest import *  # noqa: E402,F401,F403  the harvest contest
+from tests_tally import *  # noqa: E402,F401,F403  what everyone did this evening
+from tests_ui import *  # noqa: E402,F401,F403  how the pages that the mod draws itself look

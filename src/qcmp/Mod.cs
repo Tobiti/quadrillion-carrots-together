@@ -240,6 +240,7 @@ public static unsafe class Mod
                 Wardrobe.Init(_cfg);
                 Emotes.OpenKey = _cfg.EmoteKey;
                 Emotes.OpenButton = _cfg.EmoteButton;
+                Pings.PointKey = _cfg.PingKey;
                 Session.Init(_cfg, _modDir);
                 // Quitting from the game's menu: say goodbye so the others don't wait for a timeout.
                 Groups.Start(Groups.Goodbye, () => _quitOrig = Hooks.Install(Il2Cpp.Method(Il2Cpp.Class("UnityEngine.CoreModule", "UnityEngine", "Application"), "Quit", 0),
@@ -248,6 +249,9 @@ public static unsafe class Mod
                 Updates.Init(Repository, Version, Path.GetDirectoryName(_modDir)!);
                 if (Session.SteamMode) Menu.Init(); else Groups.Start(Groups.Menu, Menu.Init);
                 if (!Groups.Start(Groups.OwnBody, OwnBody.Init)) Tweaks.Problem[Option.OwnBody] = Groups.OwnBody.Problem;
+                Groups.Start(Groups.Map, MapMarks.Init);
+                Groups.Start(Groups.Pings, Pings.Init);
+                Groups.Start(Groups.ToolEffects, ToolEffects.Init);
             }
             else Session.InitSavesOnly(_cfg);
             if (!Hooks.GoLive()) throw new InvalidOperationException("not all hooks went live");
@@ -364,6 +368,7 @@ public static unsafe class Mod
             Menu.Tick(_scene, frame);
             Menu.PreviewTick();
             Menu.ChatTick();
+            Contest.Tick();
         }
         t = Cost.Lap(Cost.Part.Menu, t);
 
@@ -381,7 +386,7 @@ public static unsafe class Mod
                     {
                     var (flags, tool) = LocalFlags(player);
                     if (!Sync.InHostsWorld) flags &= (byte)~StateFlags.InGame; // walking in another world
-                    _net.SendLocalState(PlayerPosition(player), *(float*)(player + _yawOffset), *(float*)(player + _pitchOffset), flags, tool);
+                    _net.SendLocalState(PlayerPosition(player), *(float*)(player + _yawOffset), *(float*)(player + _pitchOffset), flags, tool, ToolEffects.Work());
                 }
                 else
                     _net.SendLocalState(default, 0, 0, 0);
@@ -390,12 +395,15 @@ public static unsafe class Mod
             t = Cost.Lap(Cost.Part.Players, t);
             Sync.JoinTick(_scene, player != 0);
             Emotes.Tick();
+            Sync.TallyTick();
+            Pings.Tick();
             if (player != 0) Sync.MoversTick(dt);
             Cost.Lap(Cost.Part.World, t);
         }
-        else if (Avatars.Count > 0)
+        else
         {
             // The session ended: nobody else is here any more.
+            ToolEffects.Clear();
             foreach (var av in Avatars.Values) av.Destroy();
             Avatars.Clear();
         }
@@ -503,6 +511,7 @@ public static unsafe class Mod
         var local = LivePlayer();
         bool inGame = local != 0;
         var camera = inGame ? Unity.Find(Unity.ComponentTransform(local), "Body/PlayerCamera") : 0;
+        ToolEffects.Tick(net, local, dt);
         // Remove avatars of departed players.
         foreach (var id in Avatars.Keys.Where(id => !net.Peers.ContainsKey(id)).ToList())
         {
@@ -533,6 +542,7 @@ public static unsafe class Mod
             }
             bool inside = PlayerPosition(local).DistanceTo(peer.Last.Pos) < 0.6f; // the body would fill the screen
             av.SetHidden(inside);
+            ToolEffects.Show(peer.Id, av, inside, dt);
             if (inside) continue;
             if (Environment.TickCount64 - av.DressedMs > 250) av.SetLook(peer.Look!.Value); // repainting takes a moment: not at any rate a peer likes
             av.Update(peer.Last, dt, local);
@@ -543,6 +553,12 @@ public static unsafe class Mod
     /// <summary>For mods: the figure of another player, or this player's own object; 0 if there is none now.</summary>
     public static nint PlayerObject(int id) => id == (_net?.MyId ?? 0) ? LivePlayer() is not 0 and var p ? Unity.ComponentGameObject(p) : 0
         : id is >= 0 and < 255 && Avatars.TryGetValue((byte)id, out var av) && av.Alive ? av.Object : 0;
+
+    /// <summary>What another player's figure holds; 0 if it holds nothing, or isn't there.</summary>
+    public static nint ToolObject(byte id) => Avatars.TryGetValue(id, out var av) && av.Alive ? av.ToolObject : 0;
+
+    /// <summary>For tests: that isn't seen now, as it is in the air (Throws.cs) or they wave with that hand.</summary>
+    public static bool HandEmpty(byte id) => Avatars.TryGetValue(id, out var av) && av.Alive && av.ToolHidden;
 
     public static void PlayEmote(byte player, byte emote)
     {
@@ -617,6 +633,7 @@ public static unsafe class Mod
                         w.WriteNumber("yaw", peer.Last.Yaw);
                         w.WriteNumber("flags", peer.Last.Flags);
                         w.WriteNumber("tool", peer.Last.Tool);
+                        ToolEffects.WriteState(w, peer.Id);
                         if (Avatars.TryGetValue(peer.Id, out var av))
                         {
                             w.WriteVec("avatar_pos", av.Pos);
@@ -624,6 +641,8 @@ public static unsafe class Mod
                             w.WriteNumber("avatar_speed", Math.Round(av.Speed, 2));
                             w.WriteNumber("avatar_tool", av.Tool);
                             w.WriteNumber("tool_parts", av.ToolParts);
+                            w.WriteBoolean("whirls", av.Whirls);
+                            w.WriteNumber("whirl", av.WhirlParticles);
                             w.WriteString("name_tag", av.TagText);
                             w.WriteString("avatar_look", Wardrobe.Text(av.Look));
                         }
@@ -634,6 +653,7 @@ public static unsafe class Mod
                     w.WriteEndObject();
                 }
                 OwnBody.WriteState(w);
+                ToolEffects.WriteState(w);
                 Tweaks.WriteState(w);
                 w.WriteStartObject("off"); // parts of the mod that are missing, and why
                 foreach (var g in Groups.All) if (g.Off) w.WriteString(g.Key, g.Problem);
@@ -759,6 +779,8 @@ public static unsafe class Mod
                 return true;
             case "tweaks":
                 return Tweaks.HandleCommand(req, w);
+            case "map":
+                return MapMarks.HandleCommand(req, w);
             case "cost":
                 Cost.Write(w);
                 return true;
@@ -772,7 +794,7 @@ public static unsafe class Mod
                 Unity.Quit();
                 return true;
             default:
-                if (_cfg.Role != "off" && (Session.HandleCommand(cmd!, req, w) || Chat.HandleCommand(cmd!, req, w) || Emotes.HandleCommand(cmd!, req, w))) return true;
+                if (_cfg.Role != "off" && (Session.HandleCommand(cmd!, req, w) || Chat.HandleCommand(cmd!, req, w) || Emotes.HandleCommand(cmd!, req, w) || Contest.HandleCommand(cmd!, req, w) || Pings.HandleCommand(cmd!, req, w))) return true;
                 if (Probe.Handle(cmd!, req, w, LivePlayer())) return true;
                 return Sync.HandleCommand(cmd!, req, w);
         }

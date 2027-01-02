@@ -30,7 +30,13 @@ and takes out what isn't so any more.
 - Boxes get net ids `(creator << 24) | counter`; the carrier owns and streams the pose, others hold it kinematic. A sale sets `Coins.Value` directly, so `WorldService.CompleteSale` sends the coin delta.
 - Robots are keyed by Fnv32(SaveId); clients skip `Robot.Update/LateUpdate`, disable the NavMeshAgent and replay two animator layers.
 - Mandragoras: `WorldService._mandragoras` stays empty; the live ones are the `Actor` of `_mandragoraSpawns` entries (key = save id, `runtime/<guid>`, random per machine). A connected client skips `WorldService.SpawnMandragoras` and creates the host's creatures with `SpawnMandragora(pos, GetClosestSpawnArea(pos), id)` from the stream. The game only activates creatures within 90 m of its own player, so the host makes `Character.get_position` answer with another player's place while a creature near them thinks (PlayerPlace.cs, Creatures.cs).
-- Drones: the game ships no `DroneSwarm` (not in the scene, not in loaded assets; only a `Robot_Drone` CollectorDrone prefab), so there is nothing to sync.
+- Drones (Drones.cs): the game ships no `DroneSwarm` tool, but the air strike's ultimate (`AirStrikeUltimate`) releases a `CollectorDrone` per bomb. They
+  fly in the game of whoever called the strike. `CarrotManagerBurst.CollectForDrone` takes loose carrots (never planted ones) past all other hooks;
+  within it `ForgetDugUpCarrot` is called for each, before its field is counted in the drone's list. Each is told as `CarrotTaken`.
+- What drones carry counts in their player's reported bag (`CaptureWithSales`) until they drop it as a box (`SpawnCarrotBoxAt`, also on
+  `OnBeforeExitSave`). A save made meanwhile has a box for each load: a joiner removes those that aren't in `Ev.BoxTable`. Others see copies without a
+  `DroneManager` (stream 8), which do nothing.
+- A rake pulls carrots that already move without `SaveDugUpCarrot`: `PrepareRakeSlide` is hooked for that.
 - What is made while the scene `Intro` is the active one belongs to it and is gone with it. A host's mandragora that came up on the client in that
   second stayed away for good (from one log: 58 ms after the intro began), so `OnCreatureStream` waits for the scene after it. Who joins has no intro.
 
@@ -63,6 +69,17 @@ and takes out what isn't so any more.
 - The boss rests by having its component turned off: `BossEncounter` has an OnDisable (it ends the fight) and no OnEnable, and `CanTakeDamage` asks
   `isActiveAndEnabled` (read in its code).
 
+## The game's map
+- The map (`WorldMapScreen`, a tab of the HUD menu) draws an image for every enabled `WorldMapMarker` (static set `Markers`, filled by OnEnable/OnDisable).
+  `UpdateMarkers` (`dcb`) does it, every frame but only while the tab is visible. It takes back images of marks that are gone, also of those that went while
+  the map was closed.
+- A mark shows if it is enabled, its `_requiredZone` is none or open, its object's scene is the layer's ("World", so nothing in DontDestroyOnLoad), and its
+  position is in the layer's capture volume. Layers: surface, cave, Forgotten Island. Cave and island can be chosen once a field there is open.
+- The images come from a pool and keep their children: never hang anything on one. The place is the anchor: (x, z) in the layer's `_worldBounds`, 0 to 1.
+- Higher `_priority` is on top: player 100, robots 0. Sizes: player 24, robots 12, beacon 10. The canvas is 2560 x 1440.
+- `_color` multiplies the picture, and `Marker_Player` is green already: marks in other colours need a white picture (MapMarks.cs draws its own).
+- Waves: with `_pulseTexture` they have the mark's colour and grow to 8.4 times its size; with only `Pulse` they are always orange.
+
 ## Carrots: how the game keeps them
 - `CarrotBitSet._chunks` is a `Dictionary<int, Chunk>` with `Chunk { ulong[] Words; bool Shared }`.
   `ReadBitSet` compares what it reads with the set's count and turns the check off when they differ.
@@ -91,6 +108,10 @@ and takes out what isn't so any more.
   giant carrot and the luck of bare hands use; a blast that is replayed has no tool, so no luck. Keys: `AddKey` from field pillars (and loose
   keys, which this build has none of). Mandragoras: catching one. Ultimate points: the three kinds of stones and holes that take a mandragora.
   Each of them that is there once is settled when two players do it at the same moment (column `Twice` in Messages.cs).
+- `StatisticsSave` also counts some of what the mod replays for others, so Tally.cs counts in hooks of its own, and only when `!_applyingRemote`.
+  `RecordPlayerPull(pos, Tool)` runs once for each carrot, from `RemoveCarrotAt` (only when it is a pull) and `DigUpInRadius`; its count per tool needs
+  a tool, and a replayed blast has none. A replayed dropped dig is no pull, but `RecordPickup(ToolType)` counts if the tool that stands in can pick up.
+  Fields finished and chests opened for others count in every game. Robots pull and collect only in the host's game.
 
 ## Carrots: two players at once
 - Each game simulates the rolling and flying itself, so a carrot can get into a sell point in one game only, or in several.
@@ -138,15 +159,84 @@ and takes out what isn't so any more.
   requested again instead (its copy on disk is stale).
 - Tests that share their games run with `hold` 0. One about a crashed host needs `_tune(ctl, hold=120)` to be like a real game.
 - For the tests: `sim_loss` only loses what one game sends. To cut a line both ways, tune both.
-- Steam: lobby data `host_id`; clients leave when the host says goodbye, or leaves the lobby and isn't connected
-  any more (Steam also takes whoever loses the connection out of it), and refuse a lobby whose
-  owner isn't its host. `Application.Quit` is hooked to say goodbye.
+- Steam takes whoever loses the connection out of the lobby and doesn't put them back. If others are in it, one of them owns it then; with
+  the last one it ends. So `Lobby.cs` puts the host back into the same one, or makes a new one and tells the friends (`Ev.Lobby`). Who joins
+  checks that `host_id` is a member, not that it is the owner. Clients leave when the host says goodbye, or can't be reached and has been
+  missing from the lobby for 60 s. `Application.Quit` is hooked to say goodbye.
+- Only a lobby's owner can set its data. After the host is back in a lobby that a friend owns, the host can't change it any more.
+- The game calls `SteamAPI.Init` once at its start and never again (`SteamRuntimeModule.InitializeAsync`). If Steam wasn't there then, the
+  game has to be started again. By that code the same goes for a Steam that was closed meanwhile (not tried).
+- Steam's documentation says `m_bKickedDueToDisconnect` is unused, its header says it is always true: don't rely on it.
+- `mp_lose_lobby` (control port) leaves the lobby behind the mod's back, to try all this with one account.
 - A friend whose host stopped can host that world from the pause menu, without loading it again: then only `SessionEnds` and
   `SessionStarts` (Forget.cs) come in between. Until 1.0.2.4 `FlungElsewhere` was left over there, and nobody could sell those carrots.
 - Steam takes every program that a game starts for a part of it (`logs/gameprocess_log.txt` in Steam's folder: "adding PID ... as a tracked
   process"), and doesn't start a game it has as running. So "Update now" has Explorer start the setup: that is no child of the game.
 - The mod itself brings an old qcmp.ini up to date (`OldFiles.Settings`), also for who unzips it by hand. Pre-Steam files (role = off,
   name = Player) are written anew and kept as qcmp.ini.TIME.old; any other only gets what is new at its end. `qc.py package` makes the zip.
+
+## Grenades of the others
+- Every grenade starts in `GrenadeProjectile.Launch(velocity, tool, radius, isCluster, lifetime, onExplosion)`: the launcher's, the three it splits into, and
+  the bombs of an air strike (told apart by the tool's class). It has no drag and goes off at the first contact after 0.05 s. In water it only sinks with
+  a splash, and no explosion is told.
+- Unity's physics change the speed first, then the place. After time t the fall is g*t*(t + 0.02)/2, not g*t*t/2: 0.36 m more after 3 s.
+- `GrenadeLauncher_Fire` is a 2D sound: played "at a place" it is equally loud everywhere. A clone of the `SoundEffect` with `Is3D`, `MinDistance` and
+  `MaxDistance` set works with the same `AudioService.PlayAt` (read from the code, not heard yet).
+- To clone a game object for its looks only, instantiate it under an inactive parent so that no script awakes, then `DestroyImmediate` the scripts first, then
+  colliders and Rigidbody.
+
+## Boomerangs and planes of the others
+- The boomerang has no method that is only called when it hits something. `Throws.cs` sees it in the fields: `_homingDistance` starts again, or
+  the direction jumps while `_ricochetDistance` runs, or it returns before `_pathProgress` reached 1.72.
+- `Boomerang` adds a boomerang to its set before it calls `Launch`, so `CountInHand` is already right in a hook on `Launch`.
+- The bombs of an air strike are `GrenadeProjectile`s and come through the same `Launch` as the launcher's. Only the tool tells them apart.
+- `AirStrike_Press` is a 2D sound. For another player's, clone the `SoundEffect` and set `Is3D`, `MinDistance` and `MaxDistance` (`Copies.InWorld`).
+- Copies of what flies are made, limited and removed in one place, `Copies.cs`. They never touch the world.
+- The game's own flight code can run outside the game, as in initcheck: load `GameAssembly.dll`, add own internal calls for Transform, Physics
+  and Vector3, and call the method on an object with its fields set. That compares a port with the original in seconds.
+
+## The others' tools, heard and seen
+- A tool hits only in the game of the player who holds it: `Tool.OnHit`. `ToolEffects` has the hook and counts there; whatever else needs it
+  goes through that one. `PlayerState.Work` takes it along with the position: bit 7 the tool runs, bit 6 the last hit had a carrot, bits 0 to
+  5 the hits, round and round (ToolWork.cs). A hit whose packet is lost shows in the next one.
+- All tools of this game's own player are there from the start, also those that aren't bought yet: clips, particles and the mixer group
+  come from them. How loud it is, is worked out in the mod, and Unity only adds from which side it comes.
+- The game never plays the whoosh of fork and rake: `ToolAnimationEvents.PlaySound` looks for "Whoosh", and the source is called "AS_Whoosh".
+  So the others' have none either.
+- `CarrotPickupBatch` draws carrots that fly to a Transform: `FlyTo`, then `Animate(dt, true)` once a frame, `Dispose` at the end. It keeps
+  a group for each target, so there is one lasting Transform per player.
+- `AudioService.PlayCarrotPull` limits itself, and is silent beyond 24 m.
+- Tools and their particles are on the layers 0, 3 and 13.
+
+## Pointing at places
+- The game aims through the static class `bn` (our name `PlayerAim`): `bym(Camera)` is the ray through the crosshair, whose height depends on a setting.
+  The camera is `Game.get_Camera()`.
+- `<Mouse>/middleButton` is only bound in the map's UI ("MiddleClick"); mouse buttons 4 and 5 are bound nowhere.
+- `Game.get_Audio()` is the AudioService (`e`); `fu(name, false)` plays a SoundEffect by its asset name, in 2D. Short ones: Confirmation, Notification,
+  TabSwitch, MapReveal.
+- Raycasts: robots (layer 22) and a lying propeller have trigger colliders only, and carrots in the ground have none. Layers 12 and 20 are invisible walls.
+- Sorting orders: the game's in-world overlay is -100, loading screens 100, "Passage darkness" 26000. Ours: marks -101, chat, contest and wheel 29000.
+- `Ev.Ping` is `Joining.Now`, not `Drop`: anything but Now raises `_messageNo`, and the carrot check then takes its look for old. `Pings.Receive` leaves it
+  out while loading instead.
+
+## The harvest contest
+- `ContestNode.cs` has the rules, `Contest.cs` the game side, `ContestUi.cs` the display and the page. A message says what is left, never a time of
+  day. The client keeps the earliest end it was told (the quickest message is the most exact) and takes a later one only if it is more than 5 s off,
+  as after a PC slept.
+- Its list goes by `Peer.PlayerId`, as ids 1 to 16 are reused. A client whose connection is new goes on from the sum the host has for it
+  (`_before`), and counts its own from when it is in the host's world.
+- `Ev.Contest` and `Ev.ContestCount` are `Gap.Skip`, and each has all there is to say. Whoever was away when it was stopped isn't told: the display
+  goes after 10 s without a message (`SilentMs`).
+- Without `Groups.Tally` there is no contest, as `Tally.Harvested` stays 0 then.
+- `Menu.NewCanvas` makes the canvas for anything shown while the player walks around (chat, contest).
+
+## Pages and marks that the mod draws
+- The game draws its menus at 0.9 of 2560 x 1440 (UI scale), fitted by height: `MenuUnit` is 1/0.9. Canvases of our own are 1440 high.
+- The card that one sees of a Settings page is `Scroll View/Viewport/Content`.
+- `AutoScrollChild` on a button makes a list follow the keyboard and the controller (only `AxisEventData`). It finds its `AutoScrollRoot` itself.
+- `BonusPanel._content` is the list of bonuses at the right edge of the screen; the contest's card stays below it.
+- Chinese, Japanese and Korean lines are about 1.45 times as high as the letters are big; a text set to Ellipsis drops a line that is higher than its box.
+- The map multiplies a mark's picture with its `_color`, and the waves of a place that somebody points at take that colour.
 
 ## Other versions
 - A game says its protocol number first: in `Hello`, and on Steam in the lobby's `proto`. With another one the host answers
@@ -182,6 +272,17 @@ and takes out what isn't so any more.
   world is being opened its two buttons do nothing (`NewGameHook`), and never save over the player's own world without that question.
 - `qcmp-players-<run>.json` has `world_of` if the world is somebody else's and may be gone on with. Ids in there that begin with `#` are hashes and
   become real ones again when that player joins (`KnowAgain`).
+- The game reads World.bin at its main menu, and Continue loads that from memory. `FileRecovery.Write` refuses if the file isn't the one that
+  was read last. So after World.bin was replaced, `SaveService.TryReadWorldAsync` has to run again on the same object; then it loads and saves.
+  It sets `_worldReadFailed` only at its end: set to 1 before the call, 0 means that it was read.
+- `FileRecovery.Read`: a World.bin that can be decoded always wins over `.recovery`. One whose `Version` is above `StorageSettings.SaveVersion`
+  counts as one that can't, and the game puts the newest older state in its place.
+- NTFS keeps the order of renames only within one volume, and flushing a file doesn't make a later rename durable. The game (with the mod's
+  copies) and the saves can be on two drives: after a power cut either can be further on. So never delete a leftover before its bytes are
+  found somewhere else (`Restore.Settle`, `WorldCopies.Complete`).
+- `MenuScreen._checkingSaves` = 1 blocks Continue, New Game and New Game+, but not a "replace save?" that is open already.
+- Steam Cloud has only `Game/World.bin`, `Game/Global.ns.json`, `Game/NewGamePlus.bin` and `Platform/Achievements.u.json` (from its log): down at
+  the start of the game, up when it has ended. `.recovery` and the players' files of the mod aren't among them.
 
 ## Scrambled names
 - `global-metadata.dat` is encrypted (Cpp2IL can't read it) and most method names and some class names are scrambled

@@ -84,7 +84,11 @@ internal static class Log
     public static void Error(string text, Exception e) { lock (Errors) Errors.Add($"{text}: {e.Message}"); }
 }
 
-internal struct Vec3(float x, float y, float z) { public float X = x, Y = y, Z = z; }
+internal struct Vec3(float x, float y, float z)
+{
+    public float X = x, Y = y, Z = z;
+    public readonly float DistanceTo(Vec3 o) => MathF.Sqrt((X - o.X) * (X - o.X) + (Y - o.Y) * (Y - o.Y) + (Z - o.Z) * (Z - o.Z));
+}
 internal struct Quat(float x, float y, float z, float w) { public float X = x, Y = y, Z = z, W = w; }
 internal static class Mod { public const string Version = "linkcheck", VersionAndHome = "linkcheck (home)"; }
 internal static class Chat { public static string Trim(string text, int most) => text; public static string Clean(string text) => text; }

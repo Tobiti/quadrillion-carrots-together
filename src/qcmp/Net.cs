@@ -28,6 +28,7 @@ internal struct PlayerState
     public float Yaw, Pitch;
     public byte Flags; // bit0 in gameplay, bit1 crouched, bit2 sprinting, bit3 using tool, bit4 airborne (Mod.StateFlags)
     public byte Tool;  // selected ToolType, 255 = none
+    public byte Work;  // does it run, and how often did it hit (ToolWork)
 }
 
 internal sealed class Peer
@@ -51,6 +52,7 @@ internal sealed class Peer
     public string? PlayerId;          // whose inventory is its own (Players.cs)
     public readonly Dictionary<string, byte[]> Shared = []; // what it was told the others have (CarryOn.cs)
     public bool SharesLoot;           // host side: it asked for the boss's shared carrots (Loot.cs)
+    public ulong ToldLobby;           // host side: the Steam lobby it was told that this game is in (Session.cs)
     public Bundle Bundle = new();     // host side: what goes to it at the end of this frame (Net._toHost is the client's)
 }
 
@@ -62,7 +64,7 @@ internal sealed class Net : IDisposable
 {
     /// <summary>Another number whenever the messages change: only games with the same one play together. This fork counts from 101.
     /// The original (17 in its 1.0.2) doesn't get that far, so that none of its versions, now or later, is taken for one of ours.</summary>
-    public const byte ProtocolVersion = 103;
+    public const byte ProtocolVersion = 104;
     public const int MaxClients = 16;
     /// <summary>Host: how many of them may play at once (max_players, without the host).</summary>
     public static int ClientLimit = MaxClients;
@@ -554,8 +556,6 @@ internal sealed class Net : IDisposable
         return null;
     }
 
-    public bool Has(ulong ep) => PeerAt(ep) != null;
-
     /// <summary>Host: a place that is kept goes to someone else only if there is no other, and first that of whoever is away longest.</summary>
     private byte? FreeId()
     {
@@ -952,11 +952,11 @@ internal sealed class Net : IDisposable
 
     private long _lastKnockMs;
 
-    public void SendLocalState(Vec3 pos, float yaw, float pitch, byte flags, byte tool = 255)
+    public void SendLocalState(Vec3 pos, float yaw, float pitch, byte flags, byte tool = 255, byte work = 0)
     {
         if (!Connected || Away && NowMs - _lastKnockMs < 500) return; // away: only so that the host hears us once it can
         _lastKnockMs = NowMs;
-        var s = new PlayerState { Id = MyId, Seq = ++_seq, Pos = pos, Yaw = yaw, Pitch = pitch, Flags = flags, Tool = tool };
+        var s = new PlayerState { Id = MyId, Seq = ++_seq, Pos = pos, Yaw = yaw, Pitch = pitch, Flags = flags, Tool = tool, Work = work };
         var data = Build(MsgType.State, w => WriteState(w, s));
         if (IsHost) Broadcast(data, except: null);
         else Send(_hostEp, data);
@@ -988,14 +988,14 @@ internal sealed class Net : IDisposable
         w.Write(s.Id); w.Write(s.Seq);
         w.WriteVec(s.Pos);
         w.Write((short)(int)MathF.Round(s.Yaw / AngleStep)); w.Write((short)(int)MathF.Round(s.Pitch / AngleStep)); // -180 to 180
-        w.Write(s.Flags); w.Write(s.Tool);
+        w.Write(s.Flags); w.Write(s.Tool); w.Write(s.Work);
     }
 
     private static PlayerState ReadState(BinaryReader r) => new()
     {
         Id = r.ReadByte(), Seq = r.ReadUInt16(),
         Pos = r.ReadVec(),
-        Yaw = r.ReadInt16() * AngleStep, Pitch = r.ReadInt16() * AngleStep, Flags = r.ReadByte(), Tool = r.ReadByte(),
+        Yaw = r.ReadInt16() * AngleStep, Pitch = r.ReadInt16() * AngleStep, Flags = r.ReadByte(), Tool = r.ReadByte(), Work = r.ReadByte(),
     };
 
     public void Dispose()

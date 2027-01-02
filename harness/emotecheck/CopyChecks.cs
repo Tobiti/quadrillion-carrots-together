@@ -86,9 +86,10 @@ internal static class CopyChecks
         var copies = "";
         void Fresh() => copies = Path.Combine(dir, "copies " + ++no); // not there yet
         string[] There() => Directory.Exists(copies) ? [.. Directory.GetFileSystemEntries(copies).Select(p => Path.GetFileName(p)!).Order()] : [];
-        bool Holds(string name, byte[] w, byte[]? p) => File.ReadAllBytes(Path.Combine(copies, name, "World.bin")).SequenceEqual(w)
+        // Read as the mod does: a copy that has its name is still written through to the disk for a moment.
+        bool Holds(string name, byte[] w, byte[]? p) => WorldCopies.ReadAll(Path.Combine(copies, name, "World.bin")).SequenceEqual(w)
             && Directory.GetFileSystemEntries(Path.Combine(copies, name)).Length == (p == null ? 1 : 2)
-            && (p == null || File.ReadAllBytes(Path.Combine(copies, name, Path.GetFileName(players))).SequenceEqual(p));
+            && (p == null || WorldCopies.ReadAll(Path.Combine(copies, name, Path.GetFileName(players))).SequenceEqual(p));
         void Saved(Guid run, double at, bool others)
         {
             File.WriteAllBytes(world, World(run, at));
@@ -103,6 +104,9 @@ internal static class CopyChecks
         Saved(Run1, 100.25, others: false);
         check(Make(t) == "made 2027-01-31_20-15-00" && There() is ["2027-01-31_20-15-00"] && Holds(There()[0], World(Run1, 100.25), null), "a world nobody else was in: World.bin alone");
         check(Make(t.AddHours(1)) == "same as 2027-01-31_20-15-00" && There().Length == 1, "nothing saved since then: no second copy");
+        File.WriteAllBytes(world, World(Run1, 100.25, "carots"));
+        check(Make(t.AddHours(1)) == "same as 2027-01-31_20-15-00" && There().Length == 1, "nor if the game wrote the same save anew, as it does when it loads one");
+        File.WriteAllBytes(world, World(Run1, 100.25));
         var wrong = Directory.CreateDirectory(Path.Combine(copies, "2099-01-01_00-00-00")).FullName;
         File.WriteAllText(Path.Combine(wrong, "World.bin"), "made while the clock was wrong");
         check(Make(t.AddHours(2)) == "same as 2027-01-31_20-15-00" && There().Length == 2, "nor with one from 2099 beside it");

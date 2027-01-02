@@ -20,6 +20,8 @@
     <Compile Include="../../src/qcmp/Messages.cs" />
     <Compile Include="../../src/qcmp/Door.cs" />
     <Compile Include="../../src/qcmp/Poses.cs" />
+    <Compile Include="../../src/qcmp/ShotPath.cs" />
+    <Compile Include="../../src/qcmp/ThrowPath.cs" />
     <Compile Include="../../src/qcmp/CarrotView.cs" />
   </ItemGroup>
 </Project>

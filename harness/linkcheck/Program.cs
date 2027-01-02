@@ -161,6 +161,8 @@ VersionChecks.Run(Check);
 HoldChecks.Run(Check);
 BundleChecks.Run(Check);
 PoseChecks.Run(Check);
+ShotChecks.Run(Check);
+ThrowChecks.Run(Check);
 CarrotChecks.Run(Check);
 
 // UDP over this PC's own network, where a thread of its own does the sending.

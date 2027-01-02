@@ -113,7 +113,10 @@ def check(files: dict[str, str]) -> tuple[list[str], list[str]]:
         return all_methods[name] + "".join(with_calls(n, seen) for n in called if n not in seen)
 
     table = re.search(r"\bForgetting =\s*\[(.*?)\];", "\n".join(codes.values()), re.S)
-    forgets = [(re.sub(r"\bWhen\.", "", when), with_calls(name, set())) for when, name in re.findall(r"\((When\.[\w.| ]+), (\w+)\)", table[1])]
+    entries = re.findall(r"\((When\.[\w.| ]+), ([\w.]+)\)", table[1])
+    if len(entries) != len(re.findall(r"\(\s*When\b", table[1])):
+        return ["the check itself is broken: it can't read all of the table in Forget.cs"], []
+    forgets = [(re.sub(r"\bWhen\.", "", when), with_calls(name, set())) for when, name in entries if "." not in name]  # another class forgets its own
     wrong, said = [], []
     for f, code in codes.items():
         for begin, end, typ, names in fields(code):

@@ -29,6 +29,8 @@ internal static class Guard
     private const float MaxCoordinate = 1e9f;
     /// <summary>Metres. A blast digs up all it reaches.</summary>
     private const float MaxBlast = 100;
+    /// <summary>Metres per second. A grenade starts with 30 at most.</summary>
+    private const float MaxSpeed = 1000;
     /// <summary>Bytes. As big as the reliable link makes its packets: that goes over the internet and Steam's relays in one piece.</summary>
     public const int MaxBundle = 1150;
 
@@ -122,6 +124,7 @@ internal static class Guard
                 case Part.Bits: Skip(BitOperations.PopCount(Byte()) * 8); break;
                 case Part.Level: Need(Int() is > 0 and <= 10_000); break;
                 case Part.Blast: Need(Number() is >= 0 and <= MaxBlast); break;
+                case Part.Speed: for (int n = 3; n > 0 && !Bad; n--) Need(MathF.Abs(Number()) <= MaxSpeed); break;
                 case Part.Damage: Need(Take(4) is { Length: 4 } s && BinaryPrimitives.ReadSingleLittleEndian(s) >= 0); break; // infinite: gone for good
                 case Part.NotNegative: Need(Number() >= 0); break;
                 case Part.Positive: Need(Number() > 0); break;

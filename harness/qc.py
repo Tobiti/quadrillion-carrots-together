@@ -28,6 +28,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -294,7 +295,7 @@ def say_heard(pid: int) -> None:
         pass  # it hangs or is gone already
 
 
-CANT_COME = {"LooseKeyTaken"}  # this version of the game has no loose keys
+CANT_COME = {"LooseKeyTaken", "Lobby"}  # this version of the game has no loose keys; only games that play over Steam say it, with two accounts
 
 
 def never_came(log: str) -> list[str]:
@@ -387,13 +388,14 @@ def _close_games(both: bool) -> None:
 
 
 class Ctl:
-    """Client for the mod's JSON control port."""
+    """Client for the mod's JSON control port. Several threads may ask: one after the other, or each would get another's answer."""
 
     def __init__(self, port: int, timeout: float = 10.0):
         self.port = port
         self.timeout = timeout
         self.sock: socket.socket | None = None
         self.buf = b""
+        self.asking = threading.Lock()
 
     def connect(self, wait: float = 120.0) -> "Ctl":
         deadline = time.time() + wait
@@ -409,13 +411,14 @@ class Ctl:
     def call(self, cmd: str, **kw) -> dict:
         assert self.sock
         kw["cmd"] = cmd
-        self.sock.sendall((json.dumps(kw) + "\n").encode())
-        while b"\n" not in self.buf:
-            chunk = self.sock.recv(65536)
-            if not chunk:
-                raise ConnectionError("control connection closed")
-            self.buf += chunk
-        line, self.buf = self.buf.split(b"\n", 1)
+        with self.asking:
+            self.sock.sendall((json.dumps(kw) + "\n").encode())
+            while b"\n" not in self.buf:
+                chunk = self.sock.recv(65536)
+                if not chunk:
+                    raise ConnectionError("control connection closed")
+                self.buf += chunk
+            line, self.buf = self.buf.split(b"\n", 1)
         return json.loads(line)
 
     def wait_for(self, pred, what: str, timeout: float = 60.0, interval: float = 0.2) -> dict:
@@ -521,22 +524,22 @@ def _common_lock_path() -> str:
 # they can have without one: as_started in tests.py. "two": a host and a client. "one": one big window. "three": three small ones.
 # The longest first, so that two groups end together (groups.Rest); but those that start a game on the way not at the very beginning.
 SHARED = {
-    "two": ["carrotcheck", "takenonce", "alone", "inventory", "boss", "bossloot", "settlebig", "copies", "bossjoin", "soldonce", "lastpickup",
+    "two": ["alltools", "drones", "carrotcheck", "takenonce", "alone", "inventory", "boss", "bossloot", "settlebig", "copies", "bossjoin", "soldonce", "lastpickup",
             "presence", "tweaks", "economy", "hatch", "world", "explosion",  # SAME_WORLD
-            "paytwice", "emotes", "update", "door", "propeller", "interactables", "worlds", "race", "robotrest", "handover", "robots",
-            "friendhosts", "objectives", "ipjoin", "reconnect", "hold", "bigjoin", "robotcollect", "boxonce", "pausemenu", "creaturesfar", "join",
-            "boxjoin", "avatar", "emotepad", "boxes", "robotbox", "tool", "robotcarry", "flight", "drops", "buysellpoint", "fieldsettle",
-            "toughness", "creatures", "elevator", "chat", "pad", "beacon", "expansion", "purchases", "carrots", "badnet", "pause",
+            "paytwice", "emotes", "update", "door", "contest", "propeller", "interactables", "worlds", "race", "robotrest", "handover", "robots",
+            "friendhosts", "tally", "restore", "objectives", "ipjoin", "reconnect", "hold", "grenades", "boomerangs", "airstrike", "bigjoin", "robotcollect", "boxonce", "pausemenu", "creaturesfar", "join",
+            "boxjoin", "map", "avatar", "toolfx", "emotepad", "boxes", "robotbox", "tool", "robotcarry", "flight", "drops", "buysellpoint", "fieldsettle",
+            "toughness", "creatures", "elevator", "chat", "pad", "beacon", "pings", "expansion", "purchases", "carrots", "badnet", "pause",
             "elevatorjoin", "blastpickup", "popup"],
     "one": ["menu", "ownbody", "lang"],  # menu needs a save that is still empty
-    "three": ["looks", "trio", "lever", "holdthree", "carryon"],  # looks: dressed as they started
+    "three": ["looks", "trio", "lever", "holdthree", "toolcrowd", "carryon"],  # looks: dressed as they started
 }
 # One after the other in the same world: they leave nothing that bothers the next of them, and don't mind what was there before. Any other
 # test gets a fresh one, and so does each of these after one that failed.
 SAME_WORLD = ["presence", "tweaks", "economy", "hatch", "world", "explosion"]
-# These have their own: a role that there isn't or that turns the mod off, names that the mod doesn't find, and mods, which are only read when
-# the game starts.
-OWN_LAUNCH_TESTS = ["safety", "parts", "mods", "modemotes", "content"]
+# These have their own: a role that there isn't or that turns the mod off, names that the mod doesn't find, mods, which are only read when
+# the game starts, and other sizes of the window (drawn).
+OWN_LAUNCH_TESTS = ["safety", "parts", "mods", "modemotes", "content", "drawn"]
 OFFLINE_TESTS = ["install", "setup", "setupover", "setupgame"]  # no game at all
 GAME_TESTS = OWN_LAUNCH_TESTS + SHARED["two"] + SHARED["one"] + SHARED["three"]
 

@@ -204,10 +204,12 @@ internal static unsafe partial class Sync
     /// <summary>The fields in the order of ByField.</summary>
     private static List<nint> WorldFields(nint world) => Il2Cpp.ListItems(*(nint*)(world + _wsFieldsOff));
 
-    /// <summary>This player's inventory as the others are told it: with the carrots that are being sold but not paid yet.</summary>
+    /// <summary>This player's inventory as the others are told it: with the carrots that are being sold but not paid yet, and with what
+    /// their drones have collected and not put down yet.</summary>
     private static PlayerInv? CaptureWithSales()
     {
         var p = CaptureInv();
+        if (p != null && CargoOfDrones() is { } cargo) p = p.WithAllOf(cargo);
         var world = Il2Cpp.Invoke(_gameGetWorld, 0);
         if (p == null || world == 0 || DictEntries(*(nint*)(world + _wsSalesOff)) is not { Count: > 0 } sales) return p;
         var fields = WorldFields(world).Select(SaveId).ToList();
@@ -729,8 +731,8 @@ internal static unsafe partial class Sync
             w.WriteString("player_id", PlayerId);
             w.WriteString("source", InvSource);
             w.WriteNumber("local_rev", _invRev);
-            w.WriteNumber("selling", (CaptureWithSales()?.Carrots ?? 0) - (cur?.Carrots ?? 0));
         }
+        w.WriteNumber("selling", (CaptureWithSales()?.Carrots ?? 0) - (cur?.Carrots ?? 0));
         w.WriteEndObject();
     }
 

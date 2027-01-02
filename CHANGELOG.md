@@ -1,5 +1,53 @@
 # Changelog
 
+## 1.0.2.6 (2027-01-02)
+
+**Everyone needs this version.** It doesn't play together with older ones.
+
+- New: a harvest contest. The host starts it on the Multiplayer screen, for 3, 5 or 10 minutes, as soon as a friend is there. After a
+  countdown everyone sees the time left and the ranking at the right edge of the screen, and at the end who got the most carrots out
+  of the ground. Whoever joins later takes part from zero, whoever leaves stays in the ranking. It's only for fun: there are no prizes.
+- New: **This evening** on the Multiplayer screen shows what each of you did since the session began: carrots pulled out, collected and blown
+  up, coins from sales, mandragoras, emotes, the way walked, and what the robots did. Whoever leads in something gets a title for it.
+  Everybody has a mark in their colour with the first letter of their name, here, in the contest and where you point at something.
+  Who leaves and comes back goes on counting, and the page stays until the next session, also at the main menu.
+- New: your friends are on the game's map, each with an arrow in their colour that shows where they look, and their name, which stands
+  where it covers nobody else. Your own mark says that it is you. As with everything on the map, you see them on the layer they are in:
+  the surface, the cave or the island.
+- New: point at a place. Press the middle mouse button, and for 8 seconds everyone sees a mark in your colour where you looked, with your
+  name and how far it is, through walls and from afar, and on the map. If several of you point at the same place, you see all their
+  names, one above the other. Change the key in the game's Settings, at the bottom of the Controls
+  tab, or with `ping_key` in qcmp.ini. With a controller choose **Point here** on the emote wheel.
+- New: you see and hear your friends fire the grenade launcher, and their grenades fly through the air until they go off. Before, there
+  was only the explosion.
+- New: you hear and see what your friends do with their tools. The fork and the rake hit the ground with a thud and a puff of dust, the
+  vacuum hums and whirls, and the carrots fly to whoever takes them. It comes from where they are, quieter with the distance and always
+  quieter than your own tool. The game's volume settings go for it, too.
+- New: **Copies of your world**, in the main menu under Multiplayer. Choose one of the copies that the mod made: you see when
+  it was made and how long had been played, beside the world you have now, and with one more press it is your world again. The world you
+  had is copied first and is on the list too, so you can go back to it. Your friends keep what they have collected since. Before, you
+  had to close the game and copy the files yourself.
+- New: you see your friends' boomerangs fly, bounce off walls and come back, and their hand is empty meanwhile. The plane of an air
+  strike flies over for everyone, with its engine and its falling bombs.
+- When the host's Steam loses its connection for a while, everyone played on, but new friends didn't find the game any more and
+  invitations led nowhere. Now the host's game goes back into its Steam lobby by itself, or makes a new one and the friends come along.
+  Who is in the game notices nothing. An invitation from before leads to the friend's present game, if Steam says whose it was.
+- Who tries to join while Steam has lost the host for a moment is told so, rather than that the game has ended.
+- A host who can't be reached counts as gone a minute later than before. So friends still come back by themselves if the host's PC slept or
+  had no internet for up to about three minutes.
+- Fixed: hosting or joining that was cancelled before Steam had answered could leave you in a Steam lobby that nobody plays in.
+- Fixed: an invitation to another game that you accepted while yours was still looking for a host it couldn't reach was ignored.
+- Friends who play together are one line in the list of games to join, not one for each of them.
+- The drones of the air strike's ultimate (Cleanup Crew) are shared: everybody sees them, and what they collect is there once. Before,
+  carrots that a friend's drones had collected came back and could be collected again, and if somebody joined while the host's drones
+  flew, what those carried was there twice.
+- Fixed: a carrot that was still flying or rolling when a player raked it ended up in different places for different players, and that
+  player couldn't sell it. The same if two players raked the same carrot at once.
+- Fixed: if boxes lay on a heap, whoever joined could have two of them mixed up, each with the carrots of the other.
+- Fixed: if the power went at the wrong moment while you took back a world that a friend had gone on hosting, and the game and your saves are
+  on different drives, the copy of the world that was replaced could stay unfinished, and the mod deleted it the next time. Now it gets
+  finished when the game starts, and nothing there is ever deleted.
+
 ## 1.0.2.5 (2027-01-01)
 
 **Everyone needs this version.** It doesn't play together with older ones.

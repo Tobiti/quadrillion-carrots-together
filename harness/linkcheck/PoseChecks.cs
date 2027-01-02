@@ -88,16 +88,16 @@ internal static class PoseChecks
         bool place = true;
         foreach (var (yaw, pitch) in new[] { (0f, 0f), (90, -89.9f), (179.99f, 89.9f), (-180, 12.34f), (359.5f, -45), (725.25f, 1), (-1000.5f, -1) })
         {
-            s.EachFrame = g => { if (!g.IsHost && g.MyId == 1) g.SendLocalState(Somewhere, yaw, pitch, 5, 7); };
+            s.EachFrame = g => { if (!g.IsHost && g.MyId == 1) g.SendLocalState(Somewhere, yaw, pitch, 5, 7, 201); };
             s.Run(100);
             foreach (var g in new[] { s.Games[0], s.Games[2] })
             {
                 var last = g.Peers[1].Last;
                 seen = Math.Max(seen, Math.Max(MathF.Abs(MathF.IEEERemainder(last.Yaw - yaw, 360)), MathF.Abs(last.Pitch - pitch)));
-                place &= Same(last.Pos, Somewhere) && last is { Flags: 5, Tool: 7 };
+                place &= Same(last.Pos, Somewhere) && last is { Flags: 5, Tool: 7, Work: 201 };
             }
         }
-        check(place && seen < 0.01f, $"where a player is and looks reaches the host and the others, at most {seen:F4} degrees off");
+        check(place && seen < 0.01f, $"where a player is and looks, and what their tool does, reaches the host and the others, at most {seen:F4} degrees off");
 
         // The number that tells an old packet from a new one starts again at 0 after an hour.
         bool still = true;
