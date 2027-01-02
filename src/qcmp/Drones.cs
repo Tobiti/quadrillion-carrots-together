@@ -148,7 +148,7 @@ internal static unsafe partial class Sync
 
     private static readonly Dictionary<(byte by, int no), ShownDrone> ShownDrones = new();
     private const int MaxDronesShown = 40; // of one player: four strikes of ten bombs
-    private const float DroneGoneAfter = 1.5f; // seconds without a word: it flew away, or its player left
+    private const float DroneGoneAfter = 1.5f; // seconds without a word: its player left, or has a bad connection
     private static float _nextDroneStream;
     private static nint _airStrikeUltimateClass, _droneInstantiate, _rigidbody, _collider, _colliderSetEnabled;
     private static int _dronePrefabOff;
@@ -169,8 +169,10 @@ internal static unsafe partial class Sync
     {
         if (OwnDrones.Count + ShownDrones.Count == 0) return; // as good as always
         float now = Unity.RealTime;
+        bool flew = OwnDrones.Count > 0;
         LetGoneDronesGo();
-        if (OwnDrones.Count > 0 && now >= _nextDroneStream && _net != null && InHostsWorld)
+        // All of them in one packet: what isn't in it flew away. And once more when there is none left.
+        if (flew && (now >= _nextDroneStream || OwnDrones.Count == 0) && _net != null && InHostsWorld)
         {
             _nextDroneStream = now + 0.1f;
             var outgoing = new List<(int no, Vec3 at, Quat turn)>();
@@ -179,8 +181,7 @@ internal static unsafe partial class Sync
                 var t = Unity.ComponentTransform(Il2Cpp.Target(handle));
                 outgoing.Add((no, Unity.GetPosition(t), Unity.GetRotation(t)));
             }
-            foreach (var packet in Poses.Packets((byte)StreamKind.Drones, outgoing, MaxDronesShown, static (d, w) => { w.Write(d.no); Poses.Write(w, d.at, d.turn); }))
-                _net.SendStream(packet);
+            _net.SendStream(Poses.Packet((byte)StreamKind.Drones, outgoing, 0, outgoing.Count, static (d, w) => { w.Write(d.no); Poses.Write(w, d.at, d.turn); }));
         }
 
         foreach (var (key, d) in ShownDrones) // removing the current one while walking is allowed
@@ -195,7 +196,8 @@ internal static unsafe partial class Sync
 
     private static void OnDroneStream(byte origin, BinaryReader r)
     {
-        for (int n = r.ReadUInt16(); n > 0; n--)
+        int all = r.ReadUInt16();
+        for (int n = all; n > 0; n--)
         {
             int no = r.ReadInt32();
             var (at, turn) = Poses.Read(r);
@@ -206,6 +208,8 @@ internal static unsafe partial class Sync
             }
             (d.Target, d.Turn, d.HeardAt) = (at, turn, Unity.RealTime);
         }
+        float since = Unity.RealTime - (all == 0 ? 0 : 0.15f); // one packet may have overtaken another
+        foreach (var (key, d) in ShownDrones) if (key.by == origin && d.HeardAt < since) { HideDrone(d); ShownDrones.Remove(key); }
     }
 
     /// <summary>A copy of the game's drone, with its sound and its mark on the map. It does nothing: nobody has given it a DroneManager.</summary>

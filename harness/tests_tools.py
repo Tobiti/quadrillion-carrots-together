@@ -217,34 +217,41 @@ def test_drones(keep: bool = False) -> bool:
             ctl.call("equip", tool=AIR_STRIKE)
         ok &= _upgrade(h, c, "AirStrikeUpgrades/", ultimate=True)
 
-        def strike(ctl, at) -> bool:
-            """Until this player's drones fly with something in them."""
-            _stand_at(ctl, AIR_STRIKE, at, home, upgraded=True)
-            time.sleep(2)
-            pad, end = Pad(ctl), time.time() + 75
-            while time.time() < end and not _drones(ctl)[0]:
+        def strike(ctl, places) -> bool:
+            """Until this player's drones fly with something in them. Under a tree or a rock the game calls no plane: then at the next place."""
+            called = lambda: ctl.call("throws")["planes_sent"]
+            pad, was = Pad(ctl), called()
+            for at in places:
+                _stand_at(ctl, AIR_STRIKE, at, home, upgraded=True)
+                time.sleep(2)
                 pad.look_at(at)
-                pad.dig(lambda: _drones(ctl)[0], 6)
+                pad.dig(lambda: called() > was, 8)
+                if called() > was:
+                    break
+                _log(f"no plane comes to {[round(v, 1) for v in at]}: another place")
             pad.let_go()
-            return bool(_wait(lambda: any(d["carrots"] for d in _drones(ctl)[0]), 15, 0.1))
+            return bool(_wait(lambda: any(d["carrots"] for d in _drones(ctl)[0]), 20, 0.1))
 
         def watch(what: str, *pairs) -> bool:
             """Until they have flown away: how the others see them."""
-            most, shown, off = {}, {}, []
+            looks, off = {owner: [] for owner, _ in pairs}, []
             end = time.time() + 45
             while time.time() < end:
                 flying = 0
                 for owner, other in pairs:
                     own, theirs = _drones(owner)[0], _drones(other)[1]
                     flying += len(own)
-                    most[owner], shown[owner] = max(most.get(owner, 0), len(own)), max(shown.get(owner, 0), len(theirs))
+                    looks[owner].append((time.time(), len(own), len(theirs)))
                     if own:
                         off += [min(_dist(d["pos"], o["pos"]) for o in own) for d in theirs]
                 if not flying:
                     break
                 time.sleep(0.1)
             off = sorted(off)[len(off) // 2] if off else 999
-            good = _check(most == shown and all(most.values()), f"{what}: {list(most.values())} drones, the other sees {list(shown.values())}")
+            # One after the other they fly away, and the other one sees that a moment later.
+            wrong = [(own, theirs) for seen in looks.values() for at, own, theirs in seen[3:] if not own <= theirs <= max(n for t, n, _ in seen if at - 0.6 < t <= at)]
+            most = [max(own for _, own, _ in seen) for seen in looks.values()]
+            good = _check(all(most) and len(wrong) < 3, f"{what}: {most} drones at last, and the other sees as many" + (f", but {wrong}" if wrong else ""))
             good &= _check(off < 5, f"{what}: where they are, give or take {off:.1f} m")  # they fly 20 m/s, and the two games are asked one after the other
             return good & _check(bool(_wait(lambda: not any(any(_drones(x)) for x in (h, c)), 10)), f"{what}: and they are gone for both")
 
@@ -252,14 +259,16 @@ def test_drones(keep: bool = False) -> bool:
             was, boxes = _put_right(h, c), set(_boxes(h))
             took = lambda: sum(ctl.call("entities", timeout_ms=15000)["drone_carrots"] for ctl in (h, c))
             before, did = took(), {}
-            places = {ctl: (next(patches), next(patches))[0] for ctl in owners}  # not so near that they take each other's
+            places = {ctl: [next(patches) for _ in range(4)] for ctl in owners}
             _side_by_side(*(lambda ctl=ctl: did.update({ctl: strike(ctl, places[ctl])}) for ctl in owners))
             if not _check(all(did.values()), f"{what} drones collect carrots"):
                 ok = False
                 continue
             if owners == (c,):  # the host's world has them nowhere else: if the friend is gone now, they are in the bag it keeps
                 kept = lambda: [sum(_bag(p).values()) for p in h.call("players")["players"].values()]
-                ok &= _check(bool(_wait(lambda: max(kept(), default=0) > _inv(c)["carrots"], 5, 0.1)), "the host counts what they carry as the friend's")
+                looks = []
+                _wait(lambda: looks.append((kept(), _inv(c)["carrots"], sum(d["carrots"] for d in _drones(c)[0]))) or max(looks[-1][0], default=0) > looks[-1][1], 5, 0.1)
+                ok &= _check(max(looks[-1][0], default=0) > looks[-1][1], f"the host counts what they carry as the friend's (kept there, in the bag, in the drones: {looks[:3]} ... {looks[-1]})")
             i = owners == (h,)
             winshot.capture_png(winshot.main_window((hp, cp)[i].pid), str(qc.RUNS / ("host", "client")[i] / "drones.png"))
             ok &= watch(what, *((ctl, c if ctl is h else h) for ctl in owners))
@@ -270,7 +279,7 @@ def test_drones(keep: bool = False) -> bool:
         # Somebody joins: the save they get has a box for what each drone carries, and the drones put down theirs later.
         _kill_proc(cp)
         boxes = set(_boxes(h))
-        if _check(strike(h, next(patches)), "the host's drones collect carrots again"):
+        if _check(strike(h, patches), "the host's drones collect carrots again"):
             cp, c = _begin_client()
             left_out = c.call("entities", timeout_ms=15000).get("drone_boxes_left_out", 0)
             c.wait_for(_joined, "client joined", timeout=240)
@@ -286,7 +295,7 @@ def test_drones(keep: bool = False) -> bool:
             cp, c = _start_client()
 
         # The friend goes while theirs fly. What those had is in the host's world or in the bag that it keeps for the friend, not in both.
-        if _check(strike(c, next(patches)), "the friend's drones collect carrots again"):
+        if _check(strike(c, patches), "the friend's drones collect carrots again"):
             time.sleep(0.6)  # the bag is told four times a second
             _kill_proc(cp)
             _all_landed(h)

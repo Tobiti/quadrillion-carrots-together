@@ -112,15 +112,16 @@ internal static class Poses
     /// <summary>Stream packets with all of them, so many in one that it fits into a bundle.</summary>
     public static IEnumerable<byte[]> Packets<T>(byte stream, List<T> poses, int most, Action<T, BinaryWriter> write)
     {
-        for (int start = 0; start < poses.Count; start += most)
-        {
-            var ms = new MemoryStream();
-            using var w = new BinaryWriter(ms);
-            w.Write(stream);
-            int count = Math.Min(most, poses.Count - start);
-            w.Write((ushort)count);
-            for (int i = start; i < start + count; i++) write(poses[i], w);
-            yield return ms.ToArray();
-        }
+        for (int start = 0; start < poses.Count; start += most) yield return Packet(stream, poses, start, Math.Min(most, poses.Count - start), write);
+    }
+
+    public static byte[] Packet<T>(byte stream, List<T> poses, int start, int count, Action<T, BinaryWriter> write)
+    {
+        var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        w.Write(stream);
+        w.Write((ushort)count);
+        for (int i = start; i < start + count; i++) write(poses[i], w);
+        return ms.ToArray();
     }
 }
