@@ -39,6 +39,9 @@
   flew, what those carried was there twice.
 - Fixed: a carrot that was still flying or rolling when a player raked it ended up in different places for different players, and that
   player couldn't sell it. The same if two players raked the same carrot at once.
+- Fixed: if the power went at the wrong moment while you took back a world that a friend had gone on hosting, and the game and your saves are
+  on different drives, the copy of the world that was replaced could stay unfinished, and the mod deleted it the next time. Now it gets
+  finished when the game starts, and nothing there is ever deleted.
 
 ## 1.0.2.5 (2027-01-01)
 
