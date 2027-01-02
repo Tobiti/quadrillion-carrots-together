@@ -190,11 +190,18 @@ def as_started(ctl, role: str, port: int = 0, host: str = "127.0.0.1", **more) -
     ctl.call("mp_start", role=role, port=port or qc.PORT, host=host, **more)
 
 
+def _joining(ctl) -> bool:
+    """It has asked for the host's world and isn't there yet."""
+    net = ctl.call("state").get("net") or {}
+    return bool(net.get("connected")) and net.get("join", {}).get("status") in ("requested", "receiving", "loading")
+
+
 def _shared_reset():
     """Both copies at the main menu as if just started, one hosting and the other its client, which doesn't join on its own: whatever
     the test before did with the session."""
     hp, cp, h, c = shared_games()
     _tune(c, auto_join=False)
+    _wait(lambda: not _joining(c), 30)  # from the main menu it would still go into the host's world
     _side_by_side(lambda: _clean(h, "host"), lambda: _clean(c, "client"))
     for ctl, role in ((h, "host"), (c, "client")):
         s = ctl.call("state")
