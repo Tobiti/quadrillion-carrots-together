@@ -166,7 +166,8 @@ The mod gives each test game a controller of its own for that (`{"cmd":"pad"}`, 
 `python harness/padplay.py MINUTES SEED` has three players play by controller only and compares their worlds after every round, as
 `harness/soak.py` does for players who do far more, but by commands.
 `dotnet run -c Release --project harness/emotecheck` checks their messages and thousands of cut-off gifts without the game,
-the emotes that mods bring, where a mark is on the screen and which of them count (`PingMark.cs`), that files of older versions (`OldFiles.cs`) keep everyone's inventory and settings, the copies of the
+the emotes that mods bring, where a mark is on the screen and which of them count (`PingMark.cs`), the pictures that the mod draws itself and that no name on
+the map covers another one (`Pictures.cs`; with `UI_PICTURES=FOLDER` the pictures are written there), that files of older versions (`OldFiles.cs`) keep everyone's inventory and settings, the copies of the
 host's world (`WorldCopies.cs`): which ones stay, and saves, full disks and crashes in the middle of one; that one is taken back
 (`Restore.cs`) whole or not at all, whichever step fails (`QC_WORLDS=FOLDER` does it with the real worlds in there too); which friends' worlds can be
 gone on with (`FriendWorlds.cs`); and that nothing personal is
@@ -186,6 +187,8 @@ game forget some carrots and measures how long that lasts.
 `dotnet run -c Release --project harness/tallycheck` checks the page "This evening" without the game (`TallyBook.cs`): adding up, also for who
 comes back, titles, broken messages, and how 17 players fit in every language. `test tally` has both players pull out, blow up and sell known
 numbers, compares both pages, and takes pictures of them (`runs/tally`).
+`test drawn` takes pictures of this page and the one with the copies at 1280 x 800, 21:9 and 16:9 (`runs/drawn`), and goes through the list of
+copies by controller. `panel_plain` in the state says whether `MenuDrawn.cs` gave up: then pages are text and buttons only.
 `harness\modcheck\check.cmd <dotnet.exe>` checks the mod loader without the game.
 `python harness/forgetcheck.py` looks for everything that `Sync` keeps from one frame to the next. What is forgotten when another world is
 loaded, a session starts or ends, or a join begins is one table, `Forget.cs`. A new list goes into a `Forget...` method of its file that is
