@@ -144,7 +144,9 @@ def test_toolfx(keep: bool = False) -> bool:
         was = _work(h, 1)
         seen = _watched(pads[1], VACUUM, h, 1, 3)
         now = _work(h, 1)
-        ok &= _check(any(w["runs"] for w in seen) and not any(w["hums"] or w["whirls"] or w["dust"] for w in seen) and now["sounds"] == was["sounds"], "nothing is heard or seen from there")
+        ok &= _check(any(w["runs"] for w in seen) and not any(w["hums"] or w["whirls"] or w["dust"] for w in seen) and now["sounds"] == was["sounds"],
+                     f"nothing is heard or seen from there: at {[w['metres'] for w in seen[::max(1, len(seen) // 8)]]} m, runs {sum(w['runs'] for w in seen)} of {len(seen)}, hums "
+                     f"{sum(w['hums'] for w in seen)}, whirls {sum(bool(w['whirls']) for w in seen)}, dust {sum(bool(w['dust']) for w in seen)}, sounds {was['sounds']} to {now['sounds']}")
         _stand(h, side, _facing(side, front), 15)
 
         # Without a connection for a moment: it doesn't hum on. And when it is back it does.
