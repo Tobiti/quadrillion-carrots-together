@@ -23,7 +23,7 @@ internal static unsafe class Unity
     private const string Core = "UnityEngine.CoreModule";
 
     private static nint _component_get_transform, _gameobject_get_transform, _transform_get_position,
-        _transform_set_position, _transform_get_rotation, _transform_set_rotation, _transform_set_localScale,
+        _transform_set_position, _transform_get_rotation, _transform_set_rotation, _transform_SetPositionAndRotation, _transform_set_localScale,
         _transform_set_localPosition, _transform_SetParent, _object_set_name, _object_Destroy, _gameobject_CreatePrimitive,
         _gameobject_GetComponent, _application_Quit,
         _scenemanager_GetActiveScene, _scene_GetNameInternal, _gameobject_SetActive,
@@ -58,6 +58,7 @@ internal static unsafe class Unity
         _transform_get_rotation = Il2Cpp.Method(transform, "get_rotation", 0);
         _transform_set_rotation = Il2Cpp.Method(transform, "set_rotation", 1);
         _transform_set_localScale = Il2Cpp.Method(transform, "set_localScale", 1);
+        _transform_SetPositionAndRotation = Il2Cpp.Method(transform, "SetPositionAndRotation", 2);
         _transform_set_localPosition = Il2Cpp.Method(transform, "set_localPosition", 1);
         _transform_SetParent = Il2Cpp.Method(transform, "SetParent", 2);
         _object_set_name = Il2Cpp.Method(obj, "set_name", 1);
@@ -98,6 +99,8 @@ internal static unsafe class Unity
     public static void SetLocalPosition(nint transform, Vec3 v) => Il2Cpp.Invoke(_transform_set_localPosition, transform, (nint)(&v));
     public static Quat GetRotation(nint transform) => Il2Cpp.UnboxValue<Quat>(Il2Cpp.Invoke(_transform_get_rotation, transform));
     public static void SetRotation(nint transform, Quat q) => Il2Cpp.Invoke(_transform_set_rotation, transform, (nint)(&q));
+    /// <summary>Both at once: for what moves every frame.</summary>
+    public static void Place(nint transform, Vec3 at, Quat turn) => Il2Cpp.Invoke(_transform_SetPositionAndRotation, transform, (nint)(&at), (nint)(&turn));
     public static void SetLocalScale(nint transform, Vec3 v) => Il2Cpp.Invoke(_transform_set_localScale, transform, (nint)(&v));
 
     public static void SetParent(nint transform, nint parent, bool worldPositionStays)

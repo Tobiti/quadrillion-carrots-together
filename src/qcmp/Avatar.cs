@@ -122,6 +122,7 @@ internal sealed unsafe partial class RemoteAvatar
         try { a.BuildTag(); }
         catch (Exception e) { _tagBroken = true; Log.Error("avatar name tag (names hidden)", e); }
         MapMarks.Add(id, a.Object);
+        Menu.DrawPinAhead(id);
         Log.Info($"spawned avatar for player {id}");
         return a;
     }
@@ -496,8 +497,7 @@ internal sealed unsafe partial class RemoteAvatar
         bool airborne = (f & Mod.StateFlags.Airborne) != 0;
         if (_layer == 0 && !_figure && _scale == 1) Unity.SetLocalScale(_root, new Vec3(_scale = OwnBody.StandingEye / EyeHeight, _scale, _scale));
         var (under, footL, footR) = Ground(s.Yaw, airborne, dt);
-        Unity.SetPosition(_root, new Vec3(Pos.X, Pos.Y + under, Pos.Z));
-        Unity.SetRotation(_root, Unity.Euler(0, s.Yaw, 0));
+        Unity.Place(_root, new Vec3(Pos.X, Pos.Y + under, Pos.Z), Unity.Euler(0, s.Yaw, 0));
         if (s.Tool != Tool)
         {
             try { SetTool(s.Tool, localPlayer); }

@@ -366,7 +366,7 @@ internal static unsafe partial class Menu
         public int Metres = -1;
         public long TextMs, Age = long.MaxValue;
         public string Name = "", Said = "", Bare = "", Laid = ""; // Said: with the distance; Laid: what is on it now
-        public int Language;
+        public int Language = -1;
         public float Turn = float.NaN, Alpha = -1, Scale = -1, Wide, PillX = float.NaN, PillY;
         public PingMark.Spot Spot;
     }
@@ -399,6 +399,11 @@ internal static unsafe partial class Menu
         Replace(ref _pings, NewCanvas("QCMP_Pings", -101, PingHigh));
     }
 
+    private static string PinName(byte player) => $"pin{PlayerColors.Index(player)}";
+    private static byte[] Pin(byte player, int size) => PlayerColors.For(player) is var c ? Pictures.Pin(size, new(c.R, c.G, c.B)) : [];
+    /// <summary>This player may point at something from now on.</summary>
+    public static void DrawPinAhead(byte player) => DrawAhead(PinName(player), 256, size => Pin(player, size));
+
     private static PingLook BuildPing(byte player)
     {
         var t = Holder("Ping", Unity.GameObjectTransform(Il2Cpp.Target(_pings)));
@@ -407,8 +412,7 @@ internal static unsafe partial class Menu
         Middle(t, 0, 0, 0, 0);
         var color = PlayerColors.For(player);
         var ring = NewPicture("Ring", t, OwnPicture("ring", 128, size => Pictures.Ring(size, 0.1f)), color);
-        int which = PlayerColors.Index(player);
-        var pin = NewPicture("Pin", t, OwnPicture($"pin{which}", 256, size => Pictures.Pin(size, new(color.R, color.G, color.B))), White);
+        var pin = NewPicture("Pin", t, OwnPicture(PinName(player), 256, size => Pin(player, size)), White);
         var pinT = ComponentRt(pin);
         Middle(pinT, 0, 0, PinHigh, PinHigh); // the picture is square
         Pivot(pinT, 0.5f, 0);
@@ -482,15 +486,16 @@ internal static unsafe partial class Menu
 
         int whole = (int)metres;
         bool stacked = among.Count > 1;
-        if (name != look.Name || look.Language != Lang.Revision || stacked != look.Stacked || whole != look.Metres && now - look.TextMs >= 200)
+        if (name != look.Name || look.Language != Lang.Revision)
         {
-            if (name != look.Name)
-            {
-                look.Letter.Say(Plain(Pictures.Letter(name)));
-                look.MarkLetter.Say(Plain(Pictures.Letter(name)));
-            }
-            (look.Name, look.Metres, look.Language, look.Stacked, look.TextMs) = (name, whole, Lang.Revision, stacked, now);
-            (look.Bare, look.Laid) = ($"<b>{Plain(name)}</b>", "");
+            look.Letter.Say(Plain(Pictures.Letter(name)));
+            look.MarkLetter.Say(Plain(Pictures.Letter(name)));
+            (look.Name, look.Language, look.Bare, look.Metres) = (name, Lang.Revision, $"<b>{Plain(name)}</b>", -1);
+        }
+        if (stacked != look.Stacked) (look.Stacked, look.Laid) = (stacked, "");
+        if (whole != look.Metres && (look.Metres < 0 || now - look.TextMs >= 200))
+        {
+            (look.Metres, look.TextMs) = (whole, now);
             look.Said = $"{look.Bare}   {SoftTag}{Trf($"{whole} m")}";
         }
         string said = among.Level == 0 ? look.Said : look.Bare; // the others at the same place are as far

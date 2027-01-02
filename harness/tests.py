@@ -821,12 +821,26 @@ def _run_on(games: str) -> None:
     qc.kill_all, qc.launch = (_shared_kill_all, _shared_launch) if SHARED else (_real_kill_all, _real_launch)
 
 
+def _mod_errors(read: dict) -> list[str]:
+    """What the mod wrote down as an error in any game since the last time. A part that breaks switches itself off, and a test of another one
+    wouldn't notice. Some tests make errors on purpose, so this is only told."""
+    res = []
+    for log in qc.RUNS.glob("*/qcmp-*.log"):
+        if (size := log.stat().st_size) > read.get(log, 0):
+            with open(log, "rb") as f:
+                f.seek(read.get(log, 0))
+                res += [f"{log.parent.name}: {x[:230]}" for x in f.read(size - read.get(log, 0)).decode("utf-8", "replace").splitlines() if "[ERR ]" in x]
+            read[log] = size
+    return res
+
+
 def test_all(keep: bool = False, names: list[str] | None = None, more=()) -> bool:
     """Every test in one go, and then those from more, which may be shared out between two groups while they run (groups.Rest). Those
     of qc.SHARED take turns with the same games. A test that found nothing at all to test returns None: that is no pass. What one left out
     (_skip) stands behind its result."""
     os.environ["QC_SHARED"] = "1"  # qc.say_heard
-    results, before = {}, ""
+    results, before, read = {}, "", {}
+    _mod_errors(read)  # those of earlier runs
     try:
         for name in itertools.chain(qc.GAME_TESTS + qc.OFFLINE_TESTS if names is None else names, more):
             _run_on(next((games for games, tests in qc.SHARED.items() if name in tests), ""))
@@ -847,6 +861,8 @@ def test_all(keep: bool = False, names: list[str] | None = None, more=()) -> boo
             results[name] = "SKIP" if passed is None else "PASS" if passed else "FAIL"
             if not passed:
                 _S.pop("start", None)
+            for line in _mod_errors(read):
+                _log(f"MOD ERROR {line}")
             _log(f"RESULT {name} {results[name]} {time.time() - t0:.0f}s" + (f" (skipped: {'; '.join(SKIPPED)})" if SKIPPED else ""))
     finally:
         if not keep:

@@ -275,8 +275,7 @@ internal static unsafe partial class Sync
                 var was = t.At;
                 if (Emotes.Position(t.By) is not { } home || !t.Fly(dt, new(home.X, home.Y + _throwSettings.Height, home.Z), ThrowGround)) { EndThrow(i); continue; }
                 if (t.At.Y < was.Y && Copies.Meets(was, t.At, Copies.Water, true, out var wet) && wet.Faces.Y > 0.5f) Copies.Splash(wet.At, 0);
-                Unity.SetPosition(_boomerangs.Transform(t.Body), t.Shown);
-                Unity.SetRotation(_boomerangs.Transform(t.Body), Heading(t.Ahead));
+                Unity.Place(_boomerangs.Transform(t.Body), t.Shown, Heading(t.Ahead));
                 Unity.SetLocalRotation(_boomerangs.Part(t.Body), Unity.Euler(0, now * _throwLooks.Spin % 360, 0));
             }
             for (int i = _strikes.Count - 1; i >= 0; i--) PlaneTick(i, now);
@@ -301,8 +300,7 @@ internal static unsafe partial class Sync
             if (Emotes.Position(s.By) is { } at) Copies.Play(_strikeSound, at);
         }
         var place = _planes.Transform(s.Body);
-        Unity.SetPosition(place, p.At);
-        Unity.SetRotation(place, turn);
+        Unity.Place(place, p.At, turn);
         Unity.SetLocalScale(place, new(p.Size, p.Size, p.Size));
         Unity.SetLocalRotation(_planes.Part(s.Body), Unity.Euler(now * 1800 % 360, 0, 0));
         _planes.SetVolume(s.Body, p.Loud);

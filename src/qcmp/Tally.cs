@@ -94,8 +94,10 @@ internal static unsafe partial class Sync
     /// <summary>Only together with others: what this player does here while a friend's world is still on its way is no part of it.</summary>
     private static void CountOwn(Counted what, double n = 1)
     {
-        if (_net != null && !_applyingRemote && _loadingDepth == 0 && InHostsWorld) _ownTally[(int)what] += n;
+        if (Counting) _ownTally[(int)what] += n;
     }
+
+    private static bool Counting => _net != null && !_applyingRemote && _loadingDepth == 0 && InHostsWorld;
 
     public static void TallyEmote() => CountOwn(Counted.Emotes);
 
@@ -142,7 +144,7 @@ internal static unsafe partial class Sync
     [UnmanagedCallersOnly]
     private static nint BeginSaleHook(nint self, int amount, int field, nint fields, nint method)
     {
-        try { if (amount > 0) CountOwn(_robotSells > 0 ? Counted.RobotsCoins : Counted.Coins, (double)amount * CarrotPrice()); }
+        try { if (amount > 0 && Counting) CountOwn(_robotSells > 0 ? Counted.RobotsCoins : Counted.Coins, (double)amount * CarrotPrice()); }
         catch (Exception e) { LogOnceSync("BeginSale hook", e); }
         return ((delegate* unmanaged<nint, int, int, nint, nint, nint>)_beginSaleOrig)(self, amount, field, fields, method);
     }

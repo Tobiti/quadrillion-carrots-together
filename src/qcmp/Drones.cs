@@ -144,7 +144,7 @@ internal static unsafe partial class Sync
 
     // ---------------------------------------------------------------- the others' (Groups.Drones)
 
-    private sealed class ShownDrone { public nint Handle; public Vec3 Target; public Quat Turn; public float HeardAt; }
+    private sealed class ShownDrone { public nint Handle; public Vec3 At, Target; public Quat Facing, Turn; public float HeardAt; } // Target, Turn: what it moves to
 
     private static readonly Dictionary<(byte by, int no), ShownDrone> ShownDrones = new();
     private const int MaxDronesShown = 40; // of one player: four strikes of ten bombs
@@ -187,11 +187,9 @@ internal static unsafe partial class Sync
         {
             var drone = Il2Cpp.Target(d.Handle);
             if (now - d.HeardAt > DroneGoneAfter || !Unity.Alive(drone)) { HideDrone(d); ShownDrones.Remove(key); continue; }
-            var t = Unity.ComponentTransform(drone);
-            var at = Unity.GetPosition(t);
             float k = Math.Min(1f, dt * 15f);
-            Unity.SetPosition(t, at.DistanceTo(d.Target) > 10f ? d.Target : Vec3.Lerp(at, d.Target, k));
-            Unity.SetRotation(t, Nlerp(Unity.GetRotation(t), d.Turn, k));
+            (d.At, d.Facing) = (d.At.DistanceTo(d.Target) > 10f ? d.Target : Vec3.Lerp(d.At, d.Target, k), Nlerp(d.Facing, d.Turn, k));
+            Unity.Place(Unity.ComponentTransform(drone), d.At, d.Facing);
         }
     }
 
@@ -204,7 +202,7 @@ internal static unsafe partial class Sync
             if (!ShownDrones.TryGetValue((origin, no), out var d))
             {
                 if (ShownDrones.Keys.Count(k => k.by == origin) >= MaxDronesShown || ShowDrone(at, turn) is not (not 0 and var drone)) return;
-                ShownDrones[(origin, no)] = d = new() { Handle = Il2Cpp.Pin(drone) };
+                ShownDrones[(origin, no)] = d = new() { Handle = Il2Cpp.Pin(drone), At = at, Facing = turn };
             }
             (d.Target, d.Turn, d.HeardAt) = (at, turn, Unity.RealTime);
         }

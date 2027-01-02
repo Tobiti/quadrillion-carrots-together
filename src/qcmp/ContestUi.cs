@@ -193,7 +193,10 @@ internal static unsafe partial class Menu
         Replace(ref _contestRoot, NewCanvas("QCMP_Contest", high: 1440));
         (_contestBuilt, _contestDrawn) = (default, default);
         _contestShown = true;
+        DrawAhead("winner", 512, WinnersRosette);
     }
+
+    private static byte[] WinnersRosette(int size) => Pictures.Rosette(size, ribbons: true);
 
     private static void BuildCard(ContestLooks looks, bool won, int lines, int gap, float aside)
     {
@@ -233,7 +236,7 @@ internal static unsafe partial class Menu
                 var beats = Holder("Rosette", on);
                 const float across = 206, size = across * 154 / 120; // the picture has the ribbons below the rosette, too
                 Around(beats, 0.5f, 0.5f, (wide - size) / 2, -118, size, size);
-                At(ComponentRt(NewPicture("Ribbons", beats, OwnPicture("winner", 512, pixels => Pictures.Rosette(pixels, ribbons: true)), White)), 0, 0, size, size);
+                At(ComponentRt(NewPicture("Ribbons", beats, OwnPicture("winner", 512, WinnersRosette), White)), 0, 0, size, size);
                 float icon = across * 52 / 120;
                 NewIcon(beats, "Carrot", White, (size - icon) / 2, (across - icon) / 2, icon);
                 _contest.Beats = Il2Cpp.Pin(beats);

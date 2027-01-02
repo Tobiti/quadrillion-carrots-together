@@ -89,13 +89,21 @@ internal static unsafe partial class Menu
     {
         if (_pictures.TryGetValue(name, out var known) && Il2Cpp.Target(known) is var there && Unity.Alive(there)) return there;
         var texture = NewTexture(size);
-        Paint(texture, draw(size));
+        Paint(texture, _ahead.Remove(name, out var drawn) ? drawn.Result : draw(size));
         ForGood(texture);
         int clamp = 1;
         Call(texture, "set_wrapMode", (nint)(&clamp)); // or its upper edge shines through at the lower one
         Il2Cpp.Free(known);
         _pictures[name] = Il2Cpp.Pin(texture);
         return texture;
+    }
+
+    private static readonly Dictionary<string, Task<byte[]>> _ahead = new(); // kept: each until it is needed
+
+    /// <summary>A large one that is needed soon: on another thread, or the game would stand still for a moment when it is.</summary>
+    private static void DrawAhead(string name, int size, Func<int, byte[]> draw)
+    {
+        if (!_pictures.ContainsKey(name) && !_ahead.ContainsKey(name)) _ahead[name] = Task.Run(() => draw(size));
     }
 
     /// <summary>The game throws out what no scene uses when it loads a world.</summary>
