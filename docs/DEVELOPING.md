@@ -168,7 +168,7 @@ The mod gives each test game a controller of its own for that (`{"cmd":"pad"}`, 
 `dotnet run -c Release --project harness/emotecheck` checks their messages and thousands of cut-off gifts without the game,
 the emotes that mods bring, where a mark is on the screen and which of them count (`PingMark.cs`), that files of older versions (`OldFiles.cs`) keep everyone's inventory and settings, the copies of the
 host's world (`WorldCopies.cs`): which ones stay, and saves, full disks and crashes in the middle of one; that one is taken back
-(`Restore.cs`) whole or not at all, whichever step fails (`QC_WORLDS=FOLDER` does it with the real worlds in there too); which friends' worlds can be
+(`Restore.cs`) whole or not at all, whichever step fails, also if the power goes and the copies are on another drive (`QC_WORLDS=FOLDER` does it with the real worlds in there too); which friends' worlds can be
 gone on with (`FriendWorlds.cs`); and that nothing personal is
 left in the logs that players pack for others (`LogPack.cs`). A name or typed address that gets into the log goes through
 `Log.Private` first, or it can't be taken out. `test copies` puts a copy of the world back by hand, `test restore` with the button. `test modemotes` plays

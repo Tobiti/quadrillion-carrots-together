@@ -14,6 +14,7 @@ internal static partial class Session
     private static IEnumerator<bool>? _restore; // a copy is being taken back: what is left to do, one step a frame
     private static Restore.Copy? _takingBack;
     private static bool _menuHeld;              // the main menu is there, and its buttons do nothing
+    private static Task? _settled;              // what a crash left is looked through, once after the game started
     private static Task<bool>? _anyCopy;        // null: not looked since the player came to the main menu
     private static Task<(Restore.Copy?, List<Restore.Copy>)>? _lookCopies;
     private static long _copiesLookedMs;
@@ -29,6 +30,7 @@ internal static partial class Session
 
     /// <summary>At the main menu. While somebody is joined, hosts, or opens a friend's world, the saves are another's or in use.</summary>
     public static bool CanTakeBack => State == Phase.Idle && Net == null && PendingLobby == 0 && !_clientWorld && !_opening && !Restoring && !Groups.Restore.Off
+        && _settled is { IsCompleted: true }
         && Updates.Now is not (Updates.Step.Downloading or Updates.Step.Ready or Updates.Step.Starting or Updates.Step.Close);
 
     /// <summary>Is there something to take back? Asked once each time the player comes to the main menu.</summary>
@@ -63,17 +65,27 @@ internal static partial class Session
         if (!CanTakeBack || Mod.Scene != "Menu" || Sync.Busy(atMenu: true)) return;
         LastError = "";
         Log.Info($"restore: {copy.Folder} ({copy.World.Seconds:0} s played) is taken back");
+        WorldCopies.GiveUp();
         (_restore, _takingBack) = (TakingBack(copy.Folder, Sync.SaveVersion).GetEnumerator(), copy);
     }
 
     private static void RestoreTick(string scene)
     {
         if (scene != "Menu") (_anyCopy, Copies) = (null, null);
+        else if (_settled == null)
+        {
+            var (world, replaced) = (WorldCopies.WorldIn(OwnFolder), Path.Combine(WorldCopiesDir, "replaced"));
+            _settled = Task.Run(() =>
+            {
+                try { Restore.Settle(world, replaced, DateTime.Now); }
+                catch (Exception e) { Log.Error("restore: what was left the last time", e); } // it stays, until the next try
+            });
+        }
         if (_restore == null) return;
         bool goesOn = false;
         try
         {
-            _menuHeld = scene == "Menu" && Safely(() => Sync.HoldMenu(true));
+            _menuHeld = scene == "Menu" && Safely(Sync.HoldMenu);
             goesOn = _restore.MoveNext();
         }
         catch (Exception e)
@@ -82,7 +94,7 @@ internal static partial class Session
             LastError = Why(e);
         }
         if (goesOn) return;
-        if (scene == "Menu") Safely(() => Sync.HoldMenu(false));
+        Safely(Sync.FreeMenu);
         (_restore, _takingBack, _menuHeld) = (null, null, false);
         (_anyCopy, Copies, _copiesLookedMs, _worlds) = (null, null, 0, null); // with the friends' worlds there is what the player has of them
     }
@@ -199,6 +211,7 @@ internal static unsafe partial class Sync
     private static nint _fileIsLocked, _fileFromBackup, _menuShowButtons;
     private static int _worldReadFailedOff, _fileSettingsOff, _saveVersionOff;
     private static long _worldReadMs, _worldInUseMs;
+    private static nint _heldMenu; // kept: a gchandle of the menu whose buttons do nothing, until FreeMenu. Without that it would stay so
 
     private static void InitRestore()
     {
@@ -218,14 +231,31 @@ internal static unsafe partial class Sync
     /// <summary>How this game saves worlds. It reads those with a lower number too, but none with a higher one.</summary>
     internal static int SaveVersion => *(int*)(*(nint*)(WorldFile() + _fileSettingsOff) + _saveVersionOff);
 
-    /// <summary>At the main menu: its buttons do nothing, as while the game looks for saves itself. In the end they are as the saves are now.
-    /// False if the menu isn't there, or is on its way into a world.</summary>
-    internal static bool HoldMenu(bool hold)
+    /// <summary>Every frame at the main menu: its buttons do nothing, as while the game looks for saves itself. False if the menu isn't there,
+    /// or is on its way into a world.</summary>
+    internal static bool HoldMenu()
     {
         if (Unity.FindAny(_menuScreenClass) is not (not 0 and var menu)) return false;
-        *(byte*)(menu + _checkingSavesOff) = (byte)(hold ? 1 : 0);
-        if (!hold) Il2Cpp.Invoke(_menuShowButtons, menu);
+        if (menu != Il2Cpp.Target(_heldMenu))
+        {
+            FreeMenu();
+            _heldMenu = Il2Cpp.Pin(menu);
+        }
+        *(byte*)(menu + _checkingSavesOff) = 1;
         return GameState() is not 0 and var state && !Il2Cpp.Flag(_stateIsTransitioning, state);
+    }
+
+    /// <summary>They work again, and are as the saves are now. That very menu, also if it doesn't show now or another scene is there:
+    /// nobody else would ever do it.</summary>
+    internal static bool FreeMenu()
+    {
+        var menu = Il2Cpp.Target(_heldMenu);
+        if (menu == 0) return false;
+        *(byte*)(menu + _checkingSavesOff) = 0;
+        Il2Cpp.Free(_heldMenu);
+        _heldMenu = 0;
+        if (Unity.Alive(menu)) Il2Cpp.Invoke(_menuShowButtons, menu);
+        return true;
     }
 
     /// <summary>The game reads the world anew, as when it starts. It does so on a thread of its own.</summary>

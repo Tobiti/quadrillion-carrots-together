@@ -5,13 +5,15 @@ using Qcmp;
 
 /// <summary>A copy of the world taken back (Restore.cs), in a folder of its own. In each of several situations every single thing that is
 /// done to the disk fails once, or the disk is full from then on, or the game is gone from then on. Each time the save has to be whole: the world
-/// from before or the copy, with what the others have in that one. Then it is tried again, and has to work.</summary>
+/// from before or the copy, with what the others have in that one. Then it is tried again, and has to work. The same after a power cut, when
+/// the copies and the save are on two drives and one of them is further on than the other.</summary>
 internal static class RestoreChecks
 {
     private static readonly Guid Run1 = Guid.Parse("99151e15bc0f4a1aa52d4748a1960a5a"), Run2 = Guid.Parse("61383f1f0fbd45babd33a3fbeee9a9ce"), Run3 = Guid.Parse("0b1d7c3e5a2f4c6d8e9fa0b1c2d3e4f5");
     private static readonly Action<string, byte[]> RealWrite = WorldCopies.Write;
     private static readonly Action<string, string> RealMove = Restore.Move;
     private static readonly Action<string> RealDelete = Restore.Delete;
+    private static readonly Action<string, string> RealRename = WorldCopies.Rename;
     private static readonly DateTime Now = new(2027, 2, 1, 20, 0, 0);
     private const int Newest = 2; // how this game saves worlds
 
@@ -24,7 +26,11 @@ internal static class RestoreChecks
             List(check, dir);
             Good(check, dir);
             Fails(check, dir);
+            PowerCut(check, dir);
+            Unfinished(check, dir);
             InUse(check, dir);
+            Meanwhile(check, dir);
+            Waiting(check, dir);
             Real(check, dir);
         }
         finally
@@ -131,6 +137,21 @@ internal static class RestoreChecks
         public string World => Path.Combine(Game, "World.bin");
         public string Replaced => Path.Combine(Copies, "replaced");
 
+        /// <summary>As the drives are after a power cut.</summary>
+        public Place(Place of, Dictionary<string, byte[]> game, Dictionary<string, byte[]> copies)
+        {
+            _dir = Path.Combine(Path.GetDirectoryName(of._dir)!, "place " + ++_no);
+            (Game, Copies) = (Path.Combine(_dir, "Game"), Path.Combine(_dir, "world-copies"));
+            Copy = Path.Combine(Copies, Path.GetFileName(of.Copy));
+            Put(Game, game);
+            foreach (var (name, data) in copies)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Copies, name))!);
+                File.WriteAllBytes(Path.Combine(Copies, name), data);
+            }
+            (Was, Wanted, Before, After) = (of.Was, of.Wanted, of.Before, of.After);
+        }
+
         public Place(string dir, Dictionary<string, byte[]> there, Dictionary<string, byte[]> copy)
         {
             _dir = Path.Combine(dir, "place " + ++_no);
@@ -149,6 +170,10 @@ internal static class RestoreChecks
         public List<string> Kept => Directory.Exists(Replaced) ? [.. Directory.GetDirectories(Replaced).Where(d => !d.EndsWith(".part"))] : [];
         /// <summary>What was there is in one of them, whole.</summary>
         public bool WasKept => Was.Count == 0 || Kept.Any(k => Same(In(k), Was));
+        /// <summary>The world from before, with all that the others had: it is the save, or can be had again. One that is broken isn't on the
+        /// list, but there, if only as an unfinished one. The players' file of the copy's run may have what goes with either world.</summary>
+        public bool WasIsThere => Was.Count == 0 || Has(Game) || (WorldCheck.Look(Was["World.bin"]) == null && Directory.Exists(Replaced) ? Directory.GetDirectories(Replaced) : Restore.All(Copies, Newest, []).Select(c => c.Folder)).Any(Has);
+        private bool Has(string folder) => In(folder) is var has && Loads(folder) == Before && Was.All(f => has.TryGetValue(f.Key, out var d) && (d.SequenceEqual(f.Value) || f.Key == PlayersName(WorldCheck.Look(Wanted["World.bin"])!.Value.Run)));
         public void Gone() => Directory.Delete(_dir, recursive: true);
     }
 
@@ -203,6 +228,7 @@ internal static class RestoreChecks
                 else if (_done == step && how is Fail.GameGoneInTheMiddle or Fail.FullDisk) f.Write(data.AsSpan(0, data.Length / 2));
             if (fails) throw new Broken();
         };
+        WorldCopies.Rename = RealRename;
         Restore.Move = flush ? RealMove : (from, to) => { if (Fails(write: false)) throw new Broken(); RealMove(from, to); };
         Restore.Delete = flush ? RealDelete : path => { if (Fails(write: false)) throw new Broken(); RealDelete(path); };
     }
@@ -299,14 +325,8 @@ internal static class RestoreChecks
         Instead("the copy is of no run", World(default, 3600.25));
         Refused("what the others had in it can't be read", p => File.WriteAllBytes(Path.Combine(p.Copy, PlayersName(Run1)), Players(Run1, (1, 1))[..40]), because: nameof(InvalidDataException));
 
-        var (q, saved) = (new Place(dir, there, copy), World(Run1, 7300));
-        WorldCopies.Write = (path, data) => { RealWrite(path, data); if (path == q.World + ".qcmp-new") File.WriteAllBytes(q.World, saved); };
-        string why = Says(q.Swap);
-        Disk();
-        check(why == nameof(IOException) && File.ReadAllBytes(q.World).SequenceEqual(saved) && Directory.GetFiles(q.Game, "*.qcmp-*").Length == 0, $"the world is saved in the middle of it: that save stays ({why})");
-
         WorldCopies.PatienceMs = 20_000;
-        q = new Place(dir, there, copy);
+        var q = new Place(dir, there, copy);
         var open = Held(q.World, FileShare.ReadWrite);
         var later = Task.Run(() => { Thread.Sleep(500); open.Dispose(); });
         q.Swap().Finish();
@@ -328,6 +348,195 @@ internal static class RestoreChecks
         Directory.Delete(q.Game, recursive: true);
         q.Swap().Finish();
         check(Same(In(q.Game), copy), "the game's folder isn't there, as on a new PC: it is made");
+    }
+
+    /// <summary>The power goes at any moment. What was written was on its drive, as it was flushed, but a folder's or a file's new name needn't
+    /// be yet, and the save's drive doesn't wait for the other one. So that can be as it was any number of steps ago, and the save's as well.</summary>
+    private static void PowerCut(Action<bool, string> check, string dir)
+    {
+        WorldCopies.PatienceMs = 0;
+        foreach (var (what, there, copy) in Cases)
+            foreach (bool gameReadsIt in new[] { true, false })
+            {
+                var p = new Place(dir, there, copy);
+                // What each drive had on it, and from which step on.
+                List<(int Step, Dictionary<string, byte[]> Files)> game = [], copies = [];
+                var written = new List<int>(); // steps after which what a copy has in it is on its drive
+                int step = 0;
+                bool OfSave(string path) => path.StartsWith(p.Game);
+                void Seen(bool save)
+                {
+                    step++;
+                    var (root, list) = save ? (p.Game, game) : (p.Copies, copies);
+                    list.Add((step, Directory.GetFiles(root, "*", SearchOption.AllDirectories).ToDictionary(f => Path.GetRelativePath(root, f), File.ReadAllBytes)));
+                }
+                Seen(save: true);
+                Seen(save: false);
+                written.Add(step);
+                WorldCopies.Write = (path, data) =>
+                {
+                    File.WriteAllBytes(path, data[..(data.Length / 2)]);
+                    Seen(OfSave(path));
+                    File.WriteAllBytes(path, data);
+                    Seen(OfSave(path));
+                    if (!OfSave(path)) written.Add(step);
+                };
+                WorldCopies.Rename = (from, to) => { RealRename(from, to); Seen(save: false); };
+                Restore.Move = (from, to) => { RealMove(from, to); Seen(save: true); };
+                Restore.Delete = path => { RealDelete(path); Seen(save: true); };
+                var way = p.Swap();
+                int swapped = step;
+                if (gameReadsIt) way.Finish(); else way.Undo();
+                Disk();
+                WorldCopies.Write = (path, data) => File.WriteAllBytes(path, data); // without waiting for the drive each time
+
+                var (cuts, worst, wrong) = (0, 0, new List<string>());
+                foreach (var g in game)
+                    foreach (var c in copies)
+                    {
+                        // The copies are behind by more than can be: until the game has read the new world even that does no harm.
+                        int cut = Math.Max(g.Step, c.Step);
+                        bool behind = c.Step < written.Last(w => w <= cut);
+                        if (behind && cut > swapped || !gameReadsIt && cut <= swapped) continue; // up to there it is the same
+                        cuts++;
+                        if (behind) worst++;
+                        var q = new Place(p, g.Files, c.Files);
+                        void Wrong(string why) => wrong.Add($"the save after step {g.Step}, the copies after {c.Step}, of {step}: {why}; loads '{Loads(q.Game)}', before '{p.Before}', the copy '{p.After}'; {string.Join(" ", In(q.Game).Keys)}; " +
+                            string.Join(" ", Directory.GetFiles(q.Copies, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(q.Copies, f))));
+                        try
+                        {
+                            if (Loads(q.Game) is var loads && loads != p.Before && loads != p.After) Wrong("neither the one nor the other");
+                            var had = In(q.Game);
+                            Restore.Settle(q.World, q.Replaced, Now.AddDays(1)); // the game starts again
+                            if (!q.WasIsThere) Wrong("the world from before is gone");
+                            if (Directory.GetFiles(q.Game, "*.qcmp-*").Length > 0) Wrong("something is left over");
+                            if (!q.Is(had.Where(f => f.Key != "Global.ns.json" && !f.Key.Contains(".qcmp-")).ToDictionary())) Wrong("the save isn't as it was");
+                            q.Swap().Finish();
+                            if (!q.Is(copy)) Wrong("taken back again, it isn't the copy");
+                            WorldCopies.Make([Bin(World(Run3, 1))], q.Replaced, Now.AddDays(2), keepAll: true);
+                            if (!q.WasIsThere) Wrong("the world from before is gone later");
+                        }
+                        catch (Exception e) { Wrong($"{e.GetType().Name} {e.Message}"); }
+                        q.Gone();
+                    }
+                Disk();
+                foreach (var w in wrong.Take(3)) Console.WriteLine("     " + w);
+                check(wrong.Count == 0 && cuts > 0 && (worst > 0 || !gameReadsIt || there.Count == 0), $"{what}{(gameReadsIt ? "" : ", which the game can't read")}: {cuts} power cuts{(worst > 0 ? $", in {worst} of them even written files aren't there" : "")}: the world from before can be had after each");
+                p.Gone();
+            }
+    }
+
+    /// <summary>What is unfinished in "replaced".</summary>
+    private static void Unfinished(Action<bool, string> check, string dir)
+    {
+        WorldCopies.PatienceMs = 0;
+        var replaced = Path.Combine(dir, "unfinished", "replaced");
+        string[] There() => [.. Directory.GetDirectories(replaced).Select(d => Path.GetFileName(d)).Order()];
+        var (whole, other, broken) = (Files(Bin(World(Run1, 70)), Beside(Run1, (70, 2))), Files(Bin(World(Run1, 80))), Files(Bin(World(Run1, 90)[..700]), Beside(Run1, (90, 2))));
+        Put(Path.Combine(replaced, "2027-01-01_10-00-00.part"), whole);
+        Put(Path.Combine(replaced, "2027-01-02_10-00-00.part"), broken);
+        Put(Path.Combine(replaced, "2027-01-03_10-00-00.part"), Files(Beside(Run1, (90, 2))));
+        Put(Path.Combine(replaced, "2027-01-04_10-00-00"), other);
+        Put(Path.Combine(replaced, "2027-01-04_10-00-00.part"), whole);
+        Put(Path.Combine(replaced, "2027-01-05_10-00-00.part"), Files([.. whole.Select(f => (f.Key, f.Value)), ("notes.txt", [])]));
+        for (int i = 0; i < 12; i++) WorldCopies.Make([Bin(World(Run2, i))], replaced, Now.AddDays(i), keepAll: true); // as CarryOn.cs does, and nothing else before it
+        check(There().Take(6).SequenceEqual(["2027-01-01_10-00-00", "2027-01-02_10-00-00.part", "2027-01-03_10-00-00.part", "2027-01-04_10-00-00", "2027-01-04_10-00-01", "2027-01-05_10-00-00.part"]) && There().Length == 18,
+            "unfinished ones among those that were replaced: the whole ones get their name, and none is ever deleted");
+        check(Same(In(Path.Combine(replaced, "2027-01-01_10-00-00")), whole) && Same(In(Path.Combine(replaced, "2027-01-04_10-00-00")), other) && Same(In(Path.Combine(replaced, "2027-01-04_10-00-01")), whole)
+            && Same(In(Path.Combine(replaced, "2027-01-02_10-00-00.part")), broken), "  with what was in them");
+        check(Restore.All(Path.GetDirectoryName(replaced)!, Newest, []).Select(c => c.World.Seconds).TakeLast(3).SequenceEqual([70, 80, 70]), "  and they are on the list");
+
+        // What lies beside the save and isn't ours, or is nowhere else.
+        var (_, there, copy) = Cases[0];
+        var p = new Place(dir, there, copy);
+        File.WriteAllText(Path.Combine(p.Game, "notes.txt.qcmp-old"), "mine");
+        File.WriteAllBytes(p.World + ".qcmp-old", World(Run2, 33));
+        File.WriteAllBytes(p.World + ".qcmp-new", World(Run3, 44));
+        Restore.Settle(p.World, p.Replaced, Now);
+        check(p.Kept.Select(k => WorldCheck.Look(File.ReadAllBytes(Path.Combine(k, "World.bin")))!.Value.Seconds).Order().SequenceEqual([33, 44]) && Loads(p.Game) == p.Before
+            && Directory.GetFiles(p.Game, "*.qcmp-*") is [var only] && only.EndsWith("notes.txt.qcmp-old"), "worlds that nobody has anywhere else lie beside the save: each gets a copy of its own");
+        p = new Place(dir, there, copy);
+        File.WriteAllBytes(p.World + ".qcmp-old", World(Run2, 33));
+        WorldCopies.Write = (_, _) => throw new Broken();
+        Exception? said = null;
+        try { p.Swap(); } catch (Exception e) { said = e; }
+        Disk();
+        check(said is Broken && File.Exists(p.World + ".qcmp-old") && Loads(p.Game) == p.Before, "no room for that: it stays where it is, and nothing is taken back");
+    }
+
+    /// <summary>The game saves while a copy is taken back, or something fails that has nothing to do with the disk.</summary>
+    private static void Meanwhile(Action<bool, string> check, string dir)
+    {
+        WorldCopies.PatienceMs = 2000;
+        var (_, there, copy) = Cases[0];
+        var (saved, theirs) = (World(Run1, 7300), Players(Run1, (7300, 11), (7200.5, 9)));
+        void Stays(string what, bool others, Action<Place, Action> when)
+        {
+            var p = new Place(dir, there, copy);
+            when(p, () => { File.WriteAllBytes(p.World, saved); if (others) File.WriteAllBytes(Path.Combine(p.Game, PlayersName(Run1)), theirs); });
+            Exception? said = null;
+            try { p.Swap(); } catch (Exception e) { said = e; }
+            Disk();
+            check(said is InvalidOperationException && File.ReadAllBytes(p.World).SequenceEqual(saved) && Directory.GetFiles(p.Game, "*.qcmp-*").Length == 0 && p.WasKept
+                && In(p.Game)[PlayersName(Run1)].SequenceEqual(others ? theirs : there[PlayersName(Run1)]), $"{what}: that save stays ({said?.Message})");
+        }
+        Stays("the game saves while the new files are written", false, (p, save) => WorldCopies.Write = (path, data) => { RealWrite(path, data); if (path == p.World + ".qcmp-new") save(); });
+        foreach (bool others in new[] { false, true })
+            Stays($"the game saves right before World.bin is replaced{(others ? ", and what the others have" : "")}", others, (p, save) => Restore.Move = (from, to) => { RealMove(from, to); if (to != p.World && from.EndsWith("new")) save(); });
+        Stays("World.bin is in use, as the game saves", false, (p, save) =>
+        {
+            bool held = false;
+            Restore.Move = (from, to) =>
+            {
+                if (to != p.World || held) { RealMove(from, to); return; }
+                held = true;
+                save();
+                throw new Broken();
+            };
+        });
+
+        // The way back fails, and not because of the disk.
+        var q = new Place(dir, there, copy);
+        Restore.Move = (from, to) =>
+        {
+            if (from.EndsWith("old")) throw new InvalidOperationException("no way back (test)");
+            RealMove(from, to);
+            if (to == q.World) File.WriteAllText(to, "not what was written");
+        };
+        Exception? worse = null;
+        try { q.Swap(); } catch (Exception e) { worse = e; }
+        check(worse is Restore.NotBack { Kept: var kept } && Same(In(kept), there), $"the way back fails for any reason: it says so, and where the world is ({worse?.GetType().Name} {worse?.Message})");
+        Disk();
+        Restore.Settle(q.World, q.Replaced, Now.AddDays(1));
+        check(q.WasIsThere && q.Kept.Count == 1 && Directory.GetFiles(q.Game, "*.qcmp-*").Length == 0, "  the next time the game starts nothing more is kept of it, as it is there already");
+    }
+
+    /// <summary>A copy of before friends come in still waits for the newest save when the host has stopped, and takes back an older state.</summary>
+    private static void Waiting(Action<bool, string> check, string dir)
+    {
+        var (_, there, copy) = Cases[0];
+        string Job(Place p, Action meanwhile)
+        {
+            WorldCopies.PatienceMs = 1200;
+            WorldCopies.Newest = new(Run1, 7300, Players(Run1, (7300, 11))); // never written
+            WorldCopies.Want();
+            WorldCopies.Tick(p.World, p.Copies);
+            Thread.Sleep(300);
+            meanwhile();
+            for (int i = 0; i < 400 && WorldCopies.Last.Length == 0; i++) Thread.Sleep(10); // nobody hosts any more, so nobody asks for it
+            WorldCopies.Newest = null;
+            return WorldCopies.Last;
+        }
+        void Older(Place p) => File.WriteAllBytes(p.World, copy["World.bin"]);
+
+        WorldCopies.Last = "";
+        var p = new Place(dir, there, copy);
+        var said = Job(p, () => { WorldCopies.GiveUp(); Older(p); });
+        check(said == "not saved yet" && Directory.GetDirectories(p.Copies).Length == 1, $"a copy waits for a save, and another state is taken back: it gives up ({said})");
+        WorldCopies.Last = "";
+        p = new Place(dir, there, copy);
+        said = Job(p, () => { File.WriteAllBytes(p.World, World(Run2, 50)); WorldCopies.Newest = new(Run2, 50, null); });
+        check(said == "not saved yet" && Directory.GetDirectories(p.Copies).Length == 1, $"or another world is there: the same ({said})");
     }
 
     // ---------------------------------------------------------------- the list

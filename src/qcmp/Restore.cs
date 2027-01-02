@@ -8,14 +8,16 @@ namespace Qcmp;
 /// world from before or the copy, and the others' things beside it go with that one. In this order:
 ///   1. The copy is looked through (WorldCheck.cs). The game can't read a broken one or one that a newer game saved, and would put one
 ///      of its own older states in its place: such a copy is refused.
-///   2. The world that is there is copied to "replaced" with all players' files beside it, and the two are compared.
+///   2. What a crash left the last time is settled (Settle). Then the world that is there is copied to "replaced" with all players' files
+///      beside it, and the two are compared.
 ///   3. The new files are written beside the old ones, and the old ones a second time: from here on nothing needs room on the disk,
 ///      also not the way back.
 ///   4. The players' file gets what goes with either world: Players.cs tells them apart by how long they were played. Then the copy
-///      replaces World.bin in one step: there is always one or the other.
+///      replaces World.bin in one step: there is always one or the other. If the game saved meanwhile, that save stays.
 ///   5. The game reads it (RestorePage.cs). If it does, the players' files become those of the copy, and of other worlds none stays: they
 ///      are in "replaced". If not, what was there is put back.
-/// What a crash leaves (.qcmp-new, .qcmp-old) is read by nobody, and goes the next time.
+/// The copies and the save can be on two drives. Then a power cut can leave the one with the save further on than the other, as if the steps
+/// had been done in another order. So nothing that is left is deleted before it is found somewhere else.
 /// No game calls here: harness/emotecheck (RestoreChecks.cs) lets every step fail, and the game go down at each.
 /// </summary>
 internal static class Restore
@@ -90,7 +92,7 @@ internal static class Restore
 
         var folder = Path.GetDirectoryName(worldFile)!;
         Directory.CreateDirectory(folder);
-        foreach (var left in Left(folder)) Delete(left);
+        Settle(worldFile, replaced, now);
         var there = Files(folder);
         var was = there.TryGetValue(World, out var old) ? WorldCheck.Look(old) : null;
         var players = WorldCopies.PlayersFile(world.Run.ToString("N"));
@@ -98,23 +100,57 @@ internal static class Restore
         try { both = Both(wanted.GetValueOrDefault(players), world, there.GetValueOrDefault(players), was?.Run == world.Run ? was.Value.Seconds : null); }
         catch (Exception e) when (IsJson(e)) { throw Damaged(); }
 
-        var kept = "";
-        if (there.Count > 0)
-        {
-            kept = Path.Combine(replaced, WorldCopies.Make([.. there.Select(f => (f.Key, f.Value))], replaced, now, keepAll: true).Split(' ')[^1]);
-            if (!Same(Files(kept), there)) throw new IOException($"'{kept}' isn't what was copied");
-        }
-
+        var kept = there.Count > 0 ? Keep(there, replaced, now) : "";
         var way = new Way(folder, kept, world, players, there, wanted);
         try { way.Go(both); }
         catch (Exception e)
         {
             try { way.Undo(); }
-            catch (Exception worse) when (WorldCopies.IsDisk(worse)) { throw new NotBack(kept, worse); }
+            catch (Exception worse) { throw new NotBack(kept, worse); } // whatever it is: nobody may say that all is as before
             Log.Warn($"restore: {e.Message}: what was there is there as before");
             throw;
         }
         return way;
+    }
+
+    /// <summary>A copy in "replaced" that is never deleted. Returns its folder.</summary>
+    private static string Keep(Dictionary<string, byte[]> files, string replaced, DateTime now)
+    {
+        var kept = Path.Combine(replaced, WorldCopies.Make([.. files.Select(f => (f.Key, f.Value))], replaced, now, keepAll: true).Split(' ')[^1]);
+        if (!Same(Files(kept), files)) throw new IOException($"'{kept}' isn't what was copied");
+        return kept;
+    }
+
+    /// <summary>At the start of the game, and before a copy is taken back: what a crash or a power cut left in the middle of it the last time.
+    /// A copy in "replaced" that is whole gets its name. The files beside the save go if all that is in them is in a copy, or in the save.
+    /// Else they become a copy in "replaced".</summary>
+    public static void Settle(string worldFile, string replaced, DateTime now)
+    {
+        WorldCopies.Complete(replaced);
+        var folder = Path.GetDirectoryName(worldFile)!;
+        if (!Directory.Exists(folder)) return;
+        foreach (var ending in new[] { Old, New })
+        {
+            var left = Left(folder, ending).ToDictionary(f => Path.GetFileName(f)[..^ending.Length], WorldCopies.ReadAll);
+            if (left.Count == 0) continue;
+            string[] places = [folder, .. Folders(Path.GetDirectoryName(replaced)!).Select(f => f.Folder)];
+            var lost = left.Where(f => !places.Any(p => Within(f.Value, Path.Combine(p, f.Key)))).ToDictionary();
+            if (ending == Old && lost.ContainsKey(World)) // the world from before, and with it what lay beside it: what isn't here was never touched
+            {
+                lost = left;
+                foreach (var (name, data) in Files(folder)) lost.TryAdd(name, data);
+            }
+            var where = lost.Count > 0 ? $"in '{Keep(lost, replaced, now)}' now" : "all of it is in a copy or in the save";
+            Log.Warn($"restore: it didn't get to its end the last time. {string.Join(", ", left.Keys.Select(n => n + ending))}: {where}");
+            foreach (var name in left.Keys) Delete(Path.Combine(folder, name) + ending);
+        }
+    }
+
+    /// <summary>Is all of this in that file? It may have more: of what was being written when the game went down, only the beginning is there.</summary>
+    private static bool Within(byte[] data, string file)
+    {
+        try { return File.Exists(file) && WorldCopies.ReadAll(file).AsSpan().StartsWith(data); }
+        catch (Exception e) when (WorldCopies.IsDisk(e)) { return false; }
     }
 
     private static InvalidDataException Damaged() => new(Tr("That copy is damaged, or a newer version of the game made it."));
@@ -127,16 +163,18 @@ internal static class Restore
         public WorldCheck.About World => world;
 
         private readonly HashSet<string> _replaced = []; // only these are put back: another one is as it was, or was saved meanwhile
+        private byte[]? _both;
 
         private string At(string name) => Path.Combine(folder, name);
 
         internal void Go(byte[]? both)
         {
+            _both = both;
             if (both != null) Prepare(players, both);
             Prepare(Restore.World, wanted[Restore.World]);
-            if (!Same(Files(folder), there)) throw new IOException("the world was saved meanwhile");
-            if (both != null) Replace(players);
-            Replace(Restore.World);
+            if (!Same(Files(folder), there)) throw Saved();
+            if (both != null) Replace(players, ifAsBefore: true);
+            Replace(Restore.World, ifAsBefore: true);
             if (!Holds(At(Restore.World), wanted[Restore.World])) throw new IOException("World.bin isn't what was written");
         }
 
@@ -146,18 +184,23 @@ internal static class Restore
             if (there.TryGetValue(name, out var was)) WorldCopies.Write(At(name) + Old, was);
         }
 
-        private void Replace(string name, string with = New)
+        private static InvalidOperationException Saved() => new("the world was saved meanwhile"); // not of the disk: nobody tries that again
+
+        /// <summary>ifAsBefore: looked at right before it is done, each time it is tried. What holds it up can be the game that saves.</summary>
+        private void Replace(string name, string with = New, bool ifAsBefore = false) => WorldCopies.Patiently(() =>
         {
+            var has = ifAsBefore && File.Exists(At(name)) ? WorldCopies.ReadAll(At(name)) : null;
+            if (ifAsBefore && !has.AsSpan().SequenceEqual(there.GetValueOrDefault(name))) throw Saved();
+            Move(At(name) + with, At(name));
             _replaced.Add(name);
-            WorldCopies.Patiently(() => Move(At(name) + with, At(name)));
-        }
+        });
 
         /// <summary>What was there is put back, the world first. Throws if that can't be done.</summary>
         public void Undo()
         {
             Back(Restore.World);
-            try { Back(players); }
-            catch (Exception e) when (WorldCopies.IsDisk(e)) { Log.Warn($"restore: {players} has what goes with either world, and stays so: {e.Message}"); }
+            try { if (_both != null && Holds(At(players), _both)) Back(players); } // else it was saved since
+            catch (Exception e) { Log.Warn($"restore: {players} has what goes with either world, and stays so: {e.Message}"); }
             Tidy(folder);
         }
 
@@ -211,12 +254,14 @@ internal static class Restore
         catch (Exception e) when (WorldCopies.IsDisk(e)) { return false; }
     }
 
-    private static IEnumerable<string> Left(string folder) => Directory.GetFiles(folder).Where(f => f.EndsWith(New) || f.EndsWith(Old));
+    private static IEnumerable<string> Left(string folder, string ending) => Directory.GetFiles(folder)
+        .Where(f => f.EndsWith(ending) && Path.GetFileName(f)[..^ending.Length] is var name && (name == World || WorldCopies.RunOf(name) != null));
 
+    /// <summary>Once all is well, or as before: what was there is in "replaced".</summary>
     private static void Tidy(string folder)
     {
-        try { foreach (var left in Left(folder)) Delete(left); }
-        catch (Exception e) when (WorldCopies.IsDisk(e)) { Log.Warn($"restore: a file that nobody needs any more stays: {e.Message}"); }
+        try { foreach (var left in Left(folder, New).Concat(Left(folder, Old))) Delete(left); }
+        catch (Exception e) { Log.Warn($"restore: a file that nobody needs any more stays: {e.Message}"); }
     }
 
     // ---------------------------------------------------------------- the players' file for either world
