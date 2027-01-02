@@ -140,20 +140,20 @@ internal static class WorldCopies
     {
         var files = new List<(string Name, byte[] Data)> { (World, world) };
         if (save.Players != null) files.Add((PlayersFile(save.Run.ToString("N")), save.Players));
-        var (copy, made) = Make(files, folder, now, keepAll);
+        var (copy, made) = Make(files, folder, now, keepAll, save);
         return (made ? "made " : "same as ") + copy;
     }
 
     private static readonly Lock OneAtATime = new(); // or Complete would take a copy that is being made for one that was left
 
     /// <summary>A copy of just these files, or the name of the newest one if that has the same in it. keepAll: no older one goes for it, and no
-    /// unfinished one.</summary>
-    internal static (string Name, bool Made) Make(List<(string Name, byte[] Data)> files, string folder, DateTime now, bool keepAll)
+    /// unfinished one. save: what the world is, if that is known.</summary>
+    internal static (string Name, bool Made) Make(List<(string Name, byte[] Data)> files, string folder, DateTime now, bool keepAll, Save? save = null)
     {
         using var only = OneAtATime.EnterScope();
         Directory.CreateDirectory(folder);
         if (keepAll) Complete(folder);
-        if (Copies(folder).Where(n => MadeAt(n) <= now).Max(StringComparer.Ordinal) is { } before && Same(Path.Combine(folder, before), files)) return (before, false);
+        if (Copies(folder).Where(n => MadeAt(n) <= now).Max(StringComparer.Ordinal) is { } before && Same(Path.Combine(folder, before), files, save)) return (before, false);
         var copy = NewFolder(folder, ref now);
         var part = copy + Unfinished;
         try
@@ -282,9 +282,14 @@ internal static class WorldCopies
         if (!ReadAll(path).AsSpan().SequenceEqual(data)) throw new IOException($"'{path}' isn't what was written");
     };
 
-    private static bool Same(string copy, List<(string Name, byte[] Data)> files)
+    private static bool Same(string copy, List<(string Name, byte[] Data)> files, Save? save)
     {
-        try { return Directory.GetFiles(copy).Length == files.Count && files.All(f => ReadAll(Path.Combine(copy, f.Name)).AsSpan().SequenceEqual(f.Data)); }
+        try
+        {
+            return Directory.GetFiles(copy).Length == files.Count && files.All(f => ReadAll(Path.Combine(copy, f.Name)) is var there && (there.AsSpan().SequenceEqual(f.Data)
+                // The game saves a world as soon as it has loaded it, and a few bytes that mean nothing are others then.
+                || f.Name == World && save is { At: >= 0 } && Has(there, save.Run) && Has(there, save.At)));
+        }
         catch (Exception e) when (IsDisk(e)) { return false; }
     }
 

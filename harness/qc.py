@@ -28,6 +28,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -387,13 +388,14 @@ def _close_games(both: bool) -> None:
 
 
 class Ctl:
-    """Client for the mod's JSON control port."""
+    """Client for the mod's JSON control port. Several threads may ask: one after the other, or each would get another's answer."""
 
     def __init__(self, port: int, timeout: float = 10.0):
         self.port = port
         self.timeout = timeout
         self.sock: socket.socket | None = None
         self.buf = b""
+        self.asking = threading.Lock()
 
     def connect(self, wait: float = 120.0) -> "Ctl":
         deadline = time.time() + wait
@@ -409,13 +411,14 @@ class Ctl:
     def call(self, cmd: str, **kw) -> dict:
         assert self.sock
         kw["cmd"] = cmd
-        self.sock.sendall((json.dumps(kw) + "\n").encode())
-        while b"\n" not in self.buf:
-            chunk = self.sock.recv(65536)
-            if not chunk:
-                raise ConnectionError("control connection closed")
-            self.buf += chunk
-        line, self.buf = self.buf.split(b"\n", 1)
+        with self.asking:
+            self.sock.sendall((json.dumps(kw) + "\n").encode())
+            while b"\n" not in self.buf:
+                chunk = self.sock.recv(65536)
+                if not chunk:
+                    raise ConnectionError("control connection closed")
+                self.buf += chunk
+            line, self.buf = self.buf.split(b"\n", 1)
         return json.loads(line)
 
     def wait_for(self, pred, what: str, timeout: float = 60.0, interval: float = 0.2) -> dict:
