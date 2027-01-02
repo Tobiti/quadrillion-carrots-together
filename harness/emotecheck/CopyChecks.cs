@@ -86,9 +86,10 @@ internal static class CopyChecks
         var copies = "";
         void Fresh() => copies = Path.Combine(dir, "copies " + ++no); // not there yet
         string[] There() => Directory.Exists(copies) ? [.. Directory.GetFileSystemEntries(copies).Select(p => Path.GetFileName(p)!).Order()] : [];
-        bool Holds(string name, byte[] w, byte[]? p) => File.ReadAllBytes(Path.Combine(copies, name, "World.bin")).SequenceEqual(w)
+        // Read as the mod does: a copy that has its name is still written through to the disk for a moment.
+        bool Holds(string name, byte[] w, byte[]? p) => WorldCopies.ReadAll(Path.Combine(copies, name, "World.bin")).SequenceEqual(w)
             && Directory.GetFileSystemEntries(Path.Combine(copies, name)).Length == (p == null ? 1 : 2)
-            && (p == null || File.ReadAllBytes(Path.Combine(copies, name, Path.GetFileName(players))).SequenceEqual(p));
+            && (p == null || WorldCopies.ReadAll(Path.Combine(copies, name, Path.GetFileName(players))).SequenceEqual(p));
         void Saved(Guid run, double at, bool others)
         {
             File.WriteAllBytes(world, World(run, at));
