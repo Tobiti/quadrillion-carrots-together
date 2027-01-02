@@ -50,7 +50,7 @@ internal static class Restore
 
     private static IEnumerable<(string Folder, DateTime Made, bool Replaced)> Folders(string worldCopies)
     {
-        foreach (var (folder, replaced) in new[] { (worldCopies, false), (Path.Combine(worldCopies, "replaced"), true) })
+        foreach (var (folder, replaced) in new[] { (worldCopies, false), (Path.Combine(worldCopies, WorldCopies.Replaced), true) })
             if (Directory.Exists(folder))
                 foreach (var name in WorldCopies.Copies(folder)) yield return (Path.Combine(folder, name), WorldCopies.MadeAt(name)!.Value, replaced);
     }
@@ -116,7 +116,7 @@ internal static class Restore
     /// <summary>A copy in "replaced" that is never deleted. Returns its folder.</summary>
     private static string Keep(Dictionary<string, byte[]> files, string replaced, DateTime now)
     {
-        var kept = Path.Combine(replaced, WorldCopies.Make([.. files.Select(f => (f.Key, f.Value))], replaced, now, keepAll: true).Split(' ')[^1]);
+        var kept = Path.Combine(replaced, WorldCopies.Make([.. files.Select(f => (f.Key, f.Value))], replaced, now, keepAll: true).Name);
         if (!Same(Files(kept), files)) throw new IOException($"'{kept}' isn't what was copied");
         return kept;
     }

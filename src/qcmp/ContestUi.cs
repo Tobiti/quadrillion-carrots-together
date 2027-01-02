@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 
 namespace Qcmp;
@@ -30,9 +29,8 @@ internal static unsafe partial class Menu
     private static ContestCard _contest = new();
     private static (ContestLooks Looks, bool Won, int Lines, int Gap, int Language, float Aside, float Low) _contestBuilt;
     private static (ContestNode.Phase Phase, int Revision, int Seconds, int Language, int Room) _contestDrawn;
-    private static string _contestNamesText = "", _contestSumsText = ""; // what is on it, for the tests
-    private static bool _contestShown, _contestBroken, _contestWalks, _contestStill, _bonusBroken;
-    private static long _contestLookedMs, _contestBeatMs, _bonusLookedMs;
+    private static bool _contestShown, _contestBroken, _contestStill, _bonusBroken;
+    private static long _contestBeatMs, _bonusLookedMs;
     private static (float Low, float Wide) _bonuses; // how far down the game's bonuses go at the right edge, and from there to their left end; 0: none
     private static nint _bonusPanel;                 // gchandle
     private static float _hudScale = 0.9f;           // as the player has the size of everything in the game
@@ -48,8 +46,7 @@ internal static unsafe partial class Menu
             var phase = node.Shown;
             bool there = phase != ContestNode.Phase.None && Mod.InGameplay && !_visible;
             long ms = Environment.TickCount64;
-            if (there && ms - _contestLookedMs >= 100) (_contestLookedMs, _contestWalks) = (ms, Controller.PlayerWalks());
-            bool show = there && _contestWalks; // not over the pause menu, the map and other screens
+            bool show = there && Controller.WalksNow; // not over the pause menu, the map and other screens
             if (!show && !_contestShown) return;
             var root = Il2Cpp.Target(_contestRoot);
             if (show && !Unity.Alive(root)) { BuildContest(); root = Il2Cpp.Target(_contestRoot); }
@@ -125,7 +122,7 @@ internal static unsafe partial class Menu
             most = Math.Clamp((int)((1440 - ContestLow - _bonuses.Low - 12 - ContestLastHead - ContestGap - ContestFoot) / ContestRow), 2, most);
         var lines = looks == ContestLooks.Countdown ? [] : node.ToShow(Math.Min(most, ContestNode.Top)).ToList();
         if (lines.Count > most) lines.RemoveAt(lines.Count - 2);
-        int gap = lines.Count > 1 && lines[^2] != ranking[IndexOf(ranking, lines[^1]) - 1] ? lines.Count - 1 : -1;
+        int gap = lines.Count > 1 && lines[^2] != ranking[ranking.IndexOf(lines[^1]) - 1] ? lines.Count - 1 : -1;
         bool won = looks == ContestLooks.Result && node.Winners.Any();
         float aside = looks == ContestLooks.Result && _bonuses.Low > 0 ? MathF.Max(0, _bonuses.Wide + 16 - ContestRight) : 0;
 
@@ -138,10 +135,10 @@ internal static unsafe partial class Menu
         }
         if (beat) (_contestBeatMs, _contestStill) = (Environment.TickCount64, false);
 
-        string head = Tr("Harvest contest"), time = "", more = "";
+        string head = Tr("Harvest contest"), time = "";
         switch (looks)
         {
-            case ContestLooks.Countdown: (more, time) = (head, $"{wait}"); head = Tr("It begins in"); break;
+            case ContestLooks.Countdown: (head, time) = (Tr("It begins in"), $"{wait}"); break;
             case ContestLooks.Last: time = $"{node.Left}"; break;
             case ContestLooks.Running: time = $"{node.Left / 60}:{node.Left % 60:00}"; break;
             default:
@@ -160,31 +157,18 @@ internal static unsafe partial class Menu
         _contest.TimeShadow?.Say(time);
         _contest.Bar?.At(18, 80, MathF.Max(12, (ContestW - 36) * node.LeftPart), 12);
 
-        var names = new StringBuilder($"{head} {more}".TrimEnd());
-        var sums = new StringBuilder(time);
         for (int i = 0; i < lines.Count; i++)
         {
             var (line, e) = (_contest.Lines[i], lines[i]);
-            string name = Plain(ContestNode.Fit(e.Name, ContestName)), sum = $"{e.Sum}";
             bool own = e.Id == me;
             var color = e.Here ? Dark : Soft; // not here any more, or not heard of just now
             line.Own.Show(own);
             line.Place.Say($"{e.Place}.").Color(own ? Dark : Soft);
             line.Mark.Picture(e.Here ? MarkPicture : GonePicture).Color(e.Here ? PlayerColors.For(e.Id) : GoneRing);
             line.Letter.Say(Plain(Pictures.Letter(e.Name))).Color(e.Here ? Darkest : Soft);
-            line.Name.Say(name).Color(color);
-            line.Sum.Say(sum).Color(color);
-            names.Append($"\n{e.Place}. {name}");
-            sums.Append('\n').Append(sum);
+            line.Name.Say(Plain(ContestNode.Fit(e.Name, ContestName))).Color(color);
+            line.Sum.Say($"{e.Sum}").Color(color);
         }
-        (_contestNamesText, _contestSumsText) = (names.ToString(), sums.ToString());
-    }
-
-    private static int IndexOf(IReadOnlyList<ContestNode.Entry> all, ContestNode.Entry one)
-    {
-        for (int i = 0; i < all.Count; i++)
-            if (all[i] == one) return i;
-        return -1;
     }
 
     private static void BuildContest()
@@ -281,8 +265,7 @@ internal static unsafe partial class Menu
     public static void WriteContest(Utf8JsonWriter w)
     {
         w.WriteBoolean("on_screen", _contestShown && !_contestBroken);
-        w.WriteString("names", _contestNamesText);
-        w.WriteString("sums", _contestSumsText);
+        w.WriteString("texts", string.Join("\n", _contest.Parts.Select(p => p.Said).Where(t => t.Length > 0)));
         w.WriteNumber("bonuses_low", _bonuses.Low);
         w.WriteNumber("bonuses_wide", _bonuses.Wide);
         w.WriteNumber("lines", _contest.Lines.Count);

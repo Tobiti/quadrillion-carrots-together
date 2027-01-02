@@ -27,6 +27,7 @@ internal static partial class Session
     public static (Restore.Copy? Own, List<Restore.Copy> All)? Copies { get; private set; }
 
     private static string WorldCopiesDir => Path.Combine(Mod.PlayerDataDir, "world-copies");
+    private static string ReplacedDir => Path.Combine(WorldCopiesDir, WorldCopies.Replaced);
 
     /// <summary>At the main menu. While somebody is joined, hosts, or opens a friend's world, the saves are another's or in use.</summary>
     public static bool CanTakeBack => State == Phase.Idle && Net == null && PendingLobby == 0 && !_clientWorld && !_opening && !Restoring && !Groups.Restore.Off
@@ -74,7 +75,7 @@ internal static partial class Session
         if (scene != "Menu") (_anyCopy, Copies) = (null, null);
         else if (_settled == null)
         {
-            var (world, replaced) = (WorldCopies.WorldIn(OwnFolder), Path.Combine(WorldCopiesDir, "replaced"));
+            var (world, replaced) = (WorldCopies.WorldIn(OwnFolder), ReplacedDir);
             _settled = Task.Run(() =>
             {
                 try { Restore.Settle(world, replaced, DateTime.Now); }
@@ -110,7 +111,7 @@ internal static partial class Session
     private static IEnumerable<bool> TakingBack(string copy, int newest)
     {
         if (!_menuHeld) yield break;
-        var (world, replaced) = (WorldCopies.WorldIn(OwnFolder), Path.Combine(WorldCopiesDir, "replaced"));
+        var (world, replaced) = (WorldCopies.WorldIn(OwnFolder), ReplacedDir);
         var swap = Task.Run(() => Restore.Swap(world, copy, replaced, newest, DateTime.Now));
         while (!swap.IsCompleted) yield return true;
 

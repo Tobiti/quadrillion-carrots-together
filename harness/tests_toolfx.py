@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import qc
 import winshot
 from pad import Pad
-from tests import _check, _dist, _log, _peer, _to_menu, _tune, _wait, start_pair
+from tests import _check, _dist, _log, _peer, _see_each_other, _stand, _to_menu, _tune, _wait, start_pair
 
 HANDS, FORK, VACUUM, RAKE = 0, 1, 2, 6  # ToolType
 REACH = {HANDS: 3, FORK: 3, VACUUM: 7, RAKE: 5}
@@ -98,11 +98,6 @@ def _places(h) -> tuple:
     return at(93, 4), at(93, 1), 93.0
 
 
-def _stand(ctl, pos: list, yaw: float, pitch: float) -> None:
-    ctl.call("teleport", pos=pos)
-    ctl.call("look", yaw=yaw, pitch=pitch)
-
-
 def test_toolfx(keep: bool = False) -> bool:
     """Every tool of the other player is heard and seen here while it is used, from where they are, and is over when it ends, also when they change
     the tool, are far away, lose the connection or go."""
@@ -110,8 +105,7 @@ def test_toolfx(keep: bool = False) -> bool:
     hp, cp, h, c = start_pair()
     pads = Pad(h), Pad(c)
     try:
-        c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
-        h.wait_for(lambda s: (p := _peer(s, 1)) is not None and p["in_game"], "host sees client", 30)
+        _see_each_other(h, c)
         front, back, yaw = _places(h)
         side = [back[0], back[1], back[2] + 2.5]
         _stand(h, front, yaw, 45)

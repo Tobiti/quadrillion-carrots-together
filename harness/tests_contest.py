@@ -69,7 +69,7 @@ def test_contest(keep: bool = False) -> bool:
         # 2. One to its end.
         ok &= _check(h.call("contest_start", seconds=SECONDS)["started"], f"a contest of {SECONDS} s")
         c.call("contest_add", count=1000)  # too early
-        ok &= _check(bool(_wait(lambda: all((s := _ct(x))["on_screen"] and "It begins in" in s["names"] for x in both), 3)), "both count down")
+        ok &= _check(bool(_wait(lambda: all((s := _ct(x))["on_screen"] and "It begins in" in s["texts"] for x in both), 3)), "both count down")
         shot("countdown")
         ok &= _check(bool(_wait(lambda: all(_ct(x)["starts_in"] == 0 for x in both), 8, 0.05)), "it begins")
         time.sleep(0.3)  # the games look ten times a second whether it has begun, and count from then
@@ -80,7 +80,7 @@ def test_contest(keep: bool = False) -> bool:
         ok &= _check(abs(_ct(h)["left"] - _ct(c)["left"]) <= 1, "and the same time left")
         _tune(c, lang="de")
         c.call("locale", code="en")  # looks at the language again
-        ok &= _check(bool(_wait(lambda: "Erntewettbewerb" in _ct(c)["names"] and "Harvest contest" in _ct(h)["names"], 3)), f"each in their language ({_ct(c)['names']!r})")
+        ok &= _check(bool(_wait(lambda: "Erntewettbewerb" in _ct(c)["texts"] and "Harvest contest" in _ct(h)["texts"], 3)), f"each in their language ({_ct(c)['texts']!r})")
         shot("running")
         ok &= _check(pads[1].pause_menu(True) and bool(_wait(lambda: not _ct(c)["on_screen"], 2)) and _ct(h)["on_screen"], "it hides behind the pause menu")
         ok &= _check(pads[1].pause_menu(False) and bool(_wait(lambda: _ct(c)["on_screen"], 2)), "and is back after it")
@@ -98,7 +98,7 @@ def test_contest(keep: bool = False) -> bool:
         ok &= _check(all(_sums(x) == want for x in both), f"what came in the last second counts ({_sums(h)}, {_sums(c)})")
         ok &= _check(_has_line(h, f"{client} wins the harvest contest! Carrots: 35") and _has_line(c, f"{client} gewinnt den Erntewettbewerb! Karotten: 35"),
                      f"the chat says who won ({_chat(h)['lines'][-1]['text']!r}, {_chat(c)['lines'][-1]['text']!r})")
-        ok &= _check(f"{client} wins!" in _ct(h)["names"] and f"{client} gewinnt!" in _ct(c)["names"], "and so does the ranking")
+        ok &= _check(f"{client} wins!" in _ct(h)["texts"] and f"{client} gewinnt!" in _ct(c)["texts"], "and so does the ranking")
         shot("over")
         ok &= _check(bool(_wait(lambda: not any(_ct(x)["on_screen"] for x in both), 25)) and 12 < time.time() - over < 18, f"gone again after {time.time() - over:.0f} s")
         ok &= _check(all(_sums(x) == want for x in both), "nothing was added any more")

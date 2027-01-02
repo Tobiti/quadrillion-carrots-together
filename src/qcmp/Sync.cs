@@ -119,13 +119,7 @@ internal static unsafe partial class Sync
     private static void Send(Ev kind, Action<BinaryWriter> body)
     {
         if (_net == null || _applyingRemote || _loadingDepth > 0 || !InHostsWorld || Messages.Event((byte)kind) == null) return; // unknown: that part is off
-        var ms = new MemoryStream(16);
-        using (var w = new BinaryWriter(ms))
-        {
-            w.Write((byte)kind);
-            body(w);
-        }
-        var payload = ms.ToArray();
+        var payload = Messages.Packet(kind, body);
         _net.SendEvent(payload);
         EventsSent++;
         if (kind == Ev.CoinsDelta && BitConverter.ToSingle(payload, 1) is < 0 and var paid) CoinsPaid -= paid;

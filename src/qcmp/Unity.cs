@@ -58,7 +58,7 @@ internal static unsafe class Unity
         _transform_get_rotation = Il2Cpp.Method(transform, "get_rotation", 0);
         _transform_set_rotation = Il2Cpp.Method(transform, "set_rotation", 1);
         _transform_set_localScale = Il2Cpp.Method(transform, "set_localScale", 1);
-        _transform_SetPositionAndRotation = Il2Cpp.Method(transform, "SetPositionAndRotation", 2);
+        _transform_SetPositionAndRotation = Il2Cpp.Method(transform, "SetPositionAndRotation", "UnityEngine.Vector3", "UnityEngine.Quaternion");
         _transform_set_localPosition = Il2Cpp.Method(transform, "set_localPosition", 1);
         _transform_SetParent = Il2Cpp.Method(transform, "SetParent", 2);
         _object_set_name = Il2Cpp.Method(obj, "set_name", 1);

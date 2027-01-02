@@ -155,7 +155,7 @@ internal static unsafe partial class Sync
         if (PeersWho(p => p.AwaitsFile).Count > 0) AskAgain("the world is saved elsewhere now");
     }
 
-    private static bool WorldReady()
+    public static bool WorldReady()
     {
         var world = Il2Cpp.Invoke(_gameGetWorld, 0);
         if (world == 0) return false;
@@ -163,12 +163,7 @@ internal static unsafe partial class Sync
             && Il2Cpp.UnboxValue<byte>(Il2Cpp.Invoke(_worldIsLoading, world)) == 0;
     }
 
-    private static byte[] Packet(Ev kind, Action<BinaryWriter> body)
-    {
-        var ms = new MemoryStream(16);
-        using (var w = new BinaryWriter(ms)) { w.Write((byte)kind); body(w); }
-        return ms.ToArray();
-    }
+    private static byte[] Packet(Ev kind, Action<BinaryWriter> body) => Messages.Packet(kind, body);
 
     /// <summary>Called by Mod.Tick after the network pump.</summary>
     public static void JoinTick(string scene, bool inGameplay)

@@ -23,7 +23,7 @@ internal static class WorldCopies
     private const int KeepLast = 10, KeepDays = 7; // the last ten, and the first of each day for so many days
     /// <summary>How long a save that is being written or a file in use is waited for.</summary>
     internal static int PatienceMs = 30_000;
-    internal const string World = "World.bin";
+    internal const string World = "World.bin", Replaced = "replaced";
     private const string Unfinished = ".part", NameFormat = "yyyy-MM-dd_HH-mm-ss";
 
     public static string PlayersFile(string runId) => $"qcmp-players-{runId}.json";
@@ -140,18 +140,20 @@ internal static class WorldCopies
     {
         var files = new List<(string Name, byte[] Data)> { (World, world) };
         if (save.Players != null) files.Add((PlayersFile(save.Run.ToString("N")), save.Players));
-        return Make(files, folder, now, keepAll);
+        var (copy, made) = Make(files, folder, now, keepAll);
+        return (made ? "made " : "same as ") + copy;
     }
 
     private static readonly Lock OneAtATime = new(); // or Complete would take a copy that is being made for one that was left
 
-    /// <summary>A copy of just these files. keepAll: no older one goes for it, and no unfinished one.</summary>
-    internal static string Make(List<(string Name, byte[] Data)> files, string folder, DateTime now, bool keepAll)
+    /// <summary>A copy of just these files, or the name of the newest one if that has the same in it. keepAll: no older one goes for it, and no
+    /// unfinished one.</summary>
+    internal static (string Name, bool Made) Make(List<(string Name, byte[] Data)> files, string folder, DateTime now, bool keepAll)
     {
         using var only = OneAtATime.EnterScope();
         Directory.CreateDirectory(folder);
         if (keepAll) Complete(folder);
-        if (Copies(folder).Where(n => MadeAt(n) <= now).Max(StringComparer.Ordinal) is { } before && Same(Path.Combine(folder, before), files)) return "same as " + before;
+        if (Copies(folder).Where(n => MadeAt(n) <= now).Max(StringComparer.Ordinal) is { } before && Same(Path.Combine(folder, before), files)) return (before, false);
         var copy = NewFolder(folder, ref now);
         var part = copy + Unfinished;
         try
@@ -166,7 +168,7 @@ internal static class WorldCopies
             throw;
         }
         Flush(copy);
-        if (keepAll) return "made " + Path.GetFileName(copy);
+        if (keepAll) return (Path.GetFileName(copy), true);
         // The old ones go only now that there is a new one.
         foreach (var old in Outdated(Copies(folder), now).Concat(Copies(folder, Unfinished)))
             try
@@ -177,7 +179,7 @@ internal static class WorldCopies
                 Log.Info($"world copy: {old} deleted");
             }
             catch (Exception e) when (IsDisk(e)) { Log.Warn($"world copy: {old} can't be deleted now: {e.Message}"); }
-        return "made " + Path.GetFileName(copy);
+        return (Path.GetFileName(copy), true);
     }
 
     /// <summary>In "replaced", where nothing is ever deleted: what a crash or a power cut left unfinished gets its name if it is whole. The

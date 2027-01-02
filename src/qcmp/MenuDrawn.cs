@@ -120,12 +120,6 @@ internal static unsafe partial class Menu
         }
         var card = Il2Cpp.Target(_sideCard);
         Unity.SetActive(card, true);
-        var rt = Unity.GameObjectTransform(card);
-        Vec2 top = new(0.5f, 1), corner = new(0, 1), at = new(_listAt.X + _listAt.W / 2 + SideGap, SideTop);
-        Il2Cpp.Invoke(_rtAnchorMin, rt, (nint)(&top));
-        Il2Cpp.Invoke(_rtAnchorMax, rt, (nint)(&top));
-        Il2Cpp.Invoke(_rtPivot, rt, (nint)(&corner));
-        Il2Cpp.Invoke(_rtPos, rt, (nint)(&at));
-        Size(rt, new Vec2(SideW, high));
+        Put(Unity.GameObjectTransform(card), new(0.5f, 1), new(0, 1), _listAt.X + _listAt.W / 2 + SideGap, SideTop, SideW, high);
     }
 }

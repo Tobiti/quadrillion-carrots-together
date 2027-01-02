@@ -127,14 +127,7 @@ internal static unsafe partial class Menu
     /// <summary>Bottom-left anchored rectangle on the chat canvas.</summary>
     private static void Place(nint rt, float x, float y, float w, float h)
     {
-        if (rt == 0) return;
-        var a = new Vec2(0, 0);
-        Il2Cpp.Invoke(_rtAnchorMin, rt, (nint)(&a));
-        Il2Cpp.Invoke(_rtAnchorMax, rt, (nint)(&a));
-        Il2Cpp.Invoke(_rtPivot, rt, (nint)(&a));
-        var pos = new Vec2(x, y);
-        Il2Cpp.Invoke(_rtPos, rt, (nint)(&pos));
-        Size(rt, new Vec2(w, h));
+        if (rt != 0) Hang(rt, 0, 0, x, y, w, h);
     }
 
     private static float CanvasScale()
@@ -169,12 +162,7 @@ internal static unsafe partial class Menu
     private static void BuildChat()
     {
         Log.Info("menu: building the chat");
-        if (_font == 0)
-        {
-            var anyText = Unity.FindAny(_tmpClass);
-            var f = anyText != 0 ? Il2Cpp.Invoke(_tmpGetFont, anyText) : 0;
-            if (f != 0) _font = Il2Cpp.Pin(f);
-        }
+        TextFont();
         var root = NewCanvas("QCMP_Chat");
         var rootT = Unity.GameObjectTransform(root);
 

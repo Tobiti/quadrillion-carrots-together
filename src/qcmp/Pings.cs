@@ -26,8 +26,7 @@ internal static unsafe class Pings
 
     private static readonly Dictionary<byte, Mark> Marks = new(); // by player
     private static bool _ready, _broken, _any, _mapBroken, _soundBroken;
-    private static long _sentMs, _soundMs, _lookedMs;
-    private static bool _walks;
+    private static long _sentMs, _soundMs;
     private static nint _camera, _ray, _audio, _play, _place, _nameToLayer;
     // Straight through their code: each is asked in every frame with a mark, and a result of il2cpp_runtime_invoke is a new object each time.
     private static delegate* unmanaged<nint, nint, float> _fov, _aspect;
@@ -111,13 +110,7 @@ internal static unsafe class Pings
 
     private static void Send(Net net, Vec3 at)
     {
-        var ms = new MemoryStream(16);
-        using (var w = new BinaryWriter(ms))
-        {
-            w.Write((byte)Ev.Ping);
-            w.WriteVec(at);
-        }
-        net.SendEvent(ms.ToArray());
+        net.SendEvent(Messages.Packet(Ev.Ping, w => w.WriteVec(at)));
         _sent++;
     }
 
@@ -178,7 +171,6 @@ internal static unsafe class Pings
     private static void Step()
     {
         long now = Environment.TickCount64;
-        if (now - _lookedMs >= 100) (_lookedMs, _walks) = (now, Controller.PlayerWalks());
         var net = Session.Net;
         _any = false;
         foreach (var (player, mark) in Marks)
@@ -255,7 +247,7 @@ internal static unsafe class Pings
 
     private static void Place()
     {
-        var camera = _walks && Mod.InGameplay ? Il2Cpp.Invoke(_camera, 0) : 0;
+        var camera = Controller.WalksNow && Mod.InGameplay ? Il2Cpp.Invoke(_camera, 0) : 0;
         bool show = Unity.Alive(camera);
         Menu.ShowPings(show);
         if (!show) return;
@@ -428,12 +420,6 @@ internal static unsafe partial class Menu
             Mark = new(NewPicture("Mark", pill, MarkPicture, color)), MarkLetter = new(Label(pill, "", PillMark * 0.62f, Darkest, AtMiddle)),
             Text = new(Label(pill, "", 36, Dark, AtLeft, bold: false)),
         };
-    }
-
-    private static void Pivot(nint rt, float x, float y)
-    {
-        var at = new Vec2(x, y);
-        Il2Cpp.Invoke(_rtPivot, rt, (nint)(&at));
     }
 
     public static void HidePing(byte player)

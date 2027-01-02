@@ -99,7 +99,7 @@ internal static unsafe class Emotes
     public static void Show(int playerId, byte id)
     {
         _shown[playerId] = id;
-        if (playerId == _net?.MyId && id is not (Emote.None or Emote.Patted)) Tally.Emoted();
+        if (playerId == _net?.MyId && id is not (Emote.None or Emote.Patted)) Sync.TallyEmote();
         Mod.PlayEmote((byte)playerId, id);
         ModSounds.Emote(playerId, id);
         Log.Info($"emotes: player {playerId} plays {id}");

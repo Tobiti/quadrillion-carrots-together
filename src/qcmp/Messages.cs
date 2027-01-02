@@ -150,6 +150,14 @@ internal sealed record Message(byte Number, Way Way, Joining Joining, Gap Gap, T
 /// </summary>
 internal static class Messages
 {
+    /// <summary>An event as it goes to the others.</summary>
+    public static byte[] Packet(Ev kind, Action<BinaryWriter> body)
+    {
+        var ms = new MemoryStream(16);
+        using (var w = new BinaryWriter(ms)) { w.Write((byte)kind); body(w); }
+        return ms.ToArray();
+    }
+
     public static readonly Message[] Events =
     [
         // the wallet, fields and carrots

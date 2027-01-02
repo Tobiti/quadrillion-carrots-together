@@ -86,11 +86,11 @@ internal static unsafe partial class Menu
         for (int i = 0; i < _wheelNames.Length; i++)
         {
             var name = Text("Name", t, 27, true, 514 /* Center */);
-            Fit(name);
+            Fit(name, 15, 27);
             Replace(ref _wheelNames[i], name);
         }
         var middle = Text("Middle", t, 27, false, 514);
-        Fit(middle);
+        Fit(middle, 15, 27);
         SetColor(middle, Dark);
         Middle(ComponentRt(middle), 0, 0, WheelInner * WheelSize - 60, WheelInner * WheelSize - 60);
         Replace(ref _wheelText, middle);
@@ -99,23 +99,12 @@ internal static unsafe partial class Menu
     }
 
     /// <summary>Smaller letters rather than a word cut in two.</summary>
-    private static void Fit(nint text)
+    private static void Fit(nint text, float least, float most)
     {
-        float least = 15, most = 27;
         byte yes = 1;
         Call(text, "set_fontSizeMin", (nint)(&least));
         Call(text, "set_fontSizeMax", (nint)(&most));
         Call(text, "set_enableAutoSizing", (nint)(&yes));
-    }
-
-    private static void Middle(nint rt, float x, float y, float w, float h)
-    {
-        Vec2 middle = new(0.5f, 0.5f), at = new(x, y);
-        Il2Cpp.Invoke(_rtAnchorMin, rt, (nint)(&middle));
-        Il2Cpp.Invoke(_rtAnchorMax, rt, (nint)(&middle));
-        Il2Cpp.Invoke(_rtPivot, rt, (nint)(&middle));
-        Il2Cpp.Invoke(_rtPos, rt, (nint)(&at));
-        Size(rt, new Vec2(w, h));
     }
 
     private static nint Picture(nint go, ref nint keep)
@@ -125,7 +114,7 @@ internal static unsafe partial class Menu
     }
 
     /// <summary>A square one, for Paint.</summary>
-    private static nint NewTexture(int size)
+    internal static nint NewTexture(int size)
     {
         var klass = Il2Cpp.Class(Core, "UnityEngine", "Texture2D");
         var texture = Il2Cpp.New(klass);
@@ -144,7 +133,7 @@ internal static unsafe partial class Menu
         return raw;
     }
 
-    private static void Paint(nint texture, byte[] pixels)
+    internal static void Paint(nint texture, byte[] pixels)
     {
         var klass = Il2Cpp.Class(Core, "UnityEngine", "Texture2D");
         byte yes = 1, no = 0;

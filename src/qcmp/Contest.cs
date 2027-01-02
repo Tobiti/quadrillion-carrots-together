@@ -19,7 +19,7 @@ internal static class Contest
         // The player id comes along with the wish to get the host's world: from then on they take part.
         public IEnumerable<(byte Id, string Key, string Name, bool Here)> Others =>
             Session.Net is not { IsHost: true } net ? [] : net.Peers.Values.Where(p => p.PlayerId != null).Select(p => (p.Id, p.PlayerId!, p.Name, !p.Away));
-        public long Harvested => Tally.Harvested + _pretended;
+        public long Harvested => Sync.CarrotsHarvested + _pretended;
         public bool Counts => !Groups.Tally.Off; // those who play together have the same parts
         public void Send(byte[] payload) => Session.Net?.SendEvent(payload);
         public void Say(string text) => Chat.Notice(text);

@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import qc
 import winshot
 from pad import Pad
-from tests import _blasts, _check, _dist, _joined, _log, _peer, _repaired, _to_menu, _tune, _wait, _world, start_pair
+from tests import _blasts, _check, _dist, _joined, _log, _peer, _repaired, _see_each_other, _stand, _to_menu, _tune, _wait, _world, start_pair
 from tests_movers import _landed
 
 LAUNCHER = 3  # its ToolType
@@ -97,6 +97,30 @@ def _same_world(h, c, at: list, what: str) -> bool:
     return ok & _check(fields(h) == fields(c), f"{what}: and every field says the same")
 
 
+def _ready(h, c, tool: int) -> tuple[dict, object, bool]:
+    """Both hold this and see that of the other. Returns how the host stood, and a function for places in front of it."""
+    _see_each_other(h, c)
+    s = h.call("state")["player"]
+    base, yaw = s["pos"], math.radians(s["yaw"])
+    ahead = lambda far, right=0.0, up=0.0: [base[0] + math.sin(yaw) * far + math.cos(yaw) * right, base[1] + up, base[2] + math.cos(yaw) * far - math.sin(yaw) * right]
+    for ctl, right in ((h, -3), (c, 3)):  # apart: a figure that stands where the player is isn't shown, and has no tool
+        ctl.call("teleport", pos=ahead(0, right, 0.3))
+        ctl.call("equip", tool=tool)
+    return s, ahead, _check(_wait(lambda: all((_peer(ctl.call("state"), other) or {}).get("avatar_tool") == tool for ctl, other in ((h, 1), (c, 0))), 10),
+                            "both hold it, and see that of the other")
+
+
+def _all_upgrades(h, name: str) -> None:
+    for u in [u for u in h.call("upgrades")["items"] if name in u["id"].lower()]:
+        for _ in range(12):
+            now = next(x for x in h.call("upgrades")["items"] if x["id"] == u["id"])
+            if "coins" not in now and now["level"] > 0:
+                break
+            h.call("upgrade", id=u["id"])
+        _log(f"upgrade {u['id']}: level {now['level']}")
+    time.sleep(1.5)
+
+
 def test_grenades(keep: bool = False) -> bool:
     """A grenade from the launcher, fired with the trigger, is seen on its way by the other player: one copy for each, that only looks like it
     and is gone when the real one goes off. Also with every upgrade, by both at once, and while one of them comes or goes."""
@@ -104,22 +128,13 @@ def test_grenades(keep: bool = False) -> bool:
     hp, cp, h, c = start_pair()
     pads = Pad(h), Pad(c)
     try:
-        c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
-        h.wait_for(lambda s: (p := _peer(s, 1)) is not None and p["in_game"], "host sees client", 30)
-        s = h.call("state")["player"]
-        base, yaw = s["pos"], math.radians(s["yaw"])
-        ahead = lambda far, right=0.0, up=0.0: [base[0] + math.sin(yaw) * far + math.cos(yaw) * right, base[1] + up, base[2] + math.cos(yaw) * far - math.sin(yaw) * right]
+        s, ahead, same = _ready(h, c, LAUNCHER)
+        ok &= same
 
         def stand(h_pitch: float, c_pitch: float) -> None:
             for ctl, right, pitch in ((h, -2, h_pitch), (c, 2, c_pitch)):
-                ctl.call("teleport", pos=ahead(0, right, 0.3))
-                ctl.call("look", yaw=s["yaw"], pitch=pitch)
+                _stand(ctl, ahead(0, right, 0.3), s["yaw"], pitch)
             time.sleep(1.5)
-        stand(0, 0)  # apart: a figure that stands where the player is isn't shown, and has no tool
-        for ctl in (h, c):
-            ctl.call("equip", tool=LAUNCHER)
-        ok &= _check(_wait(lambda: all((_peer(ctl.call("state"), other) or {}).get("avatar_tool") == LAUNCHER for ctl, other in ((h, 1), (c, 0))), 10),
-                     "both hold the launcher, and see that of the other")
 
         # One at a time, up and over the yard; then into the carrots in front.
         for h_pitch, c_pitch in ((-35, -35), (0, 0)):
@@ -143,14 +158,7 @@ def test_grenades(keep: bool = False) -> bool:
         time.sleep(3)
 
         # Every upgrade of the launcher, and both hold the trigger down.
-        for u in [u for u in h.call("upgrades")["items"] if "grenade" in u["id"].lower()]:
-            for _ in range(12):
-                now = next(x for x in h.call("upgrades")["items"] if x["id"] == u["id"])
-                if "coins" not in now and now["level"] > 0:
-                    break
-                h.call("upgrade", id=u["id"])
-            _log(f"upgrade {u['id']}: level {now['level']}")
-        time.sleep(1.5)
+        _all_upgrades(h, "grenade")
         stand(-30, -30)
         ctls = (h, c)
         was, blasts = [_shots(x) for x in ctls], [_blasts(x) for x in ctls]

@@ -371,8 +371,8 @@ internal static partial class Session
     /// the player's own.</summary>
     private static void CopyTick()
     {
-        if (State != Phase.Hosting || _clientWorld || WorldCopies.Idle || !Mod.InGameplay) return;
-        if (WorldCopies.Tick(Mod.WorldSavePath, Path.Combine(Mod.PlayerDataDir, "world-copies")) is not { } problem) return;
+        if (State != Phase.Hosting || _clientWorld || WorldCopies.Idle || !Mod.InGameplay || !Sync.WorldReady()) return; // or it would be of the last world
+        if (WorldCopies.Tick(Mod.WorldSavePath, WorldCopiesDir) is not { } problem) return;
         LastError = Trf($"Your world couldn't be copied as a backup ({Why(problem)}) You can play on: the game saves it as always.");
         Chat.Notice(LastError); // the Multiplayer screen shows it too
     }

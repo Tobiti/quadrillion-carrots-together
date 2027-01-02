@@ -35,7 +35,7 @@ internal static unsafe class MapMarks
     private static readonly List<Friend> Friends = []; // those whose figure is gone fall out by themselves: DropGone
     /// <summary>The player of this PC: the game's mark for them is as green as the third player's, so it says who it is, too.</summary>
     private static readonly Friend Self = new(0, 0);
-    private static nint _markerClass, _screenClass, _updateOrig, _activeSelf, _getAnchorMin, _setAnchorMin, _setAnchorMax, _setAt, _getRect, _textureClass, _newTexture, _loadPixels, _apply, _newSprite, _setHideFlags;
+    private static nint _markerClass, _screenClass, _updateOrig, _activeSelf, _getAnchorMin, _setAnchorMin, _setAnchorMax, _setAt, _getRect, _newSprite;
     private static int _iconOff, _colorOff, _wavesOff, _sizeOff, _priorityOff, _turnsOff, _mapOff, _imagesOff;
     private static readonly nint[] _arrows = new nint[PlayerColors.Palette.Length]; // gchandles, as the next two
     private static nint _dot, _ring;
@@ -61,12 +61,7 @@ internal static unsafe class MapMarks
         _setAnchorMax = Il2Cpp.Method(rt, "set_anchorMax", 1);
         _setAt = Il2Cpp.Method(rt, "set_anchoredPosition", 1);
         _getRect = Il2Cpp.Method(rt, "get_rect", 0);
-        _textureClass = Il2Cpp.Class(Core, "UnityEngine", "Texture2D");
-        _newTexture = Il2Cpp.Method(_textureClass, ".ctor", "System.Int32", "System.Int32", "UnityEngine.TextureFormat", "System.Boolean");
-        _loadPixels = Il2Cpp.Method(_textureClass, "LoadRawTextureData", "System.Byte[]");
-        _apply = Il2Cpp.Method(_textureClass, "Apply", "System.Boolean", "System.Boolean");
         _newSprite = Il2Cpp.Method(Il2Cpp.Class(Core, "UnityEngine", "Sprite"), "Create", "UnityEngine.Texture2D", "UnityEngine.Rect", "UnityEngine.Vector2", "System.Single");
-        _setHideFlags = Il2Cpp.Method(Il2Cpp.Class(Core, "UnityEngine", "Object"), "set_hideFlags", 1);
         _updateOrig = Hooks.Install(Il2Cpp.Method(_screenClass, "UpdateMarkers", 0), (nint)(delegate* unmanaged<nint, nint, void>)&UpdateMarkersHook,
             "WorldMapScreen.UpdateMarkers");
         _markerClass = marker; // all is there
@@ -240,20 +235,14 @@ internal static unsafe class MapMarks
     /// <summary>For good, also when a world is left and the game throws out what no scene uses.</summary>
     private static nint Keep(nint asset)
     {
-        int dontUnload = 32;
-        Il2Cpp.Invoke(_setHideFlags, asset, (nint)(&dontUnload));
+        Menu.ForGood(asset);
         return Il2Cpp.Pin(asset);
     }
 
     private static nint Picture(int size, Func<int, byte[]> draw)
     {
-        var texture = Il2Cpp.New(_textureClass);
-        int rgba32 = 4;
-        byte yes = 1, no = 0; // with smaller sizes, or the small marks flicker when they move
-        Il2Cpp.Invoke(_newTexture, texture, (nint)(&size), (nint)(&size), (nint)(&rgba32), (nint)(&yes));
-        var pixels = draw(size);
-        Il2Cpp.Invoke(_loadPixels, texture, Il2Cpp.NewArray(Il2Cpp.Class("mscorlib", "System", "Byte"), pixels.Length, pixels));
-        Il2Cpp.Invoke(_apply, texture, (nint)(&yes), (nint)(&no));
+        var texture = Menu.NewTexture(size); // with smaller sizes, or the small marks flicker when they move
+        Menu.Paint(texture, draw(size));
         return texture;
     }
 

@@ -10,7 +10,7 @@ from typing import NamedTuple
 import qc
 import winshot
 from pad import Pad
-from tests import (_all_landed, _begin_client, _blasts, _check, _dist, _inv, _joined, _kill_proc, _log, _objects, _peer, _repaired, _side_by_side,
+from tests import (_all_landed, _begin_client, _blasts, _check, _dist, _inv, _joined, _kill_proc, _log, _objects, _peer, _repaired, _see_each_other, _side_by_side,
                    _skip, _start_client, _wait, _world, start_pair)
 from tests_movers import _boxes
 from tests_worlds import _bag, _carrots_out
@@ -156,8 +156,7 @@ def _upgrade(h, c, which: str, levels: int = 20, ultimate: bool = False) -> bool
 
 def _start():
     hp, cp, h, c = start_pair()
-    h.wait_for(lambda s: (p := _peer(s, 1)) is not None and p["in_game"], "host sees client", 30)
-    c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
+    _see_each_other(h, c)
     return hp, cp, h, c
 
 

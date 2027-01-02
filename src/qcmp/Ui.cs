@@ -24,31 +24,33 @@ internal static unsafe partial class Menu
     // ---------------------------------------------------------------- where things are
 
     /// <summary>From the upper left corner of what it is on, down and to the right.</summary>
-    private static void At(nint rt, float x, float y, float w, float h)
-    {
-        Vec2 corner = new(0, 1), at = new(x, -y);
-        Il2Cpp.Invoke(_rtAnchorMin, rt, (nint)(&corner));
-        Il2Cpp.Invoke(_rtAnchorMax, rt, (nint)(&corner));
-        Il2Cpp.Invoke(_rtPivot, rt, (nint)(&corner));
-        Il2Cpp.Invoke(_rtPos, rt, (nint)(&at));
-        Size(rt, new Vec2(w, h));
-    }
+    private static void At(nint rt, float x, float y, float w, float h) => Hang(rt, 0, 1, x, -y, w, h);
+    /// <summary>From the middle of what it is on, up and to the right.</summary>
+    private static void Middle(nint rt, float x, float y, float w, float h) => Hang(rt, 0.5f, 0.5f, x, y, w, h);
 
     /// <summary>The same for what changes its size, or turns, around this point of itself: (0, 0) is its lower left corner.</summary>
     private static void Around(nint rt, float pointX, float pointY, float x, float y, float w, float h)
     {
         At(rt, x + pointX * w, y + (1 - pointY) * h, w, h);
-        Vec2 point = new(pointX, pointY);
-        Il2Cpp.Invoke(_rtPivot, rt, (nint)(&point));
+        Pivot(rt, pointX, pointY);
+    }
+
+    private static void Pivot(nint rt, float x, float y)
+    {
+        var at = new Vec2(x, y);
+        Il2Cpp.Invoke(_rtPivot, rt, (nint)(&at));
     }
 
     /// <summary>Hangs it up by the same point of itself and of what it is on, (0, 0) is the lower left one.</summary>
-    private static void Hang(nint rt, float pointX, float pointY, float x, float y, float w, float h)
+    private static void Hang(nint rt, float pointX, float pointY, float x, float y, float w, float h) => Put(rt, new(pointX, pointY), new(pointX, pointY), x, y, w, h);
+
+    /// <summary>By a point of what it is on, and one of itself.</summary>
+    private static void Put(nint rt, Vec2 by, Vec2 own, float x, float y, float w, float h)
     {
-        Vec2 point = new(pointX, pointY), at = new(x, y);
-        Il2Cpp.Invoke(_rtAnchorMin, rt, (nint)(&point));
-        Il2Cpp.Invoke(_rtAnchorMax, rt, (nint)(&point));
-        Il2Cpp.Invoke(_rtPivot, rt, (nint)(&point));
+        var at = new Vec2(x, y);
+        Il2Cpp.Invoke(_rtAnchorMin, rt, (nint)(&by));
+        Il2Cpp.Invoke(_rtAnchorMax, rt, (nint)(&by));
+        Il2Cpp.Invoke(_rtPivot, rt, (nint)(&own));
         Il2Cpp.Invoke(_rtPos, rt, (nint)(&at));
         Size(rt, new Vec2(w, h));
     }
@@ -107,7 +109,7 @@ internal static unsafe partial class Menu
     }
 
     /// <summary>The game throws out what no scene uses when it loads a world.</summary>
-    private static void ForGood(nint asset)
+    internal static void ForGood(nint asset)
     {
         int dontUnload = 32;
         Call(asset, "set_hideFlags", (nint)(&dontUnload));
@@ -200,13 +202,7 @@ internal static unsafe partial class Menu
         var label = Text("Text", parent, size, bold, align);
         int noWrap = 0, dots = 1;
         Il2Cpp.Invoke(_tmpSetWrap, label, (nint)(&noWrap));
-        if (least > 0)
-        {
-            byte yes = 1;
-            Call(label, "set_fontSizeMin", (nint)(&least));
-            Call(label, "set_fontSizeMax", (nint)(&size));
-            Call(label, "set_enableAutoSizing", (nint)(&yes));
-        }
+        if (least > 0) Fit(label, least, size);
         else Call(label, "set_overflowMode", (nint)(&dots));
         SetColor(label, color);
         if (text.Length > 0) Say(label, text);

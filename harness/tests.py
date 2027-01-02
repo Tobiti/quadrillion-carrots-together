@@ -254,6 +254,16 @@ def _peer(state: dict, pid: int) -> dict | None:
     return None
 
 
+def _see_each_other(h, c) -> None:
+    c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
+    h.wait_for(lambda s: (p := _peer(s, 1)) is not None and p["in_game"], "host sees client", 30)
+
+
+def _stand(ctl, pos: list, yaw: float, pitch: float) -> None:
+    ctl.call("teleport", pos=pos)
+    ctl.call("look", yaw=yaw, pitch=pitch)
+
+
 def _side_by_side(*steps) -> None:
     """Runs the same step for the host and the client (or more) side by side; what goes wrong in any is raised here."""
     with ThreadPoolExecutor(len(steps)) as pool:

@@ -74,7 +74,7 @@ internal sealed class ContestNode(IContestGame game)
 
     /// <summary>Goes up when there is something new to show, apart from the clock.</summary>
     public int Revision { get; private set; }
-    public IReadOnlyList<Entry> Ranking => _list;
+    public List<Entry> Ranking => _list;
     public int Number => _number;
 
     /// <summary>What there is to see now.</summary>
@@ -194,7 +194,7 @@ internal sealed class ContestNode(IContestGame game)
         if (now < _nextMs && (!last || _finalSaid)) return;
         _nextMs = now + EveryMs;
         _finalSaid = last;
-        game.Send(Packet(Ev.ContestCount, w => { w.Write(_number); w.Write((int)Own); w.Write(last); }));
+        game.Send(Messages.Packet(Ev.ContestCount, w => { w.Write(_number); w.Write((int)Own); w.Write(last); }));
     }
 
     // ---------------------------------------------------------------- what the games tell each other
@@ -232,7 +232,7 @@ internal sealed class ContestNode(IContestGame game)
         if (_phase == Phase.On) Self.Sum = Own;
         Rank();
         var list = _phase == Phase.None ? [] : _list;
-        game.Send(Packet(Ev.Contest, w =>
+        game.Send(Messages.Packet(Ev.Contest, w =>
         {
             w.Write(_number);
             w.Write((byte)_phase);
@@ -305,16 +305,6 @@ internal sealed class ContestNode(IContestGame game)
         entry.Last = last;
     }
 
-    private static byte[] Packet(Ev kind, Action<BinaryWriter> body)
-    {
-        var ms = new MemoryStream();
-        using (var w = new BinaryWriter(ms))
-        {
-            w.Write((byte)kind);
-            body(w);
-        }
-        return ms.ToArray();
-    }
 
     // ---------------------------------------------------------------- what is said about it
 

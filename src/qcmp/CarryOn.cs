@@ -118,7 +118,7 @@ internal static partial class Session
     {
         if (!CanGoHome || _copying != null) return;
         LastError = "";
-        var (world, run, copies) = (WorldCopies.WorldIn(OwnFolder), Guid.Parse(Sync.RunId), Path.Combine(Mod.PlayerDataDir, "world-copies", "replaced"));
+        var (world, run, copies) = (WorldCopies.WorldIn(OwnFolder), Guid.Parse(Sync.RunId), ReplacedDir);
         _copying = Task.Run(() => WorldCopies.MakeOf(world, run, copies, DateTime.Now));
     }
 

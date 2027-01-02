@@ -126,6 +126,19 @@ internal static unsafe class Controller
         return input != 0 && Il2Cpp.Flag(_requested, input, Il2Cpp.Target(_player));
     }
 
+    /// <summary>The same for what is drawn: looked at ten times a second.</summary>
+    public static bool WalksNow
+    {
+        get
+        {
+            long now = Environment.TickCount64;
+            if (now - _walksMs >= 100) (_walksMs, _walks) = (now, PlayerWalks());
+            return _walks;
+        }
+    }
+    private static long _walksMs;
+    private static bool _walks;
+
     /// <summary>Every frame while the wheel is open, or somebody types. The game switches its maps itself, and may do so in between.</summary>
     public static void KeepGameOff()
     {

@@ -3,16 +3,6 @@ using System.Text.Json;
 
 namespace Qcmp;
 
-/// <summary>What each player did in this session.</summary>
-internal static class Tally
-{
-    /// <summary>The carrots the player of this PC got out of the ground since the game started, with any tool. It only ever grows.</summary>
-    public static long Harvested => Sync.CarrotsHarvested;
-
-    /// <summary>The player of this PC plays an emote.</summary>
-    public static void Emoted() => Sync.TallyEmote();
-}
-
 /// <summary>The page "This evening" of the Play tab. TallyUi.cs draws it, and TallyBook.cs writes its text.</summary>
 internal static unsafe partial class Menu
 {

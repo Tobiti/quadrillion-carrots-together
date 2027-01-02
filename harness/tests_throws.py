@@ -8,8 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 import qc
 import winshot
 from pad import Pad
-from tests import _blasts, _check, _joined, _log, _peer, _to_menu, _tune, _wait, start_pair
-from tests_shots import _off_the_way, _same_world, _shots, _watched
+from tests import _blasts, _check, _joined, _log, _peer, _stand, _to_menu, _tune, _wait, start_pair
+from tests_shots import _all_upgrades, _off_the_way, _ready, _same_world, _shots, _watched
 
 AIR_STRIKE, BOOMERANG = 4, 7  # their ToolTypes
 AT_ONCE = 3                   # boomerangs of one player, with the last upgrade
@@ -23,36 +23,6 @@ def _throws(ctl) -> dict:
 def _heard(ctl, *which) -> list[int]:
     events = ctl.call("heard")["events"]
     return [events.get(k, 0) for k in which]
-
-
-def _ready(h, c, tool: int) -> tuple[dict, object, bool]:
-    """Both hold this and see that of the other. Returns how the host stood, and a function for places in front of it."""
-    c.wait_for(lambda s: (p := _peer(s, 0)) is not None and p["in_game"], "client sees host", 30)
-    h.wait_for(lambda s: (p := _peer(s, 1)) is not None and p["in_game"], "host sees client", 30)
-    s = h.call("state")["player"]
-    base, yaw = s["pos"], math.radians(s["yaw"])
-    ahead = lambda far, right=0.0, up=0.0: [base[0] + math.sin(yaw) * far + math.cos(yaw) * right, base[1] + up, base[2] + math.cos(yaw) * far - math.sin(yaw) * right]
-    for ctl, right in ((h, -3), (c, 3)):  # apart: a figure that stands where the player is isn't shown, and has no tool
-        ctl.call("teleport", pos=ahead(0, right, 0.3))
-        ctl.call("equip", tool=tool)
-    return s, ahead, _check(_wait(lambda: all((_peer(ctl.call("state"), other) or {}).get("avatar_tool") == tool for ctl, other in ((h, 1), (c, 0))), 10),
-                            "both hold it, and see that of the other")
-
-
-def _stand(ctl, pos: list, yaw: float, pitch: float) -> None:
-    ctl.call("teleport", pos=pos)
-    ctl.call("look", yaw=yaw, pitch=pitch)
-
-
-def _all_upgrades(h, name: str) -> None:
-    for u in [u for u in h.call("upgrades")["items"] if name in u["id"].lower()]:
-        for _ in range(12):
-            now = next(x for x in h.call("upgrades")["items"] if x["id"] == u["id"])
-            if "coins" not in now and now["level"] > 0:
-                break
-            h.call("upgrade", id=u["id"])
-        _log(f"upgrade {u['id']}: level {now['level']}")
-    time.sleep(1.5)
 
 
 def _beside(who: str, real: list, seen: list, after: float, near: float) -> bool:
