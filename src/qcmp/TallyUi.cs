@@ -6,8 +6,9 @@ namespace Qcmp;
 /// </summary>
 internal static unsafe partial class Menu
 {
-    // In the units of Ui.cs: the card, how far what is on it is from its edge, the names, and from the right edge of a column to its numbers.
-    private const float EveningW = 2028, EveningEdge = 64, EveningIn = EveningW - 2 * EveningEdge, EveningName = 740, EveningGap = 24,
+    // In the units of Ui.cs: the card, how far what is on it is from its edge, the names, from the right edge of a column to its numbers, and
+    // from the last line to the button.
+    private const float EveningW = 2028, EveningEdge = 64, EveningIn = EveningW - 2 * EveningEdge, EveningName = 740, EveningGap = 24, EveningFoot = 14,
         EveningColumn = (EveningIn - EveningName) / TallyBook.Columns;
     private static readonly string[] _evenings = ["Pitchfork", "Inventory", "Luck", "AirStrike", "Mandragora", "Hand", "Sprint"]; // the game's pictures, for each column
 
@@ -20,7 +21,7 @@ internal static unsafe partial class Menu
         int n = table.Rows.Count;
         bool robots = table.Robots.Any(r => r > 0), more = table.More > 0;
         // large: 0 with rows as small as they get, 1 as large.
-        float High(float large) => Mix(large, 82, 106) + Mix(large, 10, 18) + 2 + n * Mix(large, 44, 104) + (n - 1) * Mix(large, 0, 6) + (more ? 40 : 0) + (robots ? 2 + Mix(large, 48, 88) : 0);
+        float High(float large) => Mix(large, 82, 106) + Mix(large, 10, 18) + 2 + n * Mix(large, 44, 104) + (n - 1) * Mix(large, 0, 6) + (more ? 40 : 0) + (robots ? 2 + Mix(large, 48, 88) : 0) + EveningFoot;
         float room = (ListHigh - 2 * ListEdge - LineHigh) / MenuUnit, large = Math.Clamp((room - High(0)) / (High(1) - High(0)), 0, 1);
         // On a narrow screen, or with everything in the game set to larger, all of it gets smaller.
         float fits = MathF.Min(1, MathF.Min(room / High(large), (CanvasSize.X - 2 * SideGap) / MenuUnit / EveningW));

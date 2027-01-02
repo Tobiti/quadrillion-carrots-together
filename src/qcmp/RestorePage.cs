@@ -204,7 +204,7 @@ internal static unsafe partial class Menu
 
         float wide = MathF.Min(1130 * MenuUnit, CanvasSize.X - SideW - 3 * SideGap);
         _listAt = (-(SideW + SideGap) / 2, wide);
-        var spot = new Spot(On.Line, 0, 0, wide - 110, 92, List: true);
+        var spot = new Spot(On.Line, 0, 0, wide - 110, 112, List: true); // two lines of text
         foreach (var c in found.All)
             _rows.Add(new(Kind.Button, Described(c), [], c == _chosen ? 1 : 0, _ => Choose(c)) { Spot = spot, Looks = OnList(c), Focus = _chosen == null && c == _chosenLast });
         AddButton(Tr("Back"), Back);
