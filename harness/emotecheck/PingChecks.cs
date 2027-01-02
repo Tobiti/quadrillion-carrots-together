@@ -69,7 +69,7 @@ static class PingChecks
             Vector3 forward = new(sy * cp, -sp, cy * cp), side = new(cy, 0, -sy), above = new(sy * sp, cp, cy * sp), d = at - eye;
             float z = Vector3.Dot(d, forward), half = MathF.Tan(fov * MathF.PI / 360);
             float x = Vector3.Dot(d, side) / (z * half * aspect), y = Vector3.Dot(d, above) / (z * half);
-            bool inside = z > 0.1f && MathF.Abs(x) < 0.9f && MathF.Abs(y) < 0.74f;
+            bool inside = z > 0.1f && MathF.Abs(x) < 0.9f && MathF.Abs(y) < 0.71f;
             if (!inside) continue;
             seen++;
             worst = MathF.Max(worst, s.Edge ? 1 : MathF.Max(MathF.Abs(s.X - 0.5f - x / 2), MathF.Abs(s.Y - 0.5f - y / 2)));
@@ -98,18 +98,7 @@ static class PingChecks
         check(Alpha(100, 100) == 1 && Near(Alpha(100, 0.5f), 0.3f) && Alpha(ShowMs, 100) == 0 && Alpha(ShowMs - FadeMs / 2, 100) is > 0.4f and < 0.6f, "pale up close, and it fades at the end");
         check(Scale(0) > 1.5f && Scale(250) == 1 && Scale(5000) == 1, "it comes in large");
 
-        // ---------------------------------------------------------------- the picture and the keys
-
-        const int size = 128;
-        var pixels = Picture(size);
-        byte Opaque(int x, int y) => pixels[(y * size + x) * 4 + 3];
-        byte Bright(int x, int y) => pixels[(y * size + x) * 4];
-        int all = 0;
-        for (int n = size; n > 0; n /= 2) all += n * n * 4;
-        check(pixels.Length == all, "the picture has room for all its smaller sizes");
-        check(Opaque(64, 4) > 200 && Opaque(50, 4) == 0 && Opaque(2, 2) == 0 && Opaque(125, 125) == 0 && Opaque(64, 87) == 255, "a pin: its tip is in the middle of the lower edge");
-        check(Bright(64, 87) < 60 && Bright(84, 87) == 255 && Bright(64, 60) == 255, "white for the player's colour, with a dark rim and dot");
-        if (Environment.GetEnvironmentVariable("PING_PICTURE") is { Length: > 0 } path) File.WriteAllBytes(path, pixels[..(size * size * 4)]);
+        // ---------------------------------------------------------------- the keys
 
         check(new[] { MiddleButton, FourthButton, FifthButton, 'V', 0x75 }.All(k => new[] { true, false }.All(down => Pressed(Message(k, down).Msg, Message(k, down).WParam) == (k, down))), "each key and button is known by what the window hears");
         check(Pressed(0x209, 0) == (MiddleButton, true) && Pressed(0x20D, 2 << 16 | 0x40) == (FifthButton, true), "also the second of two quick clicks");

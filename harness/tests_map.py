@@ -41,15 +41,23 @@ def _fits(ctl, pid: int, at: list | None = None) -> dict | None:
 
 
 def _looks_right(ctl, pid: int, name: str) -> bool:
-    """One mark for the friend: the place, the colour, the name below it, and the player's own mark above."""
+    """One mark for the friend: the place, the colour, the name beside it, and the player's own mark above, which says so. No name covers a mark
+    or another name."""
     mark = _wait(lambda: _fits(ctl, pid), 8)
     if not _check(mark, f"{name} is on the map, once, and where they are"):
         _log(f"note: {ctl.call('map')}")
         return False
     ok = _check(all(abs(a - b) < 0.01 for a, b in zip(mark["color"], _COLOURS[pid])), f"in their colour: {mark['color']}")
-    ok &= _check(f">{name}<" in mark.get("name", "") and mark["name_at"] == mark["at"] and mark["name_down"] < 0, f"with the name below it: {mark.get('name')}")
+    ok &= _check(mark.get("name") == name and mark["name_at"] == mark["at"] and 20 < max(map(abs, mark["name_off"])) < 200, f"with the name beside it: {mark.get('name')!r}, {mark.get('name_off')}")
     own = _marks(ctl, _OWN)
-    return ok & _check(len(own) == 1 and own[0]["shown"] and own[0]["order"] > mark["order"], "the player's own mark is there, on top")
+    ok &= _check(len(own) == 1 and own[0]["shown"] and own[0]["order"] > mark["order"], "the player's own mark is there, on top")
+    if not _check(own and own[0].get("name") == "You", f"it says 'You': {own}"):
+        return False
+    a, b = mark["name_off"], own[0]["name_off"]
+    wide, high = ctl.call("map")["size"]
+    apart = [abs((mark["at"][0] - own[0]["at"][0]) * wide + a[0] - b[0]), abs((mark["at"][1] - own[0]["at"][1]) * high + a[1] - b[1])]
+    room = [p + q for p, q in zip(mark["name_size"], own[0]["name_size"])]  # these are halves
+    return ok & _check(apart[0] >= room[0] - 0.5 or apart[1] >= room[1] - 0.5, f"and the names don't cover each other: {apart}, {room}")
 
 
 def test_map(keep: bool = False) -> bool:

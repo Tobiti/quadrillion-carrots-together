@@ -292,6 +292,7 @@ Check(miscounted == 0 && underway > 1000, $"{known} times the host knew every in
 
 PadChecks.Run(Check);
 PingChecks.Run(Check);
+UiChecks.Run(Check);
 Check(ModEmotes.Last < Emote.Point && !Emote.Known(Emote.Point) && !Emote.Alone(Emote.Point), "\"Point here\" on the wheel is no emote, and no mod's has its number");
 FileChecks.Run(Check);
 CopyChecks.Run(Check);

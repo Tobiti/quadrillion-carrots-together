@@ -264,9 +264,18 @@ internal static unsafe class Pings
         Il2Cpp.Invoke(_place, Unity.ComponentTransform(camera), (nint)(&eye), (nint)(&look));
         float fov = _fov(camera, 0), aspect = _aspect(camera, 0);
         long now = Environment.TickCount64;
+        const int most = 32; // 17 can be here
+        Span<PingMark.Spot> spots = stackalloc PingMark.Spot[most];
+        Span<long> ages = stackalloc long[most];
+        Span<PingMark.Among> among = stackalloc PingMark.Among[most];
+        int n = 0;
         foreach (var (player, mark) in Marks)
-            if (!mark.Is.Shown) Menu.HidePing(player);
-            else Menu.DrawPing(player, mark.Name, mark.Is, PingMark.Where(mark.Is.At, eye, look, fov, aspect), Vector3.Distance(mark.Is.At, eye), now);
+            if (!mark.Is.Shown || n == most) Menu.HidePing(player);
+            else (spots[n], ages[n++]) = (PingMark.Where(mark.Is.At, eye, look, fov, aspect), mark.Is.Age(now));
+        PingMark.Together(spots[..n], ages[..n], aspect, among);
+        int i = 0;
+        foreach (var (player, mark) in Marks)
+            if (mark.Is.Shown && i < n) Menu.DrawPing(player, mark.Name, mark.Is, spots[i], among[i], spots[among[i++].First], aspect, Vector3.Distance(mark.Is.At, eye), now);
     }
 
     // ---------------------------------------------------------------- control port
@@ -340,27 +349,30 @@ internal static unsafe class Pings
     }
 }
 
-/// <summary>The marks on the screen: a pin in the player's colour with its tip at the place, and the name and the distance beside it. They are
+/// <summary>The marks on the screen: a pin in the player's colour with the first letter of their name, its tip at the place, and the name and the
+/// distance above it. Several at the same place stand around it like a fan, and their names are above each other, the newest lowest. They are
 /// drawn over the world, so they can be seen through everything and from afar, and under all that the game itself has on the screen.</summary>
 internal static unsafe partial class Menu
 {
-    private const float PinW = 50, PinH = 64, PingTextW = 420, PingTextH = 64; // on a 1920 x 1080 screen
-    private const int PinPixels = 128;
+    // In the units of Ui.cs.
+    private const float PinHigh = 115, PillHigh = 62, PillGap = 8, PillEdge = 24, PillMark = 44, PingHigh = 1440;
+    private const int RingMs = 900;
 
     private sealed class PingLook
     {
-        public nint Object, Rt, Group, Pin, PinRt, Text, TextRt; // gchandles; they stay, as the canvas does
-        public bool Shown = true;
-        public int Metres = -1, Side = -1;
-        public long TextMs;
-        public string Name = "", Said = "";
+        public nint Object, Rt, Group, PinRt, Pill; // gchandles; they stay, as the canvas does
+        public required Part Pin, Letter, Ring, Rim, In, Mark, MarkLetter, Text;
+        public bool Shown = true, Stacked;
+        public int Metres = -1;
+        public long TextMs, Age = long.MaxValue;
+        public string Name = "", Said = "", Bare = "", Laid = ""; // Said: with the distance; Laid: what is on it now
         public int Language;
-        public float Turn = float.NaN, Alpha = -1, Scale = -1;
+        public float Turn = float.NaN, Alpha = -1, Scale = -1, Wide, PillX = float.NaN, PillY;
         public PingMark.Spot Spot;
     }
 
     private static readonly Dictionary<byte, PingLook> _pingLooks = new(); // by player: a few stay for the next time
-    private static nint _pings, _pinPicture, _groupType, _groupAlpha, _textOutline; // gchandles: the canvas and the picture of all the pins
+    private static nint _pings, _groupType, _groupAlpha; // gchandle: the canvas
     public static bool PingsShown { get; private set; }
 
     /// <summary>Everything that isn't looked up for the menu anyway.</summary>
@@ -369,7 +381,6 @@ internal static unsafe partial class Menu
         var group = Il2Cpp.Class("UnityEngine.UIModule", "UnityEngine", "CanvasGroup");
         _groupType = Il2Cpp.TypeObject(group);
         _groupAlpha = Il2Cpp.Method(group, "set_alpha", 1);
-        _textOutline = Il2Cpp.Method(Il2Cpp.Class("Unity.TextMeshPro", "TMPro", "TMP_Text"), "set_outlineWidth", 1);
     }
 
     public static void ShowPings(bool show)
@@ -385,35 +396,34 @@ internal static unsafe partial class Menu
     {
         _pingLooks.Clear();
         // Right under what the game has on the screen while the player walks around (-100): its own things, menus and the map stay on top.
-        Replace(ref _pings, NewCanvas("QCMP_Pings", -101));
-        Replace(ref _pinPicture, NewTexture(PinPixels));
-        Paint(Il2Cpp.Target(_pinPicture), PingMark.Picture(PinPixels));
+        Replace(ref _pings, NewCanvas("QCMP_Pings", -101, PingHigh));
     }
 
     private static PingLook BuildPing(byte player)
     {
-        TextFont(); // so that Text has it
-        var look = new PingLook();
-        var go = NewGo("Ping");
-        var t = Add(go, Il2Cpp.TypeObject(_rtClass)); // it replaces the Transform that every object has
+        var t = Holder("Ping", Unity.GameObjectTransform(Il2Cpp.Target(_pings)));
+        var go = Unity.ComponentGameObject(t);
         var group = Add(go, _groupType);
-        Unity.SetParent(t, Unity.GameObjectTransform(Il2Cpp.Target(_pings)), false);
         Middle(t, 0, 0, 0, 0);
-        var pin = RawImage(NewGo("Pin"), Il2Cpp.Target(_pinPicture));
+        var color = PlayerColors.For(player);
+        var ring = NewPicture("Ring", t, OwnPicture("ring", 128, size => Pictures.Ring(size, 0.1f)), color);
+        int which = PlayerColors.Index(player);
+        var pin = NewPicture("Pin", t, OwnPicture($"pin{which}", 256, size => Pictures.Pin(size, new(color.R, color.G, color.B))), White);
         var pinT = ComponentRt(pin);
-        Unity.SetParent(pinT, t, false);
-        Middle(pinT, 0, 0, PinW, PinH);
+        Middle(pinT, 0, 0, PinHigh, PinHigh); // the picture is square
         Pivot(pinT, 0.5f, 0);
-        SetColor(pin, PlayerColors.For(player));
-        var text = Text("Name", t, 24, true, 4098 /* Midline */);
-        float rim = 0.25f; // dark, as the names above the players have it
-        try { Il2Cpp.Invoke(Il2Cpp.Virtual(text, _textOutline), text, (nint)(&rim)); }
-        catch (Exception e) { Log.Error("the rim of a mark's name", e); }
-        var textT = ComponentRt(text);
-        Middle(textT, 0, 0, PingTextW, PingTextH);
-        (look.Object, look.Rt, look.Group) = (Il2Cpp.Pin(go), Il2Cpp.Pin(t), Il2Cpp.Pin(group));
-        (look.Pin, look.PinRt, look.Text, look.TextRt) = (Il2Cpp.Pin(pin), Il2Cpp.Pin(pinT), Il2Cpp.Pin(text), Il2Cpp.Pin(textT));
-        return look;
+        var letter = Label(t, "", 45, Darkest, AtMiddle);
+        Middle(ComponentRt(letter), 0, 0, 100, 80);
+
+        var pill = Holder("Name", t);
+        Middle(pill, 0, 0, 0, PillHigh);
+        return new()
+        {
+            Object = Il2Cpp.Pin(go), Rt = Il2Cpp.Pin(t), Group = Il2Cpp.Pin(group), PinRt = Il2Cpp.Pin(pinT), Pill = Il2Cpp.Pin(pill), Pin = new(pin), Letter = new(letter), Ring = new(ring),
+            Rim = new(NewRound("Rim", pill, PillRim, PillHigh / 2)), In = new(NewRound("In", pill, PillIn, PillHigh / 2 - 3)),
+            Mark = new(NewPicture("Mark", pill, MarkPicture, color)), MarkLetter = new(Label(pill, "", PillMark * 0.62f, Darkest, AtMiddle)),
+            Text = new(Label(pill, "", 36, Dark, AtLeft, bold: false)),
+        };
     }
 
     private static void Pivot(nint rt, float x, float y)
@@ -428,8 +438,9 @@ internal static unsafe partial class Menu
             Unity.SetActive(go, look.Shown = false);
     }
 
-    /// <summary>Every frame for each mark: only what has changed is told to the game.</summary>
-    public static void DrawPing(byte player, string name, PingMark mark, PingMark.Spot spot, float metres, long now)
+    /// <summary>Every frame for each mark: only what has changed is told to the game. among: the others at the same place; first: where the newest
+    /// of them is. aspect: of the screen, width by height.</summary>
+    public static void DrawPing(byte player, string name, PingMark mark, PingMark.Spot spot, PingMark.Among among, PingMark.Spot first, float aspect, float metres, long now)
     {
         if (!_pingLooks.TryGetValue(player, out var look)) _pingLooks[player] = look = BuildPing(player);
         if (!look.Shown) Unity.SetActive(Il2Cpp.Target(look.Object), look.Shown = true);
@@ -439,30 +450,77 @@ internal static unsafe partial class Menu
         Il2Cpp.Invoke(_rtAnchorMin, t, (nint)(&at));
         Il2Cpp.Invoke(_rtAnchorMax, t, (nint)(&at));
 
-        float alpha = PingMark.Alpha(mark.Age(now), metres), scale = PingMark.Scale(mark.Age(now));
+        long age = mark.Age(now);
+        if (age < look.Age) Call(t, "SetAsLastSibling"); // the newest in front
+        look.Age = age;
+        float alpha = PingMark.Alpha(age, metres), scale = PingMark.Scale(age);
         if (MathF.Abs(alpha - look.Alpha) > 0.01f) { look.Alpha = alpha; Il2Cpp.Invoke(_groupAlpha, Il2Cpp.Target(look.Group), (nint)(&alpha)); }
         if (scale != look.Scale) Unity.SetLocalScale(t, new Vec3(look.Scale = scale, scale, 1));
-        if (!(MathF.Abs(spot.Turn - look.Turn) < 0.5f)) 
+
+        // A ring on the ground that gets wider, while it is new.
+        bool ring = age < RingMs && !spot.Edge;
+        look.Ring.Show(ring);
+        if (ring)
         {
-            var (sin, cos) = MathF.SinCos((look.Turn = spot.Turn) * MathF.PI / -360); // half of the angle: it is a quaternion
-            Unity.SetLocalRotation(Il2Cpp.Target(look.PinRt), new Quat(0, 0, sin, cos));
+            float part = age / (float)RingMs, wide = 70 + 190 * part, high = wide * 0.31f;
+            look.Ring.At(-wide / 2, -high / 2, wide, high).Color(PlayerColors.For(player) with { A = 1 - part * part });
         }
 
-        int side = PingMark.Side(spot.Turn);
-        if (side != look.Side)
+        bool pinned = among.Level < PingMark.Fan;
+        look.Pin.Show(pinned);
+        look.Letter.Show(pinned);
+        float turn = spot.Turn + (spot.Edge ? 0 : PingMark.FanTurn(among));
+        if (!(MathF.Abs(turn - look.Turn) < 0.5f))
         {
-            look.Side = side;
-            var (x, y, align) = side switch { 0 => (0, 1, 4098), 1 => (1, 0, 4097), 2 => (0, -1, 4098), _ => (-1, 0, 4100) }; // Midline: middle, left, right
-            var textT = Il2Cpp.Target(look.TextRt);
-            Middle(textT, x * (PinH + 10), y * (PinH + 4), PingTextW, PingTextH);
-            Pivot(textT, 0.5f - x * 0.5f, 0.5f - y * 0.5f);
-            Il2Cpp.Invoke(_tmpSetAlign, Il2Cpp.Target(look.Text), (nint)(&align));
+            look.Turn = turn;
+            var (sin, cos) = MathF.SinCos(turn * MathF.PI / -360); // half of the angle: it is a quaternion
+            Unity.SetLocalRotation(Il2Cpp.Target(look.PinRt), new Quat(0, 0, sin, cos));
+            (sin, cos) = MathF.SinCos(turn * MathF.PI / 180); // the letter stays upright
+            var head = new Vec2(sin * PinHigh * Pictures.PinHead, cos * PinHigh * Pictures.PinHead);
+            Il2Cpp.Invoke(_rtPos, ComponentRt(look.Letter.Target), (nint)(&head));
         }
+
         int whole = (int)metres;
-        bool other = name != look.Name || look.Language != Lang.Revision;
-        if (!other && (whole == look.Metres || now - look.TextMs < 200)) return;
-        (look.Name, look.Metres, look.Language, look.TextMs) = (name, whole, Lang.Revision, now);
-        SetText(look.Text, ref look.Said, $"<color={PlayerColors.Hex(player)}>{Plain(name)}</color>\n<size=85%>{Trf($"{whole} m")}</size>");
+        bool stacked = among.Count > 1;
+        if (name != look.Name || look.Language != Lang.Revision || stacked != look.Stacked || whole != look.Metres && now - look.TextMs >= 200)
+        {
+            if (name != look.Name)
+            {
+                look.Letter.Say(Plain(Pictures.Letter(name)));
+                look.MarkLetter.Say(Plain(Pictures.Letter(name)));
+            }
+            (look.Name, look.Metres, look.Language, look.Stacked, look.TextMs) = (name, whole, Lang.Revision, stacked, now);
+            (look.Bare, look.Laid) = ($"<b>{Plain(name)}</b>", "");
+            look.Said = $"{look.Bare}   {SoftTag}{Trf($"{whole} m")}";
+        }
+        string said = among.Level == 0 ? look.Said : look.Bare; // the others at the same place are as far
+        if (!ReferenceEquals(said, look.Laid)) LayPill(look, look.Laid = said);
+
+        float half = look.Wide / 2, screen = PingHigh * aspect, x, y;
+        int side = PingMark.Side(spot.Turn);
+        float away = PinHigh + 12, level = among.Level * (PillHigh + PillGap);
+        if (side == 0 && first.Y * PingHigh + away + among.Count * (PillHigh + PillGap) > PingHigh) side = 2; // no room above it
+        (x, y) = side switch { 0 => (0f, away + PillHigh / 2 + level), 1 => (away + half, level), 2 => (0f, -(spot.Edge ? away : 30) - PillHigh / 2 - level), _ => (-away - half, level) };
+        x = Math.Clamp(first.X * screen + x, half + 8, MathF.Max(half + 8, screen - half - 8)) - spot.X * screen;
+        y += (first.Y - spot.Y) * PingHigh;
+        if (!(MathF.Abs(x - look.PillX) + MathF.Abs(y - look.PillY) < 0.3f))
+        {
+            (look.PillX, look.PillY) = (x, y);
+            var to = new Vec2(x, y);
+            Il2Cpp.Invoke(_rtPos, Il2Cpp.Target(look.Pill), (nint)(&to));
+        }
+    }
+
+    private static void LayPill(PingLook look, string text)
+    {
+        look.Text.Say(text);
+        float left = look.Stacked ? 9 + PillMark + 12 : PillEdge, wide = WidthOf(look.Text.Target, text) + 2, all = look.Wide = left + wide + PillEdge;
+        Size(Il2Cpp.Target(look.Pill), new Vec2(all, PillHigh));
+        look.Rim.At(0, 0, all, PillHigh);
+        look.In.At(3, 3, all - 6, PillHigh - 6);
+        look.Text.At(left, 0, wide, PillHigh);
+        look.Mark.Show(look.Stacked).At(9, 9, PillMark, PillMark);
+        look.MarkLetter.Show(look.Stacked).At(9, 9, PillMark, PillMark);
     }
 
     /// <summary>For the tests: what is on the screen.</summary>
@@ -473,8 +531,10 @@ internal static unsafe partial class Menu
         w.WriteNumber("x", look.Spot.X);
         w.WriteNumber("y", look.Spot.Y);
         w.WriteNumber("turn", look.Spot.Turn);
+        w.WriteNumber("pin_turn", look.Turn);
         w.WriteBoolean("edge", look.Spot.Edge);
         w.WriteNumber("alpha", look.Alpha);
+        w.WriteBoolean("stacked", look.Stacked);
         w.WriteString("color", PlayerColors.Hex(player));
     }
 }

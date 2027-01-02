@@ -11,10 +11,12 @@
   up, coins from sales, mandragoras, emotes, the way walked, and what the robots did. Whoever leads in something gets a title for it.
   Everybody has a mark in their colour with the first letter of their name, here, in the contest and where you point at something.
   Who leaves and comes back goes on counting, and the page stays until the next session, also at the main menu.
-- New: your friends are on the game's map, each with an arrow in their colour that shows where they look, and their name. As with
-  everything on it, you see them on the layer they are in: the surface, the cave or the island.
+- New: your friends are on the game's map, each with an arrow in their colour that shows where they look, and their name, which stands
+  where it covers nobody else. Your own mark says that it is you. As with everything on the map, you see them on the layer they are in:
+  the surface, the cave or the island.
 - New: point at a place. Press the middle mouse button, and for 8 seconds everyone sees a mark in your colour where you looked, with your
-  name and how far it is, through walls and from afar, and on the map. Change the key in the game's Settings, at the bottom of the Controls
+  name and how far it is, through walls and from afar, and on the map. If several of you point at the same place, you see all their
+  names, one above the other. Change the key in the game's Settings, at the bottom of the Controls
   tab, or with `ping_key` in qcmp.ini. With a controller choose **Point here** on the emote wheel.
 - New: you see and hear your friends fire the grenade launcher, and their grenades fly through the air until they go off. Before, there
   was only the explosion.

@@ -16,7 +16,7 @@ from tests_map import _PLACE, _marks
 from tests_movers import _robots
 
 _COLORS = [(255, 140, 26), (64, 140, 255)]  # PlayerColors.cs: the host's, the client's
-_PIN = 64 / 1080  # its height on the screen
+_PIN = 115 / 1440  # its height on the screen, of which the middle of its head is at 82/128. The letter is there, and beside it the colour
 
 
 def _pg(ctl) -> dict:
@@ -135,7 +135,7 @@ def test_pings(keep: bool = False) -> bool:
         check("client" in said and any(f"{metres + off} m" in said for off in (-1, 0, 1)), f"with the name and the distance: {said!r}")
         check(s["drawn"] and not there["edge"] and there["by_game"][2] > 0 and abs(there["x"] - there["by_game"][0]) + abs(there["y"] - there["by_game"][1]) < 0.01,
               f"on the screen where the game has that place: {there['x']:.3f} {there['y']:.3f}, {there['by_game']}")
-        rgb = _pixel(shot("host", "one"), there["x"], there["y"] + 0.855 * _PIN)
+        rgb = _pixel(shot("host", "one"), there["x"] + 0.21 * _PIN * 9 / 16, there["y"] + 82 / 128 * _PIN)
         check(all(abs(a - b) < 40 for a, b in zip(rgb, _COLORS[1])), f"in the client's colour: {rgb}")
         check([_pg(x)["sounds"] - n for x, n in zip((h, c), sounds)] == [1, 1], "and each has heard it once")
         shot("client", "own")
@@ -169,6 +169,16 @@ def test_pings(keep: bool = False) -> bool:
         time.sleep(0.4)
         shot("host", "two")
         shot("client", "two")
+
+        # And at the same place.
+        time.sleep(1)
+        for ctl in (h, c):
+            ctl.call("ping_send", at=both[0])
+        check(all([points(x, p, both[0]) for x in (h, c) for p in (0, 1)]), "both at the same place")
+        time.sleep(0.4)
+        marks = _pg(h)["marks"]
+        check(all(m.get("stacked") for m in marks) and sorted(round(m["pin_turn"]) for m in marks) == [-30, 30], f"their pins lean apart, and the names are above each other: {marks}")
+        shot("host", "stacked")
 
         # Where there is nothing, and when the player doesn't walk around.
         gap()

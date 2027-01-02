@@ -12,29 +12,33 @@ namespace Qcmp;
 internal static unsafe class MapMarks
 {
     private const string Core = "UnityEngine.CoreModule", Game = "Assembly-CSharp", UI = "QuadrillionCarrots.UI";
-    // The player's own mark has the size 24 and the priority 100, which puts it above all others. Robots: 12 and 0.
-    private const float FriendSize = 24, PlaceSize = 16, NameHeight = 19;
-    private const int FriendPriority = 90, PlacePriority = 80, Pixels = 64;
+    // The player's own mark has the size 24 and the priority 100, which puts it above all others. Robots: 12 and 0. Ours have a light rim around
+    // them, and without it they are as large as that one.
+    private const float OwnSize = 24, FriendSize = 36, PlaceSize = 26, NameGap = 3;
+    private const int OwnPriority = 100, FriendPriority = 90, PlacePriority = 80, Pixels = 64, ArrowPixels = 128;
 
     [StructLayout(LayoutKind.Sequential)] private struct Point(float x, float y) { public float X = x, Y = y; }
-    [StructLayout(LayoutKind.Sequential)] private struct Box(float w, float h) { public float X = 0, Y = 0, W = w, H = h; }
+    [StructLayout(LayoutKind.Sequential)] private struct Rect(float w, float h) { public float X = 0, Y = 0, W = w, H = h; }
 
     private sealed class Friend(byte id, nint mark)
     {
         public readonly byte Id = id;
-        public readonly nint Mark = mark;
-        public nint Label;
+        public nint Mark = mark;
+        public nint Label, Pill; // the name, and what it is written on
         public string Name = "";
-        public float HalfWidth;
-        public Point Anchor, At; // as the label has them
-        public bool Shown;
+        public float Wide, High; // half of it
+        public Point Anchor, At; // as the pill has them
+        public Point Where; // in this frame
+        public bool Shown, Seen;
     }
 
     private static readonly List<Friend> Friends = []; // those whose figure is gone fall out by themselves: DropGone
-    private static nint _markerClass, _screenClass, _updateOrig, _activeSelf, _getLayer, _setLayer, _getAnchorMin, _setAnchorMin, _setAnchorMax, _setAt, _getRect,
-        _setOutline, _getWidth, _textureClass, _newTexture, _loadPixels, _apply, _newSprite, _setHideFlags;
+    /// <summary>The player of this PC: the game's mark for them is as green as the third player's, so it says who it is, too.</summary>
+    private static readonly Friend Self = new(0, 0);
+    private static nint _markerClass, _screenClass, _updateOrig, _activeSelf, _getAnchorMin, _setAnchorMin, _setAnchorMax, _setAt, _getRect, _textureClass, _newTexture, _loadPixels, _apply, _newSprite, _setHideFlags;
     private static int _iconOff, _colorOff, _wavesOff, _sizeOff, _priorityOff, _turnsOff, _mapOff, _imagesOff;
-    private static nint _arrow, _dot, _ring;
+    private static readonly nint[] _arrows = new nint[PlayerColors.Palette.Length]; // gchandles, as the next two
+    private static nint _dot, _ring;
     private static bool _broken, _namesBroken;
 
     public static void Init()
@@ -51,17 +55,12 @@ internal static unsafe class MapMarks
         _imagesOff = Il2Cpp.TableField<nint, nint>(_screenClass, "_markers");
         var go = Il2Cpp.Class(Core, "UnityEngine", "GameObject");
         _activeSelf = Il2Cpp.Method(go, "get_activeSelf", 0);
-        _getLayer = Il2Cpp.Method(go, "get_layer", 0);
-        _setLayer = Il2Cpp.Method(go, "set_layer", 1);
         var rt = Il2Cpp.Class(Core, "UnityEngine", "RectTransform");
         _getAnchorMin = Il2Cpp.Method(rt, "get_anchorMin", 0);
         _setAnchorMin = Il2Cpp.Method(rt, "set_anchorMin", 1);
         _setAnchorMax = Il2Cpp.Method(rt, "set_anchorMax", 1);
         _setAt = Il2Cpp.Method(rt, "set_anchoredPosition", 1);
         _getRect = Il2Cpp.Method(rt, "get_rect", 0);
-        var text = Il2Cpp.Class("Unity.TextMeshPro", "TMPro", "TMP_Text");
-        _setOutline = Il2Cpp.Method(text, "set_outlineWidth", 1);
-        _getWidth = Il2Cpp.Method(text, "get_preferredWidth", 0);
         _textureClass = Il2Cpp.Class(Core, "UnityEngine", "Texture2D");
         _newTexture = Il2Cpp.Method(_textureClass, ".ctor", "System.Int32", "System.Int32", "UnityEngine.TextureFormat", "System.Boolean");
         _loadPixels = Il2Cpp.Method(_textureClass, "LoadRawTextureData", "System.Byte[]");
@@ -76,28 +75,32 @@ internal static unsafe class MapMarks
     /// <summary>Puts a mark on the map that goes where this object goes, and is gone when that is. Pulse: with the waves the game draws
     /// around something that is new. Once more for the same object changes its mark. The map leaves out what isn't in the scene of the
     /// world, such as objects that stay from world to world (DontDestroyOnLoad).</summary>
-    public static void Put(nint gameObject, Unity.Color color, bool pulse) => Mark(gameObject, color, pulse, friend: false);
+    public static void Put(nint gameObject, Unity.Color color, bool pulse) => Mark(gameObject, color, pulse);
 
     /// <summary>A friend's figure: a mark like this player's own, in the friend's colour and with the name.</summary>
     public static void Add(byte id, nint gameObject)
     {
         DropGone(); // whoever never opens the map collects none either
-        if (Mark(gameObject, PlayerColors.For(id), pulse: false, friend: true) is not 0 and var mark) Friends.Add(new(id, Il2Cpp.Pin(mark)));
+        if (Mark(gameObject, PlayerColors.For(id), pulse: false, PlayerColors.Index(id)) is not 0 and var mark) Friends.Add(new(id, Il2Cpp.Pin(mark)));
     }
 
-    private static nint Mark(nint go, Unity.Color color, bool pulse, bool friend)
+    /// <summary>arrow: for a friend, which of the players' colours it has.</summary>
+    private static nint Mark(nint go, Unity.Color color, bool pulse, int arrow = -1)
     {
+        bool friend = arrow >= 0;
         if (_broken || _markerClass == 0) return 0; // 0: this part of the mod is off
         try
         {
-            // White pictures of our own: the map multiplies them with the colour, and the game's one for the player is green already.
-            var icon = friend ? Icon(ref _arrow, Arrow) : Icon(ref _dot, Dot);
-            if (pulse && _ring == 0) _ring = Keep(Picture(Ring));
+            // Pictures of our own: the map multiplies them with the colour, and the game's one for the player is green already. A friend's has
+            // its colours in it, as its rim has another one; a place's is white, because its waves have the mark's colour.
+            var icon = friend ? Icon(ref _arrows[arrow], ArrowPixels, size => Pictures.Arrow(size, new(color.R, color.G, color.B)))
+                : Icon(ref _dot, Pixels, size => Pictures.Paint(size, Dot));
+            if (pulse && _ring == 0) _ring = Keep(Picture(Pixels, size => Pictures.Paint(size, Ring)));
             var mark = Unity.GetComponent(go, _markerClass);
             if (mark == 0) mark = Unity.AddComponent(go, _markerClass);
             Il2Cpp.SetRef(mark, _iconOff, icon);
             Il2Cpp.SetRef(mark, _wavesOff, pulse ? Il2Cpp.Target(_ring) : 0); // the waves without a picture of their own are always orange
-            *(Unity.Color*)(mark + _colorOff) = color;
+            *(Unity.Color*)(mark + _colorOff) = friend ? new(1, 1, 1) : color;
             *(float*)(mark + _sizeOff) = friend ? FriendSize : PlaceSize;
             *(int*)(mark + _priorityOff) = friend ? FriendPriority : PlacePriority;
             *(byte*)(mark + _turnsOff) = friend ? (byte)1 : (byte)0;
@@ -124,7 +127,7 @@ internal static unsafe class MapMarks
         {
             _namesBroken = true;
             Log.Error("names on the map (left out)", e);
-            try { foreach (var f in Friends) Show(f, false); } catch (Exception again) { Log.Error("names on the map", again); }
+            try { foreach (var f in Friends.Append(Self)) Show(f, false); } catch (Exception again) { Log.Error("names on the map", again); }
         }
     }
 
@@ -132,62 +135,79 @@ internal static unsafe class MapMarks
     {
         DropGone();
         var map = *(nint*)(screen + _mapOff);
-        var size = Il2Cpp.UnboxValue<Box>(Il2Cpp.Invoke(_getRect, map));
+        var size = Il2Cpp.UnboxValue<Rect>(Il2Cpp.Invoke(_getRect, map));
         var images = Il2Cpp.Table<nint, nint>(*(nint*)(screen + _imagesOff));
-        Span<(float X, float Y, float HalfWidth)> others = stackalloc (float, float, float)[Friends.Count];
+        // First all the marks, then the names, where none of them covers a mark or another name.
+        Span<Pictures.Box> taken = stackalloc Pictures.Box[2 * Friends.Count + 2];
         int n = 0;
         foreach (var f in Friends)
         {
             nint mark = Il2Cpp.Target(f.Mark), image = 0;
             foreach (ref readonly var e in images)
                 if (e.Used && e.Key == mark) { image = e.Value; break; }
-            // The image belongs to the game, which uses it for something else next. So the label isn't a part of it.
-            if (image == 0 || !Il2Cpp.Flag(_activeSelf, Unity.ComponentGameObject(image))) { Show(f, false); continue; }
-            var name = Session.Net is { } net && net.Peers.TryGetValue(f.Id, out var peer) ? peer.Name : "";
-            if (name != f.Name || !Unity.Alive(Il2Cpp.Target(f.Label))) Write(f, map, name); // gone with the world before, for example
-            Show(f, true);
-            var anchor = Il2Cpp.UnboxValue<Point>(Il2Cpp.Invoke(_getAnchorMin, Unity.ComponentTransform(image)));
-            // Below the mark, and where friends are close together one name below the other.
-            float x = anchor.X * size.W, middle = anchor.Y * size.H, y = middle - FriendSize / 2;
-            for (int i = 0; i < n; i++)
-                if (MathF.Abs(x - others[i].X) < f.HalfWidth + others[i].HalfWidth && MathF.Abs(y - others[i].Y) < NameHeight - 1)
-                    (y, i) = (others[i].Y - NameHeight, -1); // from the first one again: always further down, so it ends
-            others[n++] = (x, y, f.HalfWidth);
-            var at = new Point(0, y - middle);
-            var label = Unity.ComponentTransform(Il2Cpp.Target(f.Label));
-            if (anchor.X != f.Anchor.X || anchor.Y != f.Anchor.Y)
-            {
-                Il2Cpp.Invoke(_setAnchorMin, label, (nint)(&anchor));
-                Il2Cpp.Invoke(_setAnchorMax, label, (nint)(&anchor));
-                f.Anchor = anchor;
-            }
-            if (MathF.Abs(at.Y - f.At.Y) < 0.01f) continue;
-            Il2Cpp.Invoke(_setAt, label, (nint)(&at));
-            f.At = at;
+            if (See(f, image, size)) taken[n++] = new(f.Where.X, f.Where.Y, FriendSize / 2, FriendSize / 2);
         }
+        nint own = 0;
+        if (n > 0) // alone on this layer nobody is taken for somebody else
+            foreach (ref readonly var e in images)
+                if (e.Used && Unity.Alive(e.Key) && *(int*)(e.Key + _priorityOff) == OwnPriority) { own = e.Value; break; }
+        if (See(Self, own, size)) taken[n++] = new(Self.Where.X, Self.Where.Y, OwnSize / 2, OwnSize / 2);
+        foreach (var f in Friends)
+            if (f.Seen) ShowName(f, map, taken, ref n, size, FriendSize / 2, Session.Net is { } net && net.Peers.TryGetValue(f.Id, out var peer) && peer.Name.Length > 0 ? peer.Name : null);
+        if (Self.Seen) ShowName(Self, map, taken, ref n, size, OwnSize / 2, Tr("You"));
+    }
+
+    /// <summary>Is its mark to be seen, and where? The image belongs to the game, which uses it for something else next. So the name isn't a part of it.</summary>
+    private static bool See(Friend f, nint image, Rect map)
+    {
+        f.Seen = image != 0 && Il2Cpp.Flag(_activeSelf, Unity.ComponentGameObject(image));
+        if (!f.Seen) { Show(f, false); return false; }
+        var at = Il2Cpp.UnboxValue<Point>(Il2Cpp.Invoke(_getAnchorMin, Unity.ComponentTransform(image)));
+        f.Where = new(at.X * map.W, at.Y * map.H);
+        return true;
+    }
+
+    private static void ShowName(Friend f, nint map, Span<Pictures.Box> taken, ref int n, Rect size, float mark, string? name)
+    {
+        name ??= Trf($"Player {f.Id}");
+        if (name != f.Name || !Unity.Alive(Il2Cpp.Target(f.Pill))) Write(f, map, name); // gone with the world before, for example
+        Show(f, true);
+        var place = taken[n] = Pictures.Beside(taken[..n], f.Where.X, f.Where.Y, f.Wide, f.High, mark + NameGap);
+        n++;
+        var (anchor, at) = (new Point(f.Where.X / size.W, f.Where.Y / size.H), new Point(place.X - f.Where.X, place.Y - f.Where.Y));
+        var pill = Il2Cpp.Target(f.Pill);
+        if (anchor.X != f.Anchor.X || anchor.Y != f.Anchor.Y)
+        {
+            Il2Cpp.Invoke(_setAnchorMin, pill, (nint)(&anchor));
+            Il2Cpp.Invoke(_setAnchorMax, pill, (nint)(&anchor));
+            f.Anchor = anchor;
+        }
+        if (MathF.Abs(at.X - f.At.X) + MathF.Abs(at.Y - f.At.Y) < 0.01f) return;
+        Il2Cpp.Invoke(_setAt, pill, (nint)(&at));
+        f.At = at;
     }
 
     private static void Write(Friend f, nint map, string name)
     {
-        var old = Il2Cpp.Target(f.Label);
-        if (Unity.Alive(old)) Unity.Destroy(Unity.ComponentGameObject(old));
+        Erase(f);
+        var (pill, label, wide, high) = Menu.MapName(map, name);
+        (f.Pill, f.Label, f.Name, f.Shown, f.Anchor, f.At) = (Il2Cpp.Pin(pill), Il2Cpp.Pin(label), name, true, new(-1, -1), default);
+        (f.Wide, f.High) = (wide / 2, high / 2);
+    }
+
+    private static void Erase(Friend f)
+    {
+        if (Il2Cpp.Target(f.Pill) is var pill && Unity.Alive(pill)) Unity.Destroy(Unity.ComponentGameObject(pill));
+        Il2Cpp.Free(f.Pill);
         Il2Cpp.Free(f.Label);
-        f.Label = 0;
-        var shown = name.Length > 0 ? name : Trf($"Player {f.Id}");
-        var label = Menu.MapName(map, $"<color={PlayerColors.Hex(f.Id)}>{Menu.Plain(shown)}</color>");
-        (f.Label, f.Name, f.Shown, f.Anchor, f.At) = (Il2Cpp.Pin(label), name, true, new(-1, -1), default);
-        int layer = Il2Cpp.UnboxValue<int>(Il2Cpp.Invoke(_getLayer, Unity.ComponentGameObject(map)));
-        Il2Cpp.Invoke(_setLayer, Unity.ComponentGameObject(label), (nint)(&layer));
-        float outline = 0.25f; // dark, as over the players' heads: readable on grass and water
-        Il2Cpp.Invoke(_setOutline, label, (nint)(&outline));
-        f.HalfWidth = Il2Cpp.UnboxValue<float>(Il2Cpp.Invoke(Il2Cpp.Virtual(label, _getWidth), label)) / 2;
+        f.Pill = f.Label = 0;
     }
 
     private static void Show(Friend f, bool shown)
     {
         if (f.Shown == shown) return;
         f.Shown = shown;
-        if (Il2Cpp.Target(f.Label) is var label && Unity.Alive(label)) Unity.SetActive(Unity.ComponentGameObject(label), shown);
+        if (Il2Cpp.Target(f.Pill) is var pill && Unity.Alive(pill)) Unity.SetActive(Unity.ComponentGameObject(pill), shown);
     }
 
     private static void DropGone()
@@ -196,21 +216,20 @@ internal static unsafe class MapMarks
         {
             var f = Friends[i];
             if (Unity.Alive(Il2Cpp.Target(f.Mark))) continue;
-            if (Il2Cpp.Target(f.Label) is var label && Unity.Alive(label)) Unity.Destroy(Unity.ComponentGameObject(label));
+            Erase(f);
             Il2Cpp.Free(f.Mark);
-            Il2Cpp.Free(f.Label);
             Friends.RemoveAt(i);
         }
     }
 
     // ---------------------------------------------------------------- the pictures
 
-    private static nint Icon(ref nint kept, Func<float, float, (float, float)> look)
+    private static nint Icon(ref nint kept, int pixels, Func<int, byte[]> draw)
     {
         if (kept != 0) return Il2Cpp.Target(kept);
-        var picture = Picture(look);
+        var picture = Picture(pixels, draw);
         Keep(picture);
-        var all = new Box(Pixels, Pixels);
+        var all = new Rect(pixels, pixels);
         var middle = new Point(0.5f, 0.5f);
         float perUnit = 100;
         var icon = Il2Cpp.Invoke(_newSprite, 0, picture, (nint)(&all), (nint)(&middle), (nint)(&perUnit));
@@ -226,61 +245,32 @@ internal static unsafe class MapMarks
         return Il2Cpp.Pin(asset);
     }
 
-    private static nint Picture(Func<float, float, (float, float)> look)
+    private static nint Picture(int size, Func<int, byte[]> draw)
     {
         var texture = Il2Cpp.New(_textureClass);
-        int size = Pixels, rgba32 = 4;
+        int rgba32 = 4;
         byte yes = 1, no = 0; // with smaller sizes, or the small marks flicker when they move
         Il2Cpp.Invoke(_newTexture, texture, (nint)(&size), (nint)(&size), (nint)(&rgba32), (nint)(&yes));
-        var pixels = Paint(look);
+        var pixels = draw(size);
         Il2Cpp.Invoke(_loadPixels, texture, Il2Cpp.NewArray(Il2Cpp.Class("mscorlib", "System", "Byte"), pixels.Length, pixels));
         Il2Cpp.Invoke(_apply, texture, (nint)(&yes), (nint)(&no));
         return texture;
     }
 
-    /// <summary>From the lower left. look: how light and how solid it is at a place, from -1 to 1 to the right and up. Behind the picture is
-    /// room for its smaller sizes, which Apply works out.</summary>
-    private static byte[] Paint(Func<float, float, (float Light, float Solid)> look)
+    /// <summary>A white spot in a dark ring, and around that a white one: on grass, sand and water one of them can be seen.</summary>
+    private static Pictures.Ink Dot(float x, float y)
     {
-        var pixels = new byte[(Pixels * Pixels * 4 * 4 - 4) / 3];
-        const float half = Pixels / 2f;
-        for (int i = 0; i < Pixels * Pixels; i++)
-        {
-            var (light, solid) = look((i % Pixels + 0.5f) / half - 1, (i / Pixels + 0.5f) / half - 1);
-            pixels[i * 4] = pixels[i * 4 + 1] = pixels[i * 4 + 2] = (byte)(255 * light);
-            pixels[i * 4 + 3] = (byte)(255 * solid);
-        }
-        return pixels;
-    }
-
-    /// <summary>A white shape with a darker rim, as the game's marks have. inside: how far it is to the edge, less than 0 outside.</summary>
-    private static (float, float) Shape(float inside)
-    {
-        const float half = Pixels / 2f, rim = 0.16f;
-        return (0.5f + 0.5f * Math.Clamp((inside - rim) * half + 0.5f, 0, 1), Math.Clamp(inside * half + 0.5f, 0, 1));
-    }
-
-    private static (float, float) Dot(float x, float y) => Shape(0.9f - MathF.Sqrt(x * x + y * y));
-
-    /// <summary>A triangle that points up, where the friend looks, with round corners: all that is near enough to a smaller one.</summary>
-    private static (float, float) Arrow(float x, float y)
-    {
-        const float round = 0.24f, top = 0.64f, bottom = -0.6f, side = 0.6f;
-        x = MathF.Abs(x);
-        // To its lower edge, and to the one from the lower corner to the top.
-        float dx = side, dy = bottom - top, along = Math.Clamp((x * dx + (y - top) * dy) / (dx * dx + dy * dy), 0, 1);
-        float toSide = Far(x - along * dx, y - top - along * dy), toBottom = Far(MathF.Max(x - side, 0), y - bottom);
-        bool within = y > bottom && x * -dy + (y - top) * dx < 0;
-        float near = MathF.Min(toSide, toBottom);
-        return Shape(round + (within ? near : -near));
-        static float Far(float a, float b) => MathF.Sqrt(a * a + b * b);
+        float inside = 0.95f - MathF.Sqrt(x * x + y * y);
+        float Within(float far) => Math.Clamp((inside - far) * (Pixels / 2f) + 0.5f, 0, 1);
+        float light = 1 - 0.6f * (Within(0.2f) - Within(0.42f));
+        return new(light, light, light, Within(0));
     }
 
     /// <summary>A wave: nothing in the middle, and up to its edge more and more.</summary>
-    private static (float, float) Ring(float x, float y)
+    private static Pictures.Ink Ring(float x, float y)
     {
         float r = MathF.Sqrt(x * x + y * y), rise = Math.Clamp((r - 0.35f) / 0.6f, 0, 1);
-        return (1, rise * rise * Math.Clamp((0.96f - r) * (Pixels / 2f) + 0.5f, 0, 1));
+        return new(1, 1, 1, rise * rise * Math.Clamp((0.96f - r) * (Pixels / 2f) + 0.5f, 0, 1));
     }
 
     // ---------------------------------------------------------------- for the tests
@@ -289,7 +279,7 @@ internal static unsafe class MapMarks
 
     /// <summary>
     /// {"cmd":"map"}: what the game's map shows: if it is open, its layer with the part of the world on it (x, z, width, depth), and every
-    /// mark that has an image, those with waves too. "put":[x,y,z] with "color":[r,g,b] and "pulse" puts one there, "clear" takes these away.
+    /// mark that has an image, those with waves too. "size": of the map, in the units of "name_off" and "name_size" (half of it). "put":[x,y,z] with "color":[r,g,b] and "pulse" puts one there, "clear" takes these away.
     /// </summary>
     public static bool HandleCommand(JsonElement req, Utf8JsonWriter w)
     {
@@ -345,6 +335,7 @@ internal static unsafe class MapMarks
             w.WriteString("layer", Il2Cpp.ReadString(Ask(layer, "get_LayerName")));
             List("world", Numbers(Ask(layer, "get_WorldBounds"), 4));
         }
+        List("size", Numbers(Ask(Of("_mapRect"), "get_rect"), 4)[2..]);
         var waves = Il2Cpp.Table<nint, (nint, nint)>(*(nint*)(screen + Il2Cpp.TableField<nint, (nint, nint)>(_screenClass, "_markerPulses")));
         w.WriteStartArray("marks");
         foreach (ref readonly var e in Il2Cpp.Table<nint, nint>(Of("_markers")))
@@ -356,20 +347,26 @@ internal static unsafe class MapMarks
             w.WriteNumber("priority", *(int*)(e.Key + _priorityOff));
             w.WriteBoolean("shown", Il2Cpp.Flag(_activeSelf, Unity.ComponentGameObject(e.Value)));
             List("at", Numbers(Ask(Unity.ComponentTransform(e.Value), "get_anchorMin"), 2));
-            List("color", Numbers(Ask(e.Value, "get_color"), 4));
+            var color = Numbers(Ask(e.Value, "get_color"), 4);
+            var icon = Ask(e.Value, "get_sprite");
+            if (Array.FindIndex(_arrows, a => a != 0 && Il2Cpp.Target(a) == icon) is >= 0 and var which && PlayerColors.Palette[which] is var painted)
+                (color[0], color[1], color[2]) = (color[0] * painted.R, color[1] * painted.G, color[2] * painted.B); // it has its colour in it
+            List("color", color);
             w.WriteNumber("order", Order(e.Value));
             bool pulses = false;
             foreach (ref readonly var p in waves) pulses |= p.Used && p.Key == e.Key;
             w.WriteBoolean("waves", pulses);
-            foreach (var f in Friends)
+            bool self = *(int*)(e.Key + _priorityOff) == OwnPriority;
+            foreach (var f in Friends.Append(Self))
             {
-                if (Il2Cpp.Target(f.Mark) != e.Key) continue;
-                w.WriteNumber("friend", f.Id);
+                if (f == Self ? !self : Il2Cpp.Target(f.Mark) != e.Key) continue;
+                if (f != Self) w.WriteNumber("friend", f.Id);
                 if (f.Shown && Il2Cpp.Target(f.Label) is var label && Unity.Alive(label))
                 {
                     w.WriteString("name", Il2Cpp.ReadString(Ask(label, "get_text")));
-                    List("name_at", Numbers(Ask(Unity.ComponentTransform(label), "get_anchorMin"), 2));
-                    w.WriteNumber("name_down", f.At.Y);
+                    List("name_at", Numbers(Ask(Il2Cpp.Target(f.Pill), "get_anchorMin"), 2));
+                    List("name_off", [f.At.X, f.At.Y]); // from the mark to the middle of the name
+                    List("name_size", [f.Wide, f.High]);
                 }
             }
             w.WriteEndObject();
@@ -381,17 +378,23 @@ internal static unsafe class MapMarks
 
 internal static unsafe partial class Menu
 {
-    /// <summary>A name for the game's map (MapMarks), as large as the names of its zones. Its top is where it is put.</summary>
-    public static nint MapName(nint map, string text)
+    /// <summary>A name for the game's map (MapMarks), dark on a light pill. It is put where its middle is to be.</summary>
+    public static (nint Pill, nint Label, float Wide, float High) MapName(nint map, string name)
     {
-        TextFont();
-        var label = Text("QCMP_MapName", map, 18, true, 258 /* Top, in the middle */);
-        int noWrap = 0;
-        Il2Cpp.Invoke(_tmpSetWrap, label, (nint)(&noWrap));
-        var top = new Vec2(0.5f, 1);
-        Il2Cpp.Invoke(_rtPivot, ComponentRt(label), (nint)(&top));
-        Size(ComponentRt(label), new Vec2(300, 24));
+        const float high = 42, edge = 16;
+        var pill = Holder("QCMP_MapName", map);
+        string text = Plain(name);
+        Middle(pill, 0, 0, 0, high);
+        var (rim, paper) = (NewRound("Rim", pill, PillRim, high / 2), NewRound("In", pill, PillIn, high / 2 - 2));
+        var label = Label(pill, "", 31, Dark, AtMiddle);
+        float wide = MathF.Max(high, WidthOf(label, text) + 2 + 2 * edge);
         Say(label, text);
-        return label;
+        Size(pill, new Vec2(wide, high));
+        At(ComponentRt(rim), 0, 0, wide, high);
+        At(ComponentRt(paper), 2, 2, wide - 4, high - 4);
+        At(ComponentRt(label), 0, -10, wide, high + 20); // a Chinese line is higher
+        int layer = Il2Cpp.UnboxValue<int>(Call(Unity.ComponentGameObject(map), "get_layer"));
+        foreach (var part in new[] { pill, rim, paper, label }) Call(Unity.ComponentGameObject(part), "set_layer", (nint)(&layer));
+        return (pill, label, wide, high);
     }
 }
