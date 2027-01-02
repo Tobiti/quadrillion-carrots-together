@@ -313,6 +313,7 @@ def test_drones(keep: bool = False) -> bool:
             ok &= _check(bool(_wait(look, 3, 0.1)), f"the host counts what they carry as the friend's (there, and in the bag here: {looks[-1]})")
             _kill_proc(cp)
             _all_landed(h)
+            h.call("save")  # what they took last, and didn't report any more, is in the bag from here on
             theirs = lambda: next((_bag(p) for p in h.call("players")["players"].values()), {})  # there is only this friend
             _wait(lambda: not _unaccounted(h, theirs()), 10)
             ok &= _check(not _unaccounted(h, theirs()), f"every carrot is there once after the friend has left: {_unaccounted(h, theirs())}")
