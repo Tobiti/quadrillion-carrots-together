@@ -182,6 +182,7 @@ def test_restore(keep: bool = False) -> bool:
         ok &= _check(first not in page() and not _mp(h)["panel_plain"], "it isn't offered any more")
         close()
         _continue_game(h)
+        _wait(lambda: seen() == later, 10)  # the game puts the coins in a moment after the player is there
         ok &= _check(_in_gameplay(h.call("state")) and seen() == later, f"and Continue works: {seen()}")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e!r}")
