@@ -9,6 +9,7 @@
   of the ground. Whoever joins later takes part from zero, whoever leaves stays in the ranking. It's only for fun: there are no prizes.
 - New: **This evening** on the Multiplayer screen shows what each of you did since the session began: carrots pulled out, collected and blown
   up, coins from sales, mandragoras, emotes, the way walked, and what the robots did. Whoever leads in something gets a title for it.
+  Everybody has a mark in their colour with the first letter of their name, here, in the contest and where you point at something.
   Who leaves and comes back goes on counting, and the page stays until the next session, also at the main menu.
 - New: your friends are on the game's map, each with an arrow in their colour that shows where they look, and their name. As with
   everything on it, you see them on the layer they are in: the surface, the cave or the island.

@@ -7,8 +7,9 @@ namespace Qcmp;
 /// makes one line.</summary>
 internal enum Counted { Pulled, Collected, Coins, Blasted, Mandragoras, Emotes, Walked, RobotsPulled, RobotsCollected, RobotsCoins }
 
-/// <summary>A player on the page. Title: what they lead in, if they get one for it.</summary>
-internal sealed record TallyRow(string Name, bool Here, Counted? Title, long[] Counts);
+/// <summary>A player on the page. Title: what they lead in, if they get one for it. Player: their number in the session, for their colour;
+/// whoever isn't here any more has the one they had.</summary>
+internal sealed record TallyRow(string Name, byte Player, bool Here, Counted? Title, long[] Counts);
 
 /// <summary>
 /// What everyone did in this session, as the page shows it: the host makes it (TallyBook) and sends it to everyone. Nothing in it says who
@@ -30,6 +31,7 @@ internal sealed record TallyTable(List<TallyRow> Rows, long[] Robots, int More)
         foreach (var row in Rows)
         {
             w.Write(row.Name);
+            w.Write(row.Player);
             w.Write(row.Here);
             w.Write(row.Title is { } title ? (byte)title : NoTitle);
             foreach (long n in row.Counts) w.Write7BitEncodedInt64(n);
@@ -44,9 +46,9 @@ internal sealed record TallyTable(List<TallyRow> Rows, long[] Robots, int More)
         var table = new TallyTable([], TallyBook.Numbers(r, TallyBook.All - TallyBook.Columns), more) { Me = me == Nobody ? -1 : me };
         for (int i = 0; i < rows; i++)
         {
-            var (name, here, title) = (clean(r.ReadString()), r.ReadBoolean(), r.ReadByte());
+            var (name, player, here, title) = (clean(r.ReadString()), r.ReadByte(), r.ReadBoolean(), r.ReadByte());
             if (title != NoTitle && title >= TallyBook.Columns) return null;
-            table.Rows.Add(new(name, here, title == NoTitle ? null : (Counted)title, TallyBook.Numbers(r, TallyBook.Columns)));
+            table.Rows.Add(new(name, player, here, title == NoTitle ? null : (Counted)title, TallyBook.Numbers(r, TallyBook.Columns)));
         }
         return table;
     });
@@ -68,6 +70,7 @@ internal sealed class TallyBook
     private sealed class Line
     {
         public string Name = "";
+        public byte Number;
         public ulong Run;
         public long Heard;
         public long[] Before = new long[All], Now = new long[All];
@@ -80,7 +83,7 @@ internal sealed class TallyBook
 
     public int Count => _lines.Count;
 
-    public void Report(string player, string name, ulong run, long[] counts)
+    public void Report(string player, string name, ulong run, long[] counts, byte number = 0)
     {
         if (!_lines.TryGetValue(player, out var line))
         {
@@ -89,6 +92,7 @@ internal sealed class TallyBook
             _lines[player] = line = new() { Run = run };
         }
         if (name.Length > 0) line.Name = name;
+        line.Number = number;
         if (line.Run != run)
         {
             for (int i = 0; i < All; i++) line.Before[i] = line.Sum(i);
@@ -105,7 +109,7 @@ internal sealed class TallyBook
         var shown = Sorted(Sorted(_lines).OrderByDescending(l => here.Contains(l.Key)).Take(MaxRows)).ToList();
         players.Clear();
         players.AddRange(shown.Select(l => l.Key));
-        return new(shown.Select(l => new TallyRow(l.Value.Name, here.Contains(l.Key), titles.TryGetValue(l.Value, out var title) ? title : null, Sums(l.Value, 0, Columns))).ToList(),
+        return new(shown.Select(l => new TallyRow(l.Value.Name, l.Value.Number, here.Contains(l.Key), titles.TryGetValue(l.Value, out var title) ? title : null, Sums(l.Value, 0, Columns))).ToList(),
             _lines.Values.Aggregate(new long[All - Columns], (sum, l) => [.. sum.Zip(Sums(l, Columns, All), (a, b) => Math.Min(Most, a + b))]),
             _lines.Count - shown.Count);
     }
@@ -160,7 +164,8 @@ internal sealed class TallyBook
     }
 }
 
-/// <summary>The text of the page: a table, for a text of the game that is some 1500 wide, with letters of 36.</summary>
+/// <summary>What is on the page. TallyUi.cs draws it; Text has it all as a table of letters, for a text of the game that is some 1500 wide, with
+/// letters of 36: for the tests, and if it can't be drawn.</summary>
 internal static class TallyPage
 {
     /// <summary>Where the numbers begin and how wide a column is, of 100.</summary>
@@ -220,7 +225,7 @@ internal static class TallyPage
             if (!row.Here) sb.Append("</color>");
             if (n == table.Me) sb.Append("</b>");
         }
-        if (table.More > 0) sb.Append('\n').Append(Grey).Append(Trf($"and {table.More} more")).Append("</color>");
+        if (table.More > 0) sb.Append('\n').Append(Grey).Append(Trf($"and {table.More} more players")).Append("</color>");
         if (table.Robots.Any(n => n > 0))
         {
             sb.Append('\n').Append(Tr("All robots"));
