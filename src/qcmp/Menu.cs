@@ -23,13 +23,26 @@ internal static unsafe partial class Menu
     private sealed record Row(Kind Kind, string Label, string[] Choices, int Value, Action<int> Do)
     {
         public string Shown => Kind == Kind.Button ? Label : $"{Label}: {Choices[Value]}";
+        /// <summary>null: its button is in the middle of a line of its own.</summary>
+        public Spot? Spot { get; init; }
+        /// <summary>What is on the button, with formatting, if that isn't the label.</summary>
+        public string? Looks { get; init; }
+        /// <summary>This one is selected when the page opens or _refocus says so, not the first.</summary>
+        public bool Focus { get; init; }
     }
+
+    private enum On { Line, SameLine, SideCard }
+
+    /// <summary>Where a button is. X: of its middle, from the middle of the list; on the side card X and Y are its upper left corner.
+    /// List: it is one of things to choose from, with its text at the left; with Value 1 there is a ring around it.</summary>
+    private sealed record Spot(On On, float X, float Y, float W, float H, bool List = false);
 
     private static readonly string[] OffOn = ["off", "on"];
     private static Tab _tab;
     private static View _view;
     private static List<Row> _rows = [];
-    private static string _status = "", _alert = "";
+    private static string _status = "", _title = "", _alert = "";
+    private static bool _refocus;
     private static bool _visible, _broken; // _visible: the main menu or the pause menu is there
     private static int _lastCheckFrame;
     private static long _typedMs;
@@ -57,6 +70,7 @@ internal static unsafe partial class Menu
             KeyLineTick();
             ReadScreen();
             _rows = [];
+            (_title, _drawn, _side, _listAt) = ("", null, null, _listUsual);
             UpdateTick(inMenu);
             var net = Session.Net;
             _status = _tab switch
@@ -308,7 +322,8 @@ internal static unsafe partial class Menu
             status += (status.Length > 0 ? "\n" : "") + Trf($"Missing in this version of the multiplayer mod since the game's last update: {missing}");
         // Names and versions in here come from other PCs: they are shown as they are, not as formatting.
         foreach (var (label, action) in items) AddButton(Plain(label), action);
-        return $"{Plain(status)}\n<size=75%><alpha=#99>Quadrillion Carrots Together {Mod.Version}";
+        string title = _title.Length > 0 ? $"<size=170%><b>{Plain(_title)}</b></size>\n" : "";
+        return $"{title}{Plain(status)}\n<size=75%><alpha=#99>Quadrillion Carrots Together {Mod.Version}";
     }
 
     /// <summary>Test hook and the address box's click: start typing the host's address.</summary>
@@ -563,6 +578,7 @@ internal static unsafe partial class Menu
         w.WriteBoolean("panel_visible", _visible && !_broken);
         w.WriteBoolean("panel_open", ScreenShown);
         w.WriteBoolean("panel_broken", _broken);
+        w.WriteBoolean("panel_plain", _plain); // what MenuDrawn.cs draws went wrong, and is left out
         w.WriteString("panel_tab", _tab.ToString());
         w.WriteString("panel_status", _status);
         w.WriteString("update", Updates.Now.ToString());
