@@ -207,6 +207,8 @@ def test_airstrike(keep: bool = False) -> bool:
         # One of each player. The plane is there for about 4 s, after half a second.
         for who, pad, watcher, player, process in (("host", pads[0], c, 0, cp), ("client", pads[1], h, 1, hp)):
             caller = pad.c
+            for ctl, pitch in ((caller, -15), (watcher, -50)):  # the plane is high up
+                ctl.call("look", yaw=s["yaw"], pitch=pitch)
             a, b, blasts = _in_the_air(caller), _in_the_air(watcher), [_blasts(x) for x in (caller, watcher)]
             told = [_heard(x, SHOT, PLANE) for x in (caller, watcher)]
             win = winshot.main_window(process.pid)
