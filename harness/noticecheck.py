@@ -75,7 +75,12 @@ def game(folder: Path, what: str) -> None:
         box = Setup.wait(lambda: u.FindWindowW("#32770", None), "the box")
         window = u.CreateWindowExW(8, "Static", "the game", 0x90000000, 0, 0, 800, 600, None, None, None, None)
         u.SetForegroundWindow(window)
-        say(f"covered {above(window, box)}")
+        for _ in range(40):  # again if the message came in front meanwhile: when it opens, and then once a second
+            u.SetWindowPos(C.c_void_p(window), C.c_void_p(-1), 0, 0, 0, 0, 0x13)
+            if covered := above(window, box):
+                break
+            time.sleep(0.05)
+        say(f"covered {covered}")
         time.sleep(2.5)
         say(f"active {u.GetActiveWindow() == window}")
     time.sleep(60)
