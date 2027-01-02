@@ -17,7 +17,10 @@ SHOT, THROWN, PLANE = "102", "104", "105"  # messages
 
 
 def _throws(ctl) -> dict:
-    return ctl.call("throws")
+    now = ctl.call("throws")
+    if not now["ok"]:
+        raise RuntimeError(f"throws: {now['error']}")
+    return now
 
 
 def _heard(ctl, *which) -> list[int]:
