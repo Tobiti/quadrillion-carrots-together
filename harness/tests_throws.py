@@ -204,6 +204,9 @@ def test_airstrike(keep: bool = False) -> bool:
             _stand(ctl, ahead(0, right, 0.3), s["yaw"], -15)
         time.sleep(1.5)
 
+        here, way = ahead(0, 0, 0.3), (math.sin(math.radians(s["yaw"])), math.cos(math.radians(s["yaw"])))
+        in_front = lambda at: (at[0] - here[0]) * way[0] + (at[2] - here[2]) * way[1] > 15  # it comes from behind
+
         # One of each player. The plane is there for about 4 s, after half a second.
         for who, pad, watcher, player, process in (("host", pads[0], c, 0, cp), ("client", pads[1], h, 1, hp)):
             caller = pad.c
@@ -218,7 +221,7 @@ def test_airstrike(keep: bool = False) -> bool:
                 seen, shot = [], 0
                 while not end or time.time() < end[0]:
                     seen.append(_in_the_air(ctl))
-                    if ctl is watcher and shot < 5 and seen[-1]["t"]["planes"] and len(seen) % 8 == 0:
+                    if ctl is watcher and shot < 5 and len(seen) % 8 == 0 and any(in_front(p["pos"]) for p in seen[-1]["t"]["planes"]):
                         path = qc.RUNS / ("client" if process is cp else "host") / f"airstrike_{shot}.png"
                         winshot.capture_png(win, str(path))
                         _log(f"screenshot {path}: plane at {seen[-1]['t']['planes'][0]['pos']}, {sum(x['bomb'] for x in seen[-1]['s']['copies'])} bombs")

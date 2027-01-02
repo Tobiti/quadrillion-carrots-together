@@ -140,7 +140,7 @@ def test_toolfx(keep: bool = False) -> bool:
 
         # From 200 m away.
         h.call("teleport", pos=[side[0] + 200, side[1] + 20, side[2]])
-        ok &= _check(_wait(lambda: _work(h, 1)["metres"] > 150, 5), "the host is far away")
+        ok &= _check(_wait(lambda: (w := _work(h, 1))["metres"] > 150 and not w["dust"], 5, 0.05), "the host is far away, and the last dust from before is gone")
         was = _work(h, 1)
         seen = _watched(pads[1], VACUUM, h, 1, 3)
         now = _work(h, 1)
