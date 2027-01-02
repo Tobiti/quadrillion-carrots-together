@@ -38,14 +38,14 @@ TOOLS = {  # by the game's ToolType. What explodes comes last: after that there 
 }
 
 
-def _patches(h):
+def _patches(h, large: bool = False):
     """Level places where carrots are planted, one after the other: around the host as it stands now, and when that field is empty, which is
-    small, on the large ones below it. On a slope a player would throw into the ground."""
+    small, on the large ones below it. On a slope a player would throw into the ground. large: only on those."""
     x, y, z = h.call("state")["player"]["pos"]
     near = lambda pos, radius: h.call("pull_drop", pos=pos, radius=radius, look=True, timeout_ms=30000).get("at")
     level = lambda at: all((n := near([at[0] + dx, at[1], at[2] + dz], 6)) and abs(n[1] - at[1]) < 1 for dx, dz in ((3, 0), (-3, 0), (0, 3), (0, -3)))
     had = []
-    for far, down, radius, turns in ((14, 0, 15, 1800), (9, 0, 15, 720), *((far, 15, 8, 720) for far in range(36, 90, 9))):
+    for far, down, radius, turns in (*(() if large else ((14, 0, 15, 1800), (9, 0, 15, 720))), *((far, 15, 8, 720) for far in range(36, 90, 9))):
         for turn in range(0, turns, 50):
             at = near([x + math.sin(math.radians(turn)) * far, y - down, z + math.cos(math.radians(turn)) * far], radius)
             if at and abs(at[1] - y + down) < 5 and level(at) and (not down or all(math.dist(at, other) > 7 for other in had)):
@@ -54,10 +54,10 @@ def _patches(h):
 
 
 def _stand_at(ctl, tool: int, at: list, home: list, aside: float = 0, upgraded: bool = False) -> None:
-    """The player stands before the carrots with the tool in hand and sees them: between them and home, or so many degrees further round. If
-    there is a rock, somewhere else around them."""
+    """The player stands before the carrots with the tool in hand and sees them: between them and home, or so many degrees further round. On
+    the fields below home it is the other side, away from the rocks. If there is one, somewhere else around them."""
     ctl.call("equip", tool=tool)
-    far, turn = upgraded and TOOLS[tool].far or TOOLS[tool].stand, math.atan2(home[0] - at[0], home[2] - at[2]) + math.radians(aside)
+    far, turn = upgraded and TOOLS[tool].far or TOOLS[tool].stand, math.atan2(home[0] - at[0], home[2] - at[2]) + math.radians(aside + (180 if at[1] < home[1] - 5 else 0))
     for more in (0, 60, -60, 120, -120, 180):
         way = turn + math.radians(more)
         ctl.call("teleport", pos=[at[0] + math.sin(way) * far, at[1] + 1 + far / 4, at[2] + math.cos(way) * far])
@@ -212,25 +212,31 @@ def test_drones(keep: bool = False) -> bool:
     ok = True
     hp, cp, h, c = _start()
     try:
-        home, patches = h.call("state")["player"]["pos"], _patches(h)
+        home, patches = h.call("state")["player"]["pos"], _patches(h, large=True)
         for ctl in (h, c):
             ctl.call("equip", tool=AIR_STRIKE)
         ok &= _upgrade(h, c, "AirStrikeUpgrades/", ultimate=True)
 
         def strike(ctl, places) -> bool:
-            """Until this player's drones fly with something in them. Under a tree or a rock the game calls no plane: then at the next place."""
+            """Until this player's drones fly with something in them. Under a tree or a rock the game calls no plane, and not every bomb falls
+            where carrots are: then at the next place."""
             called = lambda: ctl.call("throws")["planes_sent"]
-            pad, was = Pad(ctl), called()
+            pad = Pad(ctl)
             for at in places:
                 _stand_at(ctl, AIR_STRIKE, at, home, upgraded=True)
                 time.sleep(2)
                 pad.look_at(at)
-                pad.dig(lambda: called() > was, 8)
+                was = called()
+                pad.dig(lambda: called() > was, 10)
+                pad.let_go()
+                why = "no plane comes"
                 if called() > was:
-                    break
-                _log(f"no plane comes to {[round(v, 1) for v in at]}: another place")
-            pad.let_go()
-            return bool(_wait(lambda: any(d["carrots"] for d in _drones(ctl)[0]), 20, 0.1))
+                    # Some seconds until the first bomb, as long until they are there, and up to 20 in which they look for carrots.
+                    why = "the drones find nothing" if _wait(lambda: _drones(ctl)[0], 20, 0.1) else "no drone comes"
+                    if _wait(lambda: not (now := _drones(ctl)[0]) or any(d["carrots"] for d in now), 40, 0.1) and _drones(ctl)[0]:
+                        return True
+                _log(f"{why} at {[round(v, 1) for v in at]}: another place")
+            return False
 
         def watch(what: str, *pairs) -> bool:
             """Until they have flown away: how the others see them."""
@@ -264,11 +270,6 @@ def test_drones(keep: bool = False) -> bool:
             if not _check(all(did.values()), f"{what} drones collect carrots"):
                 ok = False
                 continue
-            if owners == (c,):  # the host's world has them nowhere else: if the friend is gone now, they are in the bag it keeps
-                kept = lambda: [sum(_bag(p).values()) for p in h.call("players")["players"].values()]
-                looks = []
-                _wait(lambda: looks.append((kept(), _inv(c)["carrots"], sum(d["carrots"] for d in _drones(c)[0]))) or max(looks[-1][0], default=0) > looks[-1][1], 5, 0.1)
-                ok &= _check(max(looks[-1][0], default=0) > looks[-1][1], f"the host counts what they carry as the friend's (kept there, in the bag, in the drones: {looks[:3]} ... {looks[-1]})")
             i = owners == (h,)
             winshot.capture_png(winshot.main_window((hp, cp)[i].pid), str(qc.RUNS / ("host", "client")[i] / "drones.png"))
             ok &= watch(what, *((ctl, c if ctl is h else h) for ctl in owners))
@@ -296,7 +297,10 @@ def test_drones(keep: bool = False) -> bool:
 
         # The friend goes while theirs fly. What those had is in the host's world or in the bag that it keeps for the friend, not in both.
         if _check(strike(c, patches), "the friend's drones collect carrots again"):
-            time.sleep(0.6)  # the bag is told four times a second
+            # The host's world has them nowhere else: when the friend goes, they are in the bag that it keeps. That is told four times a second.
+            looks = []
+            look = lambda: looks.append((max((sum(_bag(p).values()) for p in h.call("players")["players"].values()), default=0), _inv(c)["carrots"])) or looks[-1][0] > looks[-1][1]
+            ok &= _check(bool(_wait(look, 3, 0.1)), f"the host counts what they carry as the friend's (there, and in the bag here: {looks[-1]})")
             _kill_proc(cp)
             _all_landed(h)
             theirs = lambda: next((_bag(p) for p in h.call("players")["players"].values()), {})  # there is only this friend
