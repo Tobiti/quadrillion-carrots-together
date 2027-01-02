@@ -39,14 +39,17 @@ TOOLS = {  # by the game's ToolType. What explodes comes last: after that there 
 
 
 def _patches(h):
-    """Places where carrots are planted around the host, as it stands now, one after the other: on its field, not at the foot of the rocks
-    around it, where a player would stand on a slope."""
+    """Level places where carrots are planted, one after the other: around the host as it stands now, and when that field is empty, which is
+    small, on the large ones below it. On a slope a player would throw into the ground."""
     x, y, z = h.call("state")["player"]["pos"]
-    for far in (14, 9, 19):
-        for turn in range(0, 1800, 50):
-            pos = [x + math.sin(math.radians(turn)) * far, y, z + math.cos(math.radians(turn)) * far]
-            at = h.call("pull_drop", pos=pos, radius=30, look=True, timeout_ms=30000).get("at")
-            if at and abs(at[1] - y) < 5:
+    near = lambda pos, radius: h.call("pull_drop", pos=pos, radius=radius, look=True, timeout_ms=30000).get("at")
+    level = lambda at: all((n := near([at[0] + dx, at[1], at[2] + dz], 6)) and abs(n[1] - at[1]) < 1 for dx, dz in ((3, 0), (-3, 0), (0, 3), (0, -3)))
+    had = []
+    for far, down, radius, turns in ((14, 0, 15, 1800), (9, 0, 15, 720), *((far, 15, 8, 720) for far in range(36, 90, 9))):
+        for turn in range(0, turns, 50):
+            at = near([x + math.sin(math.radians(turn)) * far, y - down, z + math.cos(math.radians(turn)) * far], radius)
+            if at and abs(at[1] - y + down) < 5 and level(at) and (not down or all(math.dist(at, other) > 7 for other in had)):
+                had.append(at)
                 yield at
 
 
