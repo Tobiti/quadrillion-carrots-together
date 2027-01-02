@@ -10,8 +10,8 @@ from typing import NamedTuple
 import qc
 import winshot
 from pad import Pad
-from tests import (_all_landed, _begin_client, _blasts, _check, _dist, _inv, _joined, _kill_proc, _log, _objects, _repaired, _see_each_other, _side_by_side,
-                   _skip, _start_client, _wait, _world, start_pair)
+from tests import (_all_landed, _begin_client, _blasts, _check, _dist, _inv, _joined, _kill_proc, _log, _objects, _open_gates, _repaired, _see_each_other,
+                   _side_by_side, _skip, _start_client, _to_menu, _tune, _wait, _world, start_pair)
 from tests_movers import _boxes
 from tests_worlds import _bag, _carrots_out
 
@@ -158,7 +158,15 @@ def _upgrade(h, c, which: str, levels: int = 20, ultimate: bool = False) -> bool
 
 
 def _start():
+    """The friend joins, as most play it: only then the host knows what is in their bag. And the gates around are open: what grows behind a
+    closed one takes no damage."""
     hp, cp, h, c = start_pair()
+    _to_menu(c, "client")
+    for _ in range(3):  # behind some there are others
+        _open_gates(h, 15)
+    _tune(c, auto_join=True)
+    c.wait_for(_joined, "client in the host's world", timeout=180)
+    time.sleep(1.5)
     _see_each_other(h, c)
     return hp, cp, h, c
 
