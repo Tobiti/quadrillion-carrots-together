@@ -301,12 +301,13 @@ Setup's uninstall leaves the copies where they are.
 
 To take one back, press Multiplayer in the main menu and choose **Copies of your world**. It is there once there is a copy, and as
 long as you neither host nor have joined. The list has the newest first, with when it was made and how long the world was played.
-Choose one: the next page says what happens, and only **Take this copy back** does it. Then press Continue.
+Choose one: beside the list you see it next to the world you have now, and only **Take this copy back** does it. Then press Continue.
 
 - The world you have now is copied to `QCMP\world-copies\replaced` first, with everything your friends have in it. It is on the
   same list, so you can take it back the same way. The mod never deletes the copies in there.
 - If that goes wrong, your world is put back as it was, and the page says so. Should even that fail, it says in which folder your
   world is.
+- Your friends normally keep what they have collected since, as what is on their own PC is newer than the copy.
 - A copy that is damaged, or that a newer version of the game made, isn't on the list, nor is one whose folder you renamed.
 
 By hand, for instance for such a folder, or if the game doesn't start:

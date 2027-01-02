@@ -31,6 +31,10 @@ string Plain(string name) => name.Replace("<", "<\u200B"); // as Menu.Plain
     book.Report("id-a", "Ann B.", 79, Did(pulled: 1));
     Check(Row("id-a") is { Name: "Ann B." } ann && ann.Counts[0] == 35 && ann.Counts[6] == 150, "also the second time, and with another name");
     Check(!Row("id-a", "").Here && Row("id-a", "id-a").Here && ids.Count == 2, "who is gone stays in the book");
+    book.Report("id-a", "Ann B.", 79, Did(pulled: 1), number: 3);
+    Check(Row("id-a").Player == 3 && Row("").Player == 0, "with the number they had");
+    book.Report("id-a", "Ann B.", 79, Did(pulled: 1), number: 5);
+    Check(Row("id-a", "id-a").Player == 5, "and the one they have now, when they are back");
     book.Report("id-b", "Ann B.", 5, Did(pulled: 1));
     Check(book.Table([], ids).Rows.Count(r => r.Name == "Ann B.") == 2, "two players with the same name are two");
     for (ulong run = 100; run < 120; run++) book.Report("id-b", "Ann B.", run, Did(coins: TallyBook.Most));
@@ -89,7 +93,7 @@ string Plain(string name) => name.Replace("<", "<\u200B"); // as Menu.Plain
 TallyTable Full(int rows, Func<int, string> name, long n = 123_456_789)
 {
     var (book, ids) = (new TallyBook(), new List<string>());
-    for (int i = 0; i < rows; i++) book.Report($"secret-{i}", name(i), 1, Did(n + i, n, n * 2 + i % 3, n, i == 4 ? 7 : 1, n, n, n, n, n));
+    for (int i = 0; i < rows; i++) book.Report($"secret-{i}", name(i), 1, Did(n + i, n, n * 2 + i % 3, n, i == 4 ? 7 : 1, n, n, n, n, n), (byte)i);
     return book.Table([.. Enumerable.Range(0, rows).Where(i => i % 3 != 0).Select(i => $"secret-{i}")], ids);
 }
 {
@@ -102,7 +106,7 @@ TallyTable Full(int rows, Func<int, string> name, long n = 123_456_789)
     var table = Full(17, i => $"Player {i}");
     var sent = Bytes(w => table.Write(w, 5));
     var read = TallyTable.Read(Reader(sent), Clean);
-    Check(read is { Me: 5, More: 0 } && read.Robots.SequenceEqual(table.Robots) && read.Rows.Zip(table.Rows, (a, b) => a.Name == b.Name && a.Here == b.Here && a.Title == b.Title && a.Counts.SequenceEqual(b.Counts)).All(x => x) && read.Rows.Count == 17,
+    Check(read is { Me: 5, More: 0 } && read.Robots.SequenceEqual(table.Robots) && read.Rows.Zip(table.Rows, (a, b) => a.Name == b.Name && a.Player == b.Player && a.Here == b.Here && a.Title == b.Title && a.Counts.SequenceEqual(b.Counts)).All(x => x) && read.Rows.Count == 17 && read.Rows.Select(r => r.Player).Distinct().Count() == 17,
         $"the table comes out as it went in: {sent.Length} bytes for 17 players");
     Check(!Encoding.UTF8.GetString(sent).Contains("secret"), "without anybody's id");
     Check(TallyTable.Read(Reader(Bytes(w => table.Write(w, -1))), Clean) is { Me: -1 }, "also for a player who isn't in it yet");

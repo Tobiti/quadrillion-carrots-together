@@ -143,9 +143,10 @@ internal static unsafe partial class Menu
         return MathF.Pow(2, (MathF.Log2(sw / 1920f) + MathF.Log2(sh / 1080f)) / 2);
     }
 
-    /// <summary>For what is shown while the player walks around: as if the screen had 1920x1080. No raycaster, so it never catches clicks.
-    /// It stays from world to world. order: the game's HUD is below 29000, and our panel above it.</summary>
-    private static nint NewCanvas(string name, int order = 29000)
+    /// <summary>For what is shown while the player walks around: as if the screen had 1920x1080, or was so high, and as wide as it then is, like
+    /// the game's own. No raycaster, so it never catches clicks. It stays from world to world. order: the game's HUD is below 29000, and our
+    /// panel above it.</summary>
+    private static nint NewCanvas(string name, int order = 29000, float high = 0)
     {
         var root = NewGo(name);
         Il2Cpp.Invoke(_dontDestroy, 0, root);
@@ -158,9 +159,9 @@ internal static unsafe partial class Menu
         var scalerClass = Il2Cpp.ObjectClass(scaler);
         int scaleMode = 1; // ScaleWithScreenSize
         Il2Cpp.Invoke(Il2Cpp.Method(scalerClass, "set_uiScaleMode", 1), scaler, (nint)(&scaleMode));
-        var refRes = new Vec2(1920, 1080);
+        var refRes = high > 0 ? new Vec2(high * 16 / 9, high) : new Vec2(1920, 1080);
         Il2Cpp.Invoke(Il2Cpp.Method(scalerClass, "set_referenceResolution", 1), scaler, (nint)(&refRes));
-        float match = 0.5f;
+        float match = high > 0 ? 1 : 0.5f;
         Il2Cpp.Invoke(Il2Cpp.Method(scalerClass, "set_matchWidthOrHeight", 1), scaler, (nint)(&match));
         return root;
     }

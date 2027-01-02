@@ -9,20 +9,24 @@
   of the ground. Whoever joins later takes part from zero, whoever leaves stays in the ranking. It's only for fun: there are no prizes.
 - New: **This evening** on the Multiplayer screen shows what each of you did since the session began: carrots pulled out, collected and blown
   up, coins from sales, mandragoras, emotes, the way walked, and what the robots did. Whoever leads in something gets a title for it.
+  Everybody has a mark in their colour with the first letter of their name, here, in the contest and where you point at something.
   Who leaves and comes back goes on counting, and the page stays until the next session, also at the main menu.
-- New: your friends are on the game's map, each with an arrow in their colour that shows where they look, and their name. As with
-  everything on it, you see them on the layer they are in: the surface, the cave or the island.
+- New: your friends are on the game's map, each with an arrow in their colour that shows where they look, and their name, which stands
+  where it covers nobody else. Your own mark says that it is you. As with everything on the map, you see them on the layer they are in:
+  the surface, the cave or the island.
 - New: point at a place. Press the middle mouse button, and for 8 seconds everyone sees a mark in your colour where you looked, with your
-  name and how far it is, through walls and from afar, and on the map. Change the key in the game's Settings, at the bottom of the Controls
+  name and how far it is, through walls and from afar, and on the map. If several of you point at the same place, you see all their
+  names, one above the other. Change the key in the game's Settings, at the bottom of the Controls
   tab, or with `ping_key` in qcmp.ini. With a controller choose **Point here** on the emote wheel.
 - New: you see and hear your friends fire the grenade launcher, and their grenades fly through the air until they go off. Before, there
   was only the explosion.
 - New: you hear and see what your friends do with their tools. The fork and the rake hit the ground with a thud and a puff of dust, the
   vacuum hums and whirls, and the carrots fly to whoever takes them. It comes from where they are, quieter with the distance and always
   quieter than your own tool. The game's volume settings go for it, too.
-- New: **Copies of your world**, in the main menu under Multiplayer. Choose one of the copies that the mod made, and it is your world
-  again, with what everyone had in it then. The world you had is copied first and is on the list too, so you can go back to it. Before,
-  you had to close the game and copy the files yourself.
+- New: **Copies of your world**, in the main menu under Multiplayer. Choose one of the copies that the mod made: you see when
+  it was made and how long had been played, beside the world you have now, and with one more press it is your world again. The world you
+  had is copied first and is on the list too, so you can go back to it. Your friends keep what they have collected since. Before, you
+  had to close the game and copy the files yourself.
 - New: you see your friends' boomerangs fly, bounce off walls and come back, and their hand is empty meanwhile. The plane of an air
   strike flies over for everyone, with its engine and its falling bombs.
 - When the host's Steam loses its connection for a while, everyone played on, but new friends didn't find the game any more and

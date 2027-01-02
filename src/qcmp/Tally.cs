@@ -13,7 +13,7 @@ internal static class Tally
     public static void Emoted() => Sync.TallyEmote();
 }
 
-/// <summary>The page "This evening" of the Play tab. TallyBook.cs writes its text.</summary>
+/// <summary>The page "This evening" of the Play tab. TallyUi.cs draws it, and TallyBook.cs writes its text.</summary>
 internal static unsafe partial class Menu
 {
     private static string _eveningAlert = "";
@@ -29,6 +29,7 @@ internal static unsafe partial class Menu
         if (_view != View.Evening) return null;
         if (Sync.Evening is not { } table || _alert != _eveningAlert) { Back(); return null; }
         AddButton(Tr("Back"), Back);
+        if (!_plain) _drawn = EveningDrawing(table);
         return TallyPage.Text(table, over: net == null, Plain);
     }
 }
@@ -230,7 +231,7 @@ internal static unsafe partial class Sync
             if (TallyTable.Read(r, Net.CleanName) is { } table) _tally = table;
         }
         else if (kind == Ev.Tally && TallyBook.ReadReport(r) is { } told && _net!.Peers.TryGetValue(origin, out var peer) && peer.PlayerId is { Length: > 0 } id)
-            _book.Report(id, peer.Name, told.Run, told.Counts);
+            _book.Report(id, peer.Name, told.Run, told.Counts, origin);
     }
 
     // ---------------------------------------------------------------- control port
@@ -244,7 +245,7 @@ internal static unsafe partial class Sync
             for (int i = 0; i < fill.GetInt32(); i++)
             {
                 long n = 3 + i * 7919L % 97;
-                book.Report($"{i}", $"Player Number {i}", 1, [n * 31, n * 29, n * n * n * n * 997, n * 97 % 800, n % 5, n % 41, n * 263, n, n, n * n]);
+                book.Report($"{i}", $"Player Number {i}", 1, [n * 31, n * 29, n * n * n * n * 997, n * 97 % 800, n % 5, n % 41, n * 263, n, n, n * n], (byte)i);
                 if (i % 6 != 5) here.Add($"{i}");
             }
             _tally = book.Table(here, []);
@@ -264,6 +265,7 @@ internal static unsafe partial class Sync
         {
             w.WriteStartObject();
             w.WriteString("name", row.Name);
+            w.WriteNumber("player", row.Player);
             w.WriteBoolean("here", row.Here);
             w.WriteString("title", row.Title?.ToString() ?? "");
             Counts("counts", row.Counts);

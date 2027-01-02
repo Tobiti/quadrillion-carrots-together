@@ -210,6 +210,7 @@ def test_tally(keep: bool = False) -> bool:
         h.call("ui_show", id="")
         h.call("mp_host_ip")
         ok &= _check(bool(_wait(lambda: not h.call("tally")["shown"] and PAGE not in buttons(h), 10)), "the next session begins without it")
+        ok &= _check(not any(_mp(x)["panel_plain"] for x in (h, c)), "and it was drawn each time")
         _log(f"pictures: {out}")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e!r}")

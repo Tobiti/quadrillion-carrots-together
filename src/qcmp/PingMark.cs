@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Qcmp;
 
 /// <summary>What of pointing at a place needs no game (Pings.cs has the rest): which messages of another player count and for how long
-/// a mark stays, where it is on the screen, and its picture. harness/emotecheck tests it.</summary>
+/// a mark stays, and where it is on the screen. Pictures.cs has its picture. harness/emotecheck tests it.</summary>
 internal sealed class PingMark
 {
     public const int ShowMs = 8000, FadeMs = 600;
@@ -43,7 +43,7 @@ internal sealed class PingMark
     /// straight down. At the edge, for a place that can't be seen now, that is the way to turn.</summary>
     public readonly record struct Spot(float X, float Y, float Turn, bool Edge);
 
-    private const float SideEdge = 0.92f, TopEdge = 0.75f; // of the way from the middle: above it there is room for the pin and the name
+    private const float SideEdge = 0.92f, TopEdge = 0.72f; // of the way from the middle: above it there is room for the pin and the name
 
     /// <summary>fov: from the bottom to the top, in degrees, as Unity has it. aspect: width by height.</summary>
     public static Spot Where(Vector3 at, Vector3 eye, Quaternion look, float fov, float aspect)
@@ -74,28 +74,39 @@ internal sealed class PingMark
     /// <summary>It comes in large, so that it is noticed.</summary>
     public static float Scale(long age) => 1 + 0.8f * (1 - Math.Clamp(age / 250f, 0, 1));
 
-    // ---------------------------------------------------------------- its picture
+    // ---------------------------------------------------------------- several at the same place
 
-    /// <summary>A pin, white for the player's colour: RGBA from the bottom left, with the smaller sizes behind it. Its tip is at the middle of the lower edge.</summary>
-    public static byte[] Picture(int size)
+    /// <summary>Which of those at the same place one is, 0 is the newest, and how many there are. First: where the newest is among all.</summary>
+    public readonly record struct Among(int Level, int Count, int First);
+
+    /// <summary>So many pins stand around a place. Of more than that there are only the names.</summary>
+    public const int Fan = 3;
+    private const float Near = 0.045f; // of the screen's height: then one pin hides the other
+
+    /// <summary>ages: how long each is there. No more than 32 of them.</summary>
+    public static void Together(ReadOnlySpan<Spot> spots, ReadOnlySpan<long> ages, float aspect, Span<Among> among)
     {
-        var pixels = new byte[(size * size * 4 * 4 - 4) / 3];
-        const float round = 0.6f, middle = 0.36f, tip = -0.98f, rim = 0.11f; // from -1 to 1
-        float sin = round / (middle - tip), cos = MathF.Sqrt(1 - sin * sin), straight = (middle - tip) * cos;
-        for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
-            {
-                float px = MathF.Abs((x + 0.5f) * 2 / size - 1), py = (y + 0.5f) * 2 / size - 1;
-                float ball = MathF.Sqrt(px * px + (py - middle) * (py - middle)), edge = round - ball; // how far inside
-                float along = px * sin + (py - tip) * cos;
-                if (along > 0 && along < straight) edge = MathF.Max(edge, (py - tip) * sin - px * cos);
-                float alpha = Math.Clamp(edge * size / 2 + 0.5f, 0, 1);
-                float dark = MathF.Max(Math.Clamp((rim - edge) * size / 2 + 0.5f, 0, 1), Math.Clamp((0.22f - ball) * size / 2 + 0.5f, 0, 1));
-                int at = (y * size + x) * 4;
-                pixels[at] = pixels[at + 1] = pixels[at + 2] = (byte)(255 - 215 * dark);
-                pixels[at + 3] = (byte)(255 * alpha);
-            }
-        return pixels;
+        Span<int> count = stackalloc int[spots.Length]; // of those around it, for the newest of them
+        int done = 0;
+        for (int round = 0; round < spots.Length; round++)
+        {
+            int next = -1;
+            for (int i = 0; i < spots.Length; i++)
+                if ((done >> i & 1) == 0 && (next < 0 || ages[i] < ages[next])) next = i;
+            done |= 1 << next;
+            int first = next;
+            for (int i = 0; i < spots.Length; i++)
+                if (count[i] > 0 && spots[i].Edge == spots[next].Edge && MathF.Abs(spots[i].X - spots[next].X) * aspect < Near && MathF.Abs(spots[i].Y - spots[next].Y) < Near) { first = i; break; }
+            among[next] = new(count[first]++, 0, first);
+        }
+        for (int i = 0; i < spots.Length; i++) among[i] = among[i] with { Count = count[among[i].First] };
+    }
+
+    /// <summary>How far its pin leans to the right, in degrees: each tip stays at its place, and every head is seen.</summary>
+    public static float FanTurn(Among among)
+    {
+        int pins = Math.Min(among.Count, Fan);
+        return among.Level >= pins ? 0 : ((pins - 1) / 2f - among.Level) * (pins > 2 ? 46 : 60);
     }
 
     // ---------------------------------------------------------------- its key

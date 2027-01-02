@@ -534,9 +534,9 @@ SHARED = {
 # One after the other in the same world: they leave nothing that bothers the next of them, and don't mind what was there before. Any other
 # test gets a fresh one, and so does each of these after one that failed.
 SAME_WORLD = ["presence", "tweaks", "economy", "hatch", "world", "explosion"]
-# These have their own: a role that there isn't or that turns the mod off, names that the mod doesn't find, and mods, which are only read when
-# the game starts.
-OWN_LAUNCH_TESTS = ["safety", "parts", "mods", "modemotes", "content"]
+# These have their own: a role that there isn't or that turns the mod off, names that the mod doesn't find, mods, which are only read when
+# the game starts, and other sizes of the window (drawn).
+OWN_LAUNCH_TESTS = ["safety", "parts", "mods", "modemotes", "content", "drawn"]
 OFFLINE_TESTS = ["install", "setup", "setupover", "setupgame"]  # no game at all
 GAME_TESTS = OWN_LAUNCH_TESTS + SHARED["two"] + SHARED["one"] + SHARED["three"]
 

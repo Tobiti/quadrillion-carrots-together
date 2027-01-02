@@ -95,13 +95,15 @@ internal sealed class ContestNode(IContestGame game)
     /// <summary>Seconds to go until it begins: 0 once it has.</summary>
     public int StartsIn => Seconds(_startAt);
     public int Left => Seconds(_endAt);
+    /// <summary>How much of the time there is to harvest is left, of 1.</summary>
+    public float LeftPart => _endAt > _startAt ? Math.Clamp((_endAt - game.NowMs) / (float)(_endAt - _startAt), 0, 1) : 0;
     private int Seconds(long until) => (int)Math.Clamp((until - game.NowMs + 999) / 1000, 0, MaxMs / 1000);
 
     /// <summary>What this player harvested in it, as far as their own game knows.</summary>
     public long Own => Math.Clamp((_before ?? 0) + (_final ?? (_base is { } b ? game.Harvested - b : 0)), 0, MaxSum);
 
-    /// <summary>The first five and this player.</summary>
-    public IEnumerable<Entry> ToShow() => _list.Where((e, i) => i < Top || e.Id == game.MyId);
+    /// <summary>The first ones and this player.</summary>
+    public IEnumerable<Entry> ToShow(int first = Top) => _list.Where((e, i) => i < first || e.Id == game.MyId);
 
     // ---------------------------------------------------------------- the host's buttons
 
