@@ -238,7 +238,7 @@ internal static class Messages
         new(Ev.BoxSpawn, Everyone, Hold, CatchUp, No, By.Boxes, [OwnBox, Place, Rotation, Amount, Amounts]),
         new(Ev.BoxDespawn, Everyone, Hold, CatchUp, Own, By.Boxes, [I32, U8]),
         new(Ev.BoxOwner, Everyone, Hold, CatchUp, Own, By.Boxes, [I32, Self, Amount, Amounts, U8]),
-        new(Ev.BoxTable, FromHost, Hold, Reload, No, By.Boxes, [TimesU16, I32, U8, Place]),
+        new(Ev.BoxTable, FromHost, Hold, Reload, No, By.Boxes, [TimesU16, I32, U8, Place, Amount]),
 
         // creatures and robots; the host also says who carries what to someone who joins
         new(Ev.MandraDamage, ToHost, Hold, Skip, No, By.Creatures, [Text, Damage, U8]),

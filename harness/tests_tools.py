@@ -134,6 +134,9 @@ def _same(h, c, what: str, was: dict) -> bool:
         return [k for k in a if a[k] != b[k]]
     _wait(lambda: not differ(), 10)
     wrong = differ()
+    if "boxes" in wrong:
+        a, b = _state(h)["boxes"], _state(c)["boxes"]
+        wrong.append({i: (a.get(i), b.get(i)) for i in a.keys() | b.keys() if a.get(i) != b.get(i)})
     ok = _check(not wrong, f"{what}: the same in both worlds" + (f", but not {wrong}" if wrong else ""))
     _wait(lambda: not _unaccounted(h, _bag(_inv(c))), 5)
     left = _unaccounted(h, _bag(_inv(c)))

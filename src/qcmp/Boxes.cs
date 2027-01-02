@@ -329,8 +329,8 @@ internal static unsafe partial class Sync
             {
                 if (!BoxByPtr.TryGetValue(b, out var nb)) nb = Register(b, (MyId << 24) | (++_boxCounter & 0xFFFFFF), MyId);
                 w.Write(nb.Id); w.Write(nb.Owner);
-                var p = Pos(b);
-                w.WriteVec(p);
+                w.WriteVec(Pos(b));
+                w.Write(*(int*)(b + _boxAmountOff));
             }
         });
     }
@@ -416,17 +416,23 @@ internal static unsafe partial class Sync
                 int n = r.ReadUInt16();
                 var boxes = WorldBoxes();
                 foreach (var nb in NetBoxes.Values.ToList()) Unregister(Il2Cpp.Target(nb.Handle));
-                // Match by place (the save's order needn't be the host's list order), else by order.
+                // Match by place and by what is in them: drones throw theirs on a heap, and some still roll. Else by order, which needn't be
+                // the same in the save.
                 var free = new List<nint>(boxes);
-                var entries = new List<(int id, byte owner, Vec3 pos)>();
-                for (int i = 0; i < n; i++) entries.Add((r.ReadInt32(), r.ReadByte(), r.ReadVec()));
-                var unmatched = new List<(int id, byte owner, Vec3 pos)>();
-                foreach (var e in entries)
+                var unmatched = new List<(int id, byte owner, Vec3 pos, int amount)>();
+                for (int i = 0; i < n; i++) unmatched.Add((r.ReadInt32(), r.ReadByte(), r.ReadVec(), r.ReadInt32()));
+                var pairs = from e in unmatched
+                            from b in boxes
+                            let same = *(int*)(b + _boxAmountOff) == e.amount
+                            let far = Pos(b).DistanceTo(e.pos)
+                            where far < (same ? 4f : 1.5f)
+                            orderby same descending, far
+                            select (e, b);
+                foreach (var (e, b) in pairs.ToList())
                 {
-                    nint best = 0; float bestD = 1.5f;
-                    foreach (var b in free) { float d = Pos(b).DistanceTo(e.pos); if (d < bestD) { bestD = d; best = b; } }
-                    if (best != 0) { free.Remove(best); Register(best, e.id, e.owner); }
-                    else unmatched.Add(e);
+                    if (!free.Contains(b) || !unmatched.Remove(e)) continue;
+                    free.Remove(b);
+                    Register(b, e.id, e.owner);
                 }
                 foreach (var e in unmatched)
                 {

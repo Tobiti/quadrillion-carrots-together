@@ -263,7 +263,7 @@ def test_boxes(keep: bool = False) -> bool:
 
 def test_boxjoin(keep: bool = False) -> bool:
     """Boxes lying in the host's world when a client joins are the same boxes (ids, places) for the joiner."""
-    from tests import DEFAULT_TUNE, _begin_client, _check, _start_host, _tune
+    from tests import DEFAULT_TUNE, _begin_client, _check, _start_host, _to_menu, _tune
     ok = True
     cp = None
     try:
@@ -279,6 +279,19 @@ def test_boxjoin(keep: bool = False) -> bool:
         time.sleep(2)
         for bid in ids:
             ok &= _box_agree(h, c, bid, "after join")
+
+        # On a heap, as drones put them down, and while they still fall and roll.
+        _to_menu(c, "client")
+        heap = [h.call("spawn_box", pos=[s["pos"][0] - 3 + i % 3 * 0.4, s["pos"][1] + 1 + i * 0.3, s["pos"][2] - 3 + i % 2 * 0.4], amount=20 + i)["id"] for i in range(18)]
+        _begin_client()
+        c.wait_for(_joined, "client joined", timeout=240)
+        _at_rest(h, *heap)
+        time.sleep(3)
+        mine, theirs = ({i: b["amount"] for i, b in _boxes(ctl).items()} for ctl in (h, c))
+        wrong = {i: (n, theirs.get(i)) for i, n in mine.items() if theirs.get(i) != n}
+        ok &= _check(not wrong and len(theirs) == len(mine) >= 21, f"a heap of 18 boxes: each is the same one for the joiner" + (f", but {wrong}" if wrong else ""))
+        far = {i: round(_dist(b["pos"], _boxes(c)[i]["pos"]), 1) for i, b in _boxes(h).items() if i in theirs and _dist(b["pos"], _boxes(c)[i]["pos"]) > 0.5}
+        ok &= _check(not far, f"and lies at the same place{f', but not {far}' if far else ''}")
         # And they still sync: the joiner carries one away.
         _stand_up("client", cp, c)
         b = _boxes(c)[ids[0]]
