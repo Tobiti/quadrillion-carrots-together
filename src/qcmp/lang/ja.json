@@ -437,7 +437,7 @@
  "The harvest contest is over. Nobody harvested a carrot.": "収穫コンテストは終了です。ニンジンを収穫した人はいませんでした。",
  "{0} wins the harvest contest! Carrots: {1}": "{0}が収穫コンテストで優勝！ニンジン：{1}本",
  "The harvest contest ends in a tie: {0}. Carrots: {1}": "収穫コンテストは引き分けです：{0}。ニンジン：{1}本",
- "It begins in {0} s": "開始まで{0}秒",
+ "It begins in": "開始まで",
  "Nobody harvested a carrot.": "誰も収穫しませんでした。",
  "{0} wins!": "{0}の勝ち！",
  "It's a tie!": "引き分け！",

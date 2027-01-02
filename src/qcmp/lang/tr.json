@@ -437,7 +437,7 @@
  "The harvest contest is over. Nobody harvested a carrot.": "Hasat yarışması bitti. Kimse havuç toplamadı.",
  "{0} wins the harvest contest! Carrots: {1}": "Hasat yarışmasını {0} kazandı! Havuç: {1}",
  "The harvest contest ends in a tie: {0}. Carrots: {1}": "Hasat yarışması berabere bitti: {0}. Havuç: {1}",
- "It begins in {0} s": "{0} sn sonra başlıyor",
+ "It begins in": "Başlıyor:",
  "Nobody harvested a carrot.": "Kimse havuç toplamadı.",
  "{0} wins!": "{0} kazandı!",
  "It's a tie!": "Berabere!",

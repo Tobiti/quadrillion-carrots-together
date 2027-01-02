@@ -437,7 +437,7 @@
  "The harvest contest is over. Nobody harvested a carrot.": "수확 대회가 끝났습니다. 당근을 수확한 사람이 없습니다.",
  "{0} wins the harvest contest! Carrots: {1}": "{0} 님이 수확 대회에서 우승했습니다! 당근: {1}개",
  "The harvest contest ends in a tie: {0}. Carrots: {1}": "수확 대회가 무승부로 끝났습니다: {0}. 당근: {1}개",
- "It begins in {0} s": "{0}초 후 시작",
+ "It begins in": "시작까지",
  "Nobody harvested a carrot.": "아무도 수확하지 못했습니다.",
  "{0} wins!": "{0} 님 승리!",
  "It's a tie!": "무승부!",

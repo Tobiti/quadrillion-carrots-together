@@ -437,7 +437,7 @@
  "The harvest contest is over. Nobody harvested a carrot.": "Конкурс урожая окончен. Никто не собрал ни одной морковки.",
  "{0} wins the harvest contest! Carrots: {1}": "{0} побеждает в конкурсе урожая! Морковки: {1}",
  "The harvest contest ends in a tie: {0}. Carrots: {1}": "Конкурс урожая закончился вничью: {0}. Морковки: {1}",
- "It begins in {0} s": "Начало через {0} с",
+ "It begins in": "Начало через",
  "Nobody harvested a carrot.": "Никто ничего не собрал.",
  "{0} wins!": "{0} побеждает!",
  "It's a tie!": "Ничья!",

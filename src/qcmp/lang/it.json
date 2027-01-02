@@ -437,7 +437,7 @@
  "The harvest contest is over. Nobody harvested a carrot.": "La gara di raccolta è finita. Nessuno ha raccolto una carota.",
  "{0} wins the harvest contest! Carrots: {1}": "{0} vince la gara di raccolta! Carote: {1}",
  "The harvest contest ends in a tie: {0}. Carrots: {1}": "La gara di raccolta finisce in parità: {0}. Carote: {1}",
- "It begins in {0} s": "Inizia tra {0} s",
+ "It begins in": "Inizia tra",
  "Nobody harvested a carrot.": "Nessuno ha raccolto nulla.",
  "{0} wins!": "Vince {0}!",
  "It's a tie!": "Parità!",

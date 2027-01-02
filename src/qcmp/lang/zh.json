@@ -437,7 +437,7 @@
  "The harvest contest is over. Nobody harvested a carrot.": "收获比赛结束了。没有人收获胡萝卜。",
  "{0} wins the harvest contest! Carrots: {1}": "{0} 赢得了收获比赛！胡萝卜：{1}",
  "The harvest contest ends in a tie: {0}. Carrots: {1}": "收获比赛以平局结束：{0}。胡萝卜：{1}",
- "It begins in {0} s": "{0} 秒后开始",
+ "It begins in": "距离开始",
  "Nobody harvested a carrot.": "没有人收获胡萝卜。",
  "{0} wins!": "{0} 获胜！",
  "It's a tie!": "平局！",

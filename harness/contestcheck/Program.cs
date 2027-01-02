@@ -314,6 +314,8 @@ const int Long = 60_000;
     Check(s.All.All(p => p.Node.Ranking.Count == 17 && p.List() == h.List()), "with seventeen players too");
     string Shown(Pc p) => string.Join(" ", p.Node.ToShow().Select(e => e.Place));
     Check(Shown(h) == "1 2 3 4 5" && Shown(s.All[4]) == "1 2 3 4 5" && Shown(s.All[11]) == "1 2 3 4 5 12", $"the first five and oneself are shown ({Shown(s.All[11])})");
+    Check(string.Join(" ", s.All[11].Node.ToShow(3).Select(e => e.Place)) == "1 2 3 12" && s.All[1].Node.ToShow(3).Count() == 3, "or fewer, where there is less room, and oneself all the same");
+    Check(h.Node.LeftPart is > 0.9f and < 1 && Math.Abs(s.All[11].Node.LeftPart - h.Node.LeftPart) < 0.05f, $"and how much of the time is left ({h.Node.LeftPart:0.000})");
     foreach (var p in s.All) p.Harvested += p.Id; // all alike
     s.RunUntil(() => h.Node.Shown == Over);
     Check(h.Said[^1] == "The harvest contest ends in a tie: P0, P1, P2, P3, P4, .... Carrots: 100", $"and a tie of all isn't a list of all ({h.Said[^1]})");

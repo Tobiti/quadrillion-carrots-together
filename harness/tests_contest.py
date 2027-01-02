@@ -87,6 +87,8 @@ def test_contest(keep: bool = False) -> bool:
         h.call("contest_add", count=18)
         want = [(1, client, 30), (1, host, 30)]
         ok &= _check(bool(_wait(lambda: all(sorted(_sums(x)) == want for x in both), 4)), f"the same number is the same place ({_sums(h)}, {_sums(c)})")
+        _wait(lambda: _ct(c)["left"] in range(2, 7), SECONDS + 5, 0.05)
+        shot("last")
         _wait(lambda: _ct(c)["left"] == 1, SECONDS + 5, 0.05)
         c.call("contest_add", count=5)
         ok &= _check(bool(_wait(lambda: all(_ct(x)["phase"] == "Over" for x in both), 8, 0.1)), "over for both")
@@ -128,7 +130,7 @@ def test_contest(keep: bool = False) -> bool:
         said = len([l for l in _chat(c)["lines"] if l["text"] == STOPPED])
         h.call("contest_stop")
         ok &= _check(bool(_wait(lambda: not any(_ct(x)["on_screen"] for x in both), 3)) and len([l for l in _chat(c)["lines"] if l["text"] == STOPPED]) == said + 1, "stopped")
-        ok &= _check(not any(_mp(x)["panel_broken"] for x in both), "no menu broke")
+        ok &= _check(not any(_mp(x)["panel_broken"] or _mp(x)["panel_plain"] for x in both), "no menu broke")
     except Exception as e:  # noqa: BLE001
         _log(f"FAIL: {e}")
         ok = False
