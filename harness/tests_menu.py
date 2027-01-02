@@ -142,6 +142,10 @@ def test_pausemenu(keep: bool = False) -> bool:
         time.sleep(0.8)
         h.call("ping_press", key="mouse_5")
         ok &= _check(bool(_wait(lambda: ping()["key_text"] == "Mouse button 5", 2, 0.1)) and b"ping_key = mouse_5" in ini.read_bytes(), "a mouse button is, and is kept in qcmp.ini")
+        h.call("ping_listen")  # the next tests have this game, too
+        time.sleep(0.8)
+        h.call("ping_press", key="mouse_middle")
+        ok &= _check(bool(_wait(lambda: ping()["key"] == was, 2, 0.1)), "and back to the one it was")
         for _ in range(4):
             if _mp(h)["panel_visible"]:
                 key(ESC, 1)
