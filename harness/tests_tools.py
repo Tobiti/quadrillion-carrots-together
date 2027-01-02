@@ -39,12 +39,15 @@ TOOLS = {  # by the game's ToolType. What explodes comes last: after that there 
 
 
 def _patches(h):
-    """Places where carrots are planted around the host, as it stands now, one after the other."""
+    """Places where carrots are planted around the host, as it stands now, one after the other: on its field, not at the foot of the rocks
+    around it, where a player would stand on a slope."""
     x, y, z = h.call("state")["player"]["pos"]
-    for turn in range(0, 3600, 50):
-        pos = [x + math.sin(math.radians(turn)) * 14, y, z + math.cos(math.radians(turn)) * 14]
-        if at := h.call("pull_drop", pos=pos, radius=30, look=True, timeout_ms=30000).get("at"):
-            yield at
+    for far in (14, 9, 19):
+        for turn in range(0, 1800, 50):
+            pos = [x + math.sin(math.radians(turn)) * far, y, z + math.cos(math.radians(turn)) * far]
+            at = h.call("pull_drop", pos=pos, radius=30, look=True, timeout_ms=30000).get("at")
+            if at and abs(at[1] - y) < 5:
+                yield at
 
 
 def _stand_at(ctl, tool: int, at: list, home: list, aside: float = 0, upgraded: bool = False) -> None:
