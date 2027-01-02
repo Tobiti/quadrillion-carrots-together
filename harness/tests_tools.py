@@ -168,7 +168,9 @@ def test_alltools(keep: bool = False) -> bool:
     ok = True
     hp, cp, h, c = _start()
     try:
-        home, patches = h.call("state")["player"]["pos"], _patches(h)
+        home = h.call("state")["player"]["pos"]
+        # What digs needs the carrots around home as long as it isn't upgraded: those on the other fields are tougher. Where carrots lie, any do.
+        planted, lying = _patches(h), _patches(h, large=True)
         ok &= _upgrade(h, c, "PlayerUpgrades/InventoryUpgrade", 5)  # room for many carrots
         for tool, t in TOOLS.items():
             for who, users in (("the host", (h,)), ("the friend", (c,)), ("both, upgraded", (h, c))):
@@ -178,7 +180,7 @@ def test_alltools(keep: bool = False) -> bool:
                     seconds = t.seconds
                 what, was = f"{t.name}, {who}", _put_right(h, c)
                 for _ in range(3):  # carrots roll away on a slope, and not every place is one to stand at
-                    at, did = next(patches), {}
+                    at, did = next(lying if t.lying or len(users) == 2 else planted), {}
                     for n, ctl in enumerate(users):
                         _stand_at(ctl, tool, at, home, 90 * n, len(users) == 2)
                     time.sleep(2)  # the fall, and the tool is in the hand

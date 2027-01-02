@@ -532,7 +532,7 @@ internal static unsafe partial class Sync
             {
                 // {"cmd":"pull_drop","pos":[x,y,z],"count":3}: the local player knocks out the planted carrots nearest
                 // to pos without picking them up (as a tool that can't pick up does): they land and lie there. With "look":true
-                // it only says which one is the nearest.
+                // it only says which one is the nearest, and how much damage that still takes.
                 var at = req.GetProperty("pos").ReadVec();
                 int count = req.TryGetProperty("count", out var cp) ? cp.GetInt32() : 1;
                 int done = 0;
@@ -552,7 +552,11 @@ internal static unsafe partial class Sync
                     if (bestI < 0) break;
                     first ??= Il2Cpp.NativeList<Vec3>(bestC, _chunkQueryPosOff)[bestI];
                     ids.Add((ManagerName(bestM), ChunkPid(bestC, bestI)));
-                    if (req.TryGetProperty("look", out var look) && look.GetBoolean()) break;
+                    if (req.TryGetProperty("look", out var look) && look.GetBoolean())
+                    {
+                        w.WriteNumber("health", Il2Cpp.NativeList<float>(bestC, Il2Cpp.FieldOffset(Il2Cpp.ObjectClass(bestC), "Health"))[bestI]);
+                        break;
+                    }
                     byte force = 1;
                     int before = LocalCarrotCount();
                     Il2Cpp.Invoke(_removeCarrotAt, bestM, bestC, (nint)(&bestI), (nint)(&force), tools[ti], 0);
