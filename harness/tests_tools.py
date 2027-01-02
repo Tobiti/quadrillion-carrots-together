@@ -187,7 +187,9 @@ def test_alltools(keep: bool = False) -> bool:
                         break
                     _log(f"{what}: nothing came of it at {[round(v, 1) for v in at]}: another place")
                 ok &= _check(all(did.values()), f"{what}: used on the carrots at {[round(v, 1) for v in at]}")
-                time.sleep(t.late)
+                if t.late:  # so long at most until what was fired or thrown is no longer in the air, but the plane comes first
+                    time.sleep(t.late if tool == AIR_STRIKE else 1)
+                    _wait(lambda: not any(ctl.call(ask)["own"] for ctl in (h, c) for ask in ("shots", "throws")), t.late, 0.2)
                 ok &= _same(h, c, what, was)
         for i, tag in enumerate(("host", "client")):
             winshot.capture_png(winshot.main_window((hp, cp)[i].pid), str(qc.RUNS / tag / "alltools.png"))
